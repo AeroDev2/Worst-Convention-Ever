@@ -33,17 +33,26 @@ function W.useSelectedLasers()
     assertEdit()
     return require(script.Parent.LaserKitSetup).importSelected(require(script.Parent.MerchantArt))
 end
-function W.update1111()
+function W.update1112()
     assertEdit()
     local assets=require(script.Parent.ExactAssets)
-    local ready=0
-    for _,key in ipairs({"StaffVisor","MeteorStaff","WoodlandStaff","IceStaff","WindStaff"}) do
+    local keys={"StaffVisor"}
+    for _,key in ipairs(assets.MagicKeys) do table.insert(keys,key) end
+    for _,key in ipairs(keys) do
         local ok,result=pcall(assets.importOne,key,false)
-        if ok and result then ready+=1 else warn("[WCE Magic] "..key.." unavailable: "..tostring(result)) end
+        if not ok or not result then
+            warn("[WCE Setup] "..key.." unavailable: "..(ok and "see exact asset download/validation details above" or tostring(result)))
+        end
     end
-    print("[WCE Setup v1.1.11] Exact staff/visor assets: "..ready.."/5. Save the place.")
+    local magic,visor,missing=assets.magicStatus()
+    local ready=magic+(visor and 1 or 0)
+    print("[WCE Setup v1.1.12] Exact staff/visor assets: "..ready.."/5; purchasable magical staffs: "..magic.."/4; visor: "..(visor and "READY" or "MISSING")..". Save the place.")
+    if ready<5 then
+        warn("[WCE Setup] For each missing exact asset, insert it from Toolbox, select the original root, then run require(game.ServerScriptService.WCE.ExactAssets).adoptSelected(\"AssetKey\"). Missing: "..table.concat(missing,", ")..(not visor and "; StaffVisor" or ""))
+    end
     return ready
 end
+function W.update1111() return W.update1112() end
 function W.update118()
     assertEdit()
     local ok,gui=pcall(W.hud)

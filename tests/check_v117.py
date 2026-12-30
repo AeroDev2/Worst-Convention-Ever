@@ -858,4 +858,93 @@ assert(c.Permits.magic.Requires=="medieval_weapons" and A.idFor({Template="Staff
 assert(c.WeaponAnimations.Sword.R6==32659706 and c.WeaponAnimations.Sword.R15==13978504790 and c.WeaponAnimations.Carry.R6==182393478)
 print("PASS: all four exact magic asset IDs, visor ID, permit/category and official sword/carry animation mapping")
 ''')
+
+# v1.1.12: test real transfer/identity/carry functions with deterministic engine fakes.
+load(r'''
+table.find=function(t,v) for i,x in ipairs(t) do if x==v then return i end end end
+local rules='''+module("StandRules")+r'''
+local cfg={Booth={LargeRentalPrice=80},Items={shirt={WearSlot="Shirt"},sword={Category="Weapon"}}}
+local old={Large=true,Listings={shirt=42,sword=99}}
+local small={Large=false}
+local large={Large=true}
+assert(rules.movePlan(cfg,old,large).Fee==0)
+assert(rules.movePlan(cfg,old,large).Listings.sword==99)
+assert(not rules.movePlan(cfg,old,small).Listings)
+assert(not rules.movePlan(cfg,old,small,"Invalid").Listings)
+local plan=rules.movePlan(cfg,old,small,"Weapon")
+assert(plan.Fee==0 and plan.Keep=="Weapon" and plan.Listings.sword==99 and not plan.Listings.shirt)
+assert(rules.movePlan(cfg,{Large=false,Listings={shirt=42}},large).Fee==80)
+assert(old.Listings.shirt==42 and old.Listings.sword==99)
+
+workspace={}
+game={GetService=function()return {}end}
+script={Parent={StandRules="rules",CrowdTuning="tuning",Util="util"}}
+require=function(n)
+    if n=="rules" then return rules elseif n=="tuning" then return {StandSessionSeconds=30} end
+    return {warn=function()end}
+end
+local B='''+module("Booths")+r'''
+local p={DisplayName="Seller"}
+local function part()
+    local a={}
+    return {IsDescendantOf=function()return true end,GetAttribute=function(_,k)return a[k]end,
+        SetAttribute=function(_,k,v)a[k]=v end}
+end
+old.Id=1 old.Part=part() old.Owner=p old.Name="Old" old.SaleStats={Gross=80,Units=1,NPCOrders=1,PeerOrders=0,Rent=80}
+old.Part:SetAttribute("WCE_NPCUnitsSold",1)
+small.Part=part() small.Id=2 small.Listings={}
+large.Part=part() large.Id=3 large.Listings={}
+local account={Money=100,Inventory={shirt=4,sword=2}} local visitor={Booth=old}
+local ctx={config=cfg,profiles={get=function()return account end},
+    notice=function()end,state=function()end,commerce={dealerOpen=function()return true end},
+    npcs={records={visitor},releaseShop=function(_,r)r.Booth=nil end}}
+local b=setmetatable({ctx=ctx,owned={[p]=old},sessions={},session=function(self)return self.Selected end,
+    show=function()end,refresh=function()end},B)
+b.Selected=small
+b:move(p,2,nil,0) assert(old.Owner==p and not small.Owner)
+b:move(p,2,"Weapon",0)
+assert(not old.Owner and small.Owner==p and b.owned[p]==small and not visitor.Booth)
+assert(small.Listings.sword==99 and not small.Listings.shirt and small.SaleStats.Gross==80 and small.SaleStats.Rent==80)
+assert(account.Money==100 and account.Inventory.shirt==4 and account.Inventory.sword==2)
+b.Selected=large
+b:move(p,3,nil,0) assert(small.Owner==p and not large.Owner and account.Money==100)
+b:move(p,3,nil,80) assert(large.Owner==p and not small.Owner and account.Money==20 and large.SaleStats.Rent==160)
+b:move(p,3,nil,80) assert(account.Money==20 and large.Listings.sword==99)
+print("PASS: stand move preserves prices, inventory, sales, category capacity, shoppers and atomic upgrade fee")
+''')
+load(r'''
+game={GetService=function()return {}end}
+script={Parent={Util="util"}} require=function()return {}end
+Enum={HumanoidHealthDisplayType={AlwaysOff="Off"},HumanoidDisplayDistanceType={None="None"}}
+local I='''+module("Identity")+r'''
+local health,death
+local hum={Health=100,HealthDisplayType="On",HealthDisplayDistance=50,
+    HealthChanged={Connect=function(_,fn)health=fn end},Died={Connect=function(_,fn)death=fn end}}
+local i=setmetatable({HealthWatched={}},I)
+i:watchNPCHealth(hum) assert(hum.HealthDisplayType=="On")
+hum.Health=0 health()
+assert(hum.HealthDisplayType=="Off" and hum.HealthDisplayDistance==0 and hum.DisplayDistanceType=="None")
+death()
+print("PASS: alive NPC keeps health bar; zero-health change immediately hides native display")
+''')
+load(r'''
+local W='''+module("WeaponAnimations")+r'''
+Enum={AnimationPriority={Action="Action",Action2="Action2"},HumanoidRigType={R15="R15"}}
+task={spawn=function(fn)fn()end}
+Instance={new=function()return {Destroy=function()end}end}
+local a={LoadAnimation=function()
+    return {Play=function(self)self.IsPlaying=true end,Stop=function(self)self.IsPlaying=false end}
+end}
+local hum={RigType="R6",FindFirstChildOfClass=function()return a end}
+local model={Parent={},GetAttribute=function()end}
+local c={config={WeaponAnimations={Carry={R6=123},Sword={R6=456}}}}
+local knight={NPC=true,NativeKnight=true,Model=model}
+local buyer={NPC=true,Model=model}
+W.load(c,knight,{GearKind="Sword"},hum)
+W.load(c,buyer,{GearKind="Sword"},hum)
+assert(knight.AttackTrack and not knight.CarryTrack)
+assert(buyer.AttackTrack and buyer.CarryTrack and buyer.CarryTrack.IsPlaying)
+print("PASS: knight retains stock swing but bypasses generic carry; ordinary buyer retains carry")
+''')
+
 lib.lua_close(st)

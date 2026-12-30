@@ -32,7 +32,6 @@ function Booths.new(ctx)
                 if not stand.Owner and not self.owned[p] and not stand.Large then
                     self:claim(p)
                 else
-                    if not stand.Owner and self.owned[p] then ctx:notice(p,"You already own "..self.owned[p].Name..". Close that stand first.") end
                     self:show(p,stand)
                 end
             end
@@ -124,7 +123,10 @@ function Booths:payload(p,s)
     local stats=s.Owner==p and s.SaleStats
     -- A fresh table is serialized, rather than exposing a mutable server record.
     local sales=stats and {Gross=stats.Gross,Units=stats.Units,NPCOrders=stats.NPCOrders,PeerOrders=stats.PeerOrders,Rent=stats.Rent} or nil
+    local other=self.owned and self.owned[p]
+    local move=not s.Owner and other and other~=s and other.Owner==p and Rules.movePlan(ctx.config,other,s) or nil
     return {Kind="Booth",Name=s.Name,StandId=s.Id,Owner=s.Owner and s.Owner.DisplayName,IsOwner=s.Owner==p,
+        MoveFee=move and move.Fee,MoveChoices=move and move.Choices,FromStand=move and other.Name,
         Listings=listings,Offers=offers,StockUnits=snapshot.Count,
         Large=s.Large==true,Rent=Rules.fee(ctx.config,s),CategorySlots=Rules.slots(s),Categories=Rules.order(ctx.config,s),
         Wholesale=s.Owner==p and ctx.shops and ctx.shops:categories(p,data,nil,s) or nil,
@@ -211,7 +213,7 @@ function Booths:claim(p,confirmedId)
     if not s or not data then return end
     if confirmedId~=nil and confirmedId~=s.Id then return end
     if s.Owner then self.ctx:notice(p,"This stand is already claimed.") self:show(p,s) return end
-    if self.owned[p] then self.ctx:notice(p,"You already have a stand. Close it first.") self:show(p,s) return end
+    if self.owned[p] then self:show(p,s) return end
     local fee=Rules.fee(self.ctx.config,s)
     -- Paid rentals require the confirmation panel for this exact session/stand.
     if s.Large and confirmedId~=s.Id then self:show(p,s) return end
@@ -276,6 +278,86 @@ function Booths:claim(p,confirmedId)
     end
     if not self.ctx.commerce:dealerOpen() then self.ctx.staff:report(p,"Opening a stand after hours") end
     self:refresh(s)
+    self:show(p,s)
+end
+-- Transfer one rental rather than closing and re-claiming. Inventory
+-- already belongs to the account; neither stock nor custom prices are bought
+-- or copied here. Validate every condition before the ownership/debit commit.
+function Booths:move(p,confirmedId,keep,quotedFee)
+    local s=self:session(p)
+    local old=self.owned[p]
+    local ctx=self.ctx
+    local data=ctx.profiles:get(p)
+    if not data or not s or not old or old==s or old.Owner~=p or s.Owner
+        or confirmedId~=s.Id or not s.Part:IsDescendantOf(workspace) then
+        if s and data then self:show(p,s) end
+        return
+    end
+    local plan=Rules.movePlan(ctx.config,old,s,keep)
+    if not plan.Listings or quotedFee~=plan.Fee then
+        ctx:notice(p,"Choose how to move your stand.") self:show(p,s) return
+    end
+    if data.Money<plan.Fee then ctx:notice(p,"You need $"..plan.Fee.." to upgrade the stand.") self:show(p,s) return end
+
+    local pending,order={},{}
+    for _,id in ipairs(old.AutoOrder or {}) do
+        if not plan.Keep or Rules.category(ctx.config.Items[id])==plan.Keep then
+            order[#order+1]=id
+            if old.AutoPending and old.AutoPending[id] then pending[id]=true end
+        end
+    end
+    local stats=old.SaleStats or {Gross=0,Units=0,NPCOrders=0,PeerOrders=0,Rent=0}
+    local previousNPCUnits=old.Part:GetAttribute("WCE_NPCUnitsSold") or 0
+    -- Atomic ownership switch: no yields or visual work before these changes.
+    data.Money-=plan.Fee
+    stats.Rent=(stats.Rent or 0)+plan.Fee
+    s.RentalSerial=(s.RentalSerial or 0)+1
+    s.Owner=p s.Listings=plan.Listings s.SaleStats=stats
+    s.Announced=old.Announced s.AutoPending=next(pending) and pending or nil
+    s.AutoOrder=order s.AutoExpires=old.AutoExpires s.ManualRemoved=old.ManualRemoved or {}
+    s.LastDispatch=0 s.LastFailure=nil s.LastFailureReason=nil s.NextApproachProbe=nil
+    s.NextSaleAt=old.NextSaleAt or 0 s.LastSale=old.LastSale
+    self.owned[p]=s
+    old.Owner=nil old.Listings={} old.SaleStats=nil old.Announced=false
+    old.AutoPending=nil old.AutoOrder=nil old.AutoExpires=nil old.ManualRemoved=nil
+    old.LastSale=nil old.NextSaleAt=0 old.NextApproachProbe=nil
+    self.sessions[p]={Stand=s,Expires=os.clock()+T.StandSessionSeconds}
+    -- Releasing previous reservations makes shoppers available to the new
+    -- stand through normal dispatch. Neither NPC traffic nor stock is reset.
+    if ctx.npcs then
+        for _,r in ipairs(ctx.npcs.records or {}) do
+            if r.Booth==old then
+                local ok,err=pcall(ctx.npcs.releaseShop,ctx.npcs,r,false,"Stand moved")
+                if not ok then U.warn("Stand move shopper release: "..tostring(err)) end
+            end
+        end
+    end
+    old.Part:SetAttribute("WCE_Owner",nil)
+    old.Part:SetAttribute("WCE_NPCSales",0)
+    old.Part:SetAttribute("WCE_NPCUnitsSold",0)
+    old.Part:SetAttribute("WCE_LastNPCSale",nil)
+    s.Part:SetAttribute("WCE_Owner",p.DisplayName)
+    s.Part:SetAttribute("WCE_NPCSales",stats.NPCOrders or 0)
+    s.Part:SetAttribute("WCE_NPCUnitsSold",previousNPCUnits)
+    s.Part:SetAttribute("WCE_LastNPCSale",s.LastSale)
+    if ctx.restock then
+        local clearOK,clearErr=pcall(ctx.restock.clear,ctx.restock,old)
+        if not clearOK then U.warn("Stand move old suitcase: "..tostring(clearErr)) end
+        local ok,err=pcall(ctx.restock.spawn,ctx.restock,s,function(player)
+            self.sessions[player]={Stand=s,Expires=os.clock()+T.StandSessionSeconds}
+            self:show(player,s)
+        end)
+        if not ok then
+            pcall(ctx.restock.clear,ctx.restock,s) s.RestockAnchor=s.Access or s.Part
+            U.warn("Stand move suitcase: "..tostring(err))
+        end
+    end
+    old.VisualRetryAt=nil s.VisualRetryAt=nil
+    self:refresh(old)
+    self:refresh(s)
+    if not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Opening a stand after hours") end
+    ctx:state(p)
+    ctx:notice(p,"Stand moved."..(plan.Keep and " Other merchandise remains in your inventory." or ""))
     self:show(p,s)
 end
 function Booths:list(p,id,price)

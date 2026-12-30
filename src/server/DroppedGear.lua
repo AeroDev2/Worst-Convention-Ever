@@ -39,6 +39,11 @@ function D:spawn(npc,e)
     local item=self.ctx.config.Items[e.Id]
     if not item or (npc.Owned[e.Id] or 0)<1 then return false end
     local hand=e.Model and e.Model:FindFirstChild("Handle",true)
+    -- The native knight Tool may be detached by the engine during death.
+    -- Retain exactly one canonical sword drop at the body in that case.
+    if (not hand or not hand:IsA("BasePart")) and e.NativeKnight then
+        hand=U.part(npc.Model,"RightHand") or U.part(npc.Model,"Right Arm") or npc.Root
+    end
     if not hand or not hand:IsA("BasePart") then return false end
     local pose=hand.CFrame
     local tool=Art.tool(item.Template)

@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.12 hotfix](docs/v1.1.12.md) — dead NPC health bars, the knight's original Tool grip, direct stand relocation and exact magic/visor asset setup diagnostics. Run the Edit-mode import if the five templates are missing.
+
 [v1.1.11 equipment and magic update](docs/v1.1.11.md) — native leaderboard avatar, player-only names, NPC carry poses and physical loot, moving laser bolts, shared event NPC combat, exact staff visor and four magical staffs. Run the one-time Edit-mode import after sync.
 
 [v1.1.10 combat update](docs/v1.1.10.md) — staff ignore fights, injured attendees retaliate with fists or acquired weapons, and hold-to-punch uses character-facing hit detection. No new Edit-mode setup.

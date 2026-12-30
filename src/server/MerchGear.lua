@@ -98,7 +98,7 @@ function G:removeNPC(npc)
     local r=self.npcs[npc] if not r then return end
     self.npcs[npc]=nil
     if r.Death then r.Death:Disconnect() r.Death=nil end
-    if npc.Hum.Health<=0 and r.Tool and r.Tool.Model.Parent==npc.Model and self.drops then
+    if npc.Hum.Health<=0 and r.Tool and (r.Tool.Model.Parent==npc.Model or r.Tool.NativeKnight) and self.drops then
         local ok,err=pcall(self.drops.spawn,self.drops,npc,r.Tool)
         if not ok then U.warn("NPC equipment drop: "..tostring(err)) end
     end
@@ -185,8 +185,11 @@ function G:equip(r,id,character)
     if not tool then return false,"Equipment model unavailable." end
     tool.Name=item.Name
     local p=r.Player
-    -- All NPC hand-held merchandise is a passive assembly, including fish and soda.
-    local passive=not p
+    -- The event knight previously used the exact native Roblox Tool grip.
+    -- Restore that particular proven visual path; ordinary buyers still use
+    -- passive equipment so their walking/nav controllers remain independent.
+    local nativeKnight=r.NPC and r.NPC.Kind=="Knight" and id=="classic_sword"
+    local passive=not p and not nativeKnight
     if passive then
         local hand=U.part(character,"RightHand") or U.part(character,"Right Arm")
         local m=passiveTool(tool,hand,root)
@@ -194,7 +197,7 @@ function G:equip(r,id,character)
         tool=m
     end
     self:clear(r,"Tool")
-    local e={Model=tool,Id=id,Character=character,NPC=r.NPC~=nil,Next=0,
+    local e={Model=tool,Id=id,Character=character,NPC=r.NPC~=nil,NativeKnight=nativeKnight==true,Next=0,
         AmbientAt=os.clock()+(item.GearKind=="Soda" and math.random(5,13) or math.random(18,40))}
     r.Tool=e
     if p then
@@ -210,6 +213,17 @@ function G:equip(r,id,character)
             local ok,err=pcall(function() self:use(r) end)
             if not ok then U.warn("Merchandise action recovered: "..tostring(err)) end
         end) end
+    elseif nativeKnight then
+        -- Same equip order as the pre-v1.1.11 chase scene. No forced tool grip
+        -- correction or generic arm-holding pose for this asset.
+        tool.Name="Questionably Appropriate Sword"
+        tool.Parent=character
+        local ok,err=pcall(hum.EquipTool,hum,tool)
+        if not ok or tool.Parent~=character then
+            self:clear(r,"Tool")
+            return false,"Knight's native sword equip failed: "..tostring(err)
+        end
+        pcall(function() root:SetNetworkOwner(nil) end)
     elseif passive then
         tool.Parent=character
         -- Adding a welded assembly must not switch ownership to a nearby client.

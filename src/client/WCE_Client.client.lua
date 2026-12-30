@@ -1173,16 +1173,19 @@ render=function()
                 selectRow(cat,categoryName(cat),meta,category==cat,function() view.ShopCategory=cat render() end,g.Ready>0 and colors.Green or colors.Muted)
             end
             if not group then label(content,"No stock is configured.",35,14,colors.Muted) return end
+            if (group.Missing or 0)>0 then
+                label(content,tostring(group.Missing).." item type(s) unavailable because their asset models are missing.",35,13,colors.Muted)
+            end
             local size=view.ShopSize or 3
             local quote=group.Orders and group.Orders[tostring(size)]
             local f=actionArea(112)
-            titleAt(f,categoryName(category)..(quote and (" · "..quote.Units.." units / "..quote.Variants.." varieties") or group.Locked>0 and " · Permit required" or " · No purchasable stock"),0,24,colors.Ink)
+            titleAt(f,categoryName(category)..(quote and (" · "..quote.Units.." units / "..quote.Variants.." varieties") or group.Locked>0 and " · Permit required" or group.Missing>0 and " · Models unavailable" or " · No eligible stock"),0,24,colors.Ink)
             footerStrip(f,25,{{"3",function() view.ShopSize=3 render() end,true,size==3},
                 {"5",function() view.ShopSize=5 render() end,true,size==5},
                 {"10",function() view.ShopSize=10 render() end,true,size==10},
                 {"All types",function() view.ShopSize="all" render() end,true,size=="all"}})
             footerStrip(f,63,{
-                {quote and ((size=="all" and "Buy all types · $" or "Buy mixed stock · $")..quote.Cost) or group.Locked>0 and "Apply for permit" or "No order available",function()
+                {quote and ((size=="all" and "Buy all types · $" or "Buy mixed stock · $")..quote.Cost) or group.Locked>0 and "Apply for permit" or group.Missing>0 and "Models unavailable" or "No order available",function()
                     if quote then remote:FireServer("BuyCategory",category,size,quote.Key)
                     elseif group.Permit then view.PermitId=group.Permit open("Permits",{}) end
                 end,(quote and state.Money>=quote.Cost) or (not quote and group.Locked>0 and group.Permit~=nil)},
@@ -1423,13 +1426,28 @@ render=function()
         end
         if not data.Owner then
             if data.HasOtherStand then
-                label(content,"You already own a stand. Close it before claiming another.",54,15,colors.Muted)
+                local fee=data.MoveFee or 0
+                local choices=data.MoveChoices or {}
+                local suffix=fee>0 and (" · $"..fee) or ""
+                label(content,"Move your existing stand here. Stock and custom prices carry over.",48,15)
+                if #choices>0 then
+                    label(content,"This table fits one category. Choose which to keep listed; the other stock stays in your inventory.",56,14,colors.Muted)
+                    for _,cat in ipairs(choices) do
+                        button(content,"Move & keep "..categoryName(cat)..suffix,function()
+                            remote:FireServer("MoveBooth",data.StandId,cat,fee)
+                        end,state.Money>=fee)
+                    end
+                else
+                    button(content,"Move stand here"..suffix,function()
+                        remote:FireServer("MoveBooth",data.StandId,nil,fee)
+                    end,state.Money>=fee)
+                end
             else
                 label(content,data.Large and ("Two merchandise categories, double listing space. $"..data.Rent.." rental until release or departure. No refund.") or "Free to claim. One merchandise category; shirts and pants share Clothing.",68,16)
+                button(content,data.Large and ("Rent for $"..data.Rent) or "Claim free stand",function()
+                    remote:FireServer("ClaimBooth",data.StandId)
+                end,state.Money>=(data.Rent or 0))
             end
-            button(content,data.Large and ("Rent for $"..data.Rent) or "Claim free stand",function()
-                remote:FireServer("ClaimBooth",data.StandId)
-            end,not data.HasOtherStand and state.Money>=(data.Rent or 0))
         elseif data.IsOwner then
             local count=0
             for _,entry in pairs(data.Listings or {}) do count+=(entry.Stock or 0) end
@@ -1462,7 +1480,7 @@ render=function()
                 for _,name in ipairs(cats) do
                     local g=groups[name]
                     local supply=data.Wholesale and data.Wholesale[name]
-                    local meta=g.Listed>0 and (g.Units.." stocked · "..g.Listed.." listed") or g.Listable>0 and (g.Listable.." ready to list") or supply and supply.Locked>0 and "Permit needed" or supply and supply.Orders and supply.Orders["3"] and "Order stock" or "Unavailable"
+                    local meta=g.Listed>0 and (g.Units.." stocked · "..g.Listed.." listed") or g.Listable>0 and (g.Listable.." ready to list") or supply and supply.Locked>0 and "Permit needed" or supply and supply.Orders and supply.Orders["3"] and "Order stock" or supply and supply.Missing>0 and "Models unavailable" or "Unavailable"
                     selectRow(name,categoryName(name),meta,name==cat,function() view.StandCategory=name render() end,g.Listed>0 and colors.Green or nil)
                 end
                 if not group then label(content,"No stock available.",35,14,colors.Muted) return end
@@ -1478,7 +1496,7 @@ render=function()
                     end},
                 })
                 local bottom=footerStrip(f,65,{
-                    {quote and ((group.Listed>0 and "Refill · $" or "Buy & list · $")..quote.Cost) or supply and supply.Locked>0 and "Apply for permit" or "No paid stock needed",function()
+                    {quote and ((group.Listed>0 and "Refill · $" or "Buy & list · $")..quote.Cost) or supply and supply.Locked>0 and "Apply for permit" or supply and supply.Missing>0 and "Models unavailable" or "No paid stock needed",function()
                         if quote then remote:FireServer("StockBoothCategory",cat,quote.Key)
                         elseif supply and supply.Permit then view.PermitId=supply.Permit open("Permits",{}) end
                     end,not full and ((quote~=nil and state.Money>=quote.Cost) or (not quote and supply~=nil and supply.Locked>0 and supply.Permit~=nil))},

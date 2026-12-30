@@ -29,6 +29,20 @@ function R.order(cfg,s)
     end)
     return list
 end
+-- A rental can transfer at the same table size or downgrade without a fee.
+-- An upgrade pays only the new large-table rental. The old fee is not refunded.
+-- Explicit selection is required before delisting a second category.
+function R.movePlan(cfg,old,destination,keep)
+    local fee=destination.Large and not old.Large and R.fee(cfg,destination) or 0
+    local categories=R.order(cfg,old)
+    local choices=#categories>R.slots(destination) and categories or {}
+    if #choices>0 and (type(keep)~="string" or not table.find(choices,keep)) then return {Fee=fee,Choices=choices} end
+    local listings={}
+    for id,price in pairs(old.Listings) do
+        if #choices==0 or R.category(cfg.Items[id])==keep then listings[id]=price end
+    end
+    return {Fee=fee,Choices=choices,Listings=listings,Keep=#choices>0 and keep or nil}
+end
 function R.block(cfg,s,id)
     if s.Listings[id] then return nil end
     local cat=R.category(cfg.Items[id])

@@ -24,7 +24,7 @@ local function label(parent,name,pos,size,text,color,fontsize)
     return l
 end
 function I.new(ctx)
-    local self=setmetatable({cfg=ctx.config.Identity,PlayerConnections={},Pending={}},I)
+    local self=setmetatable({cfg=ctx.config.Identity,PlayerConnections={},Pending={},HealthWatched=setmetatable({},{__mode="k"})},I)
     if not self.cfg.Enabled then return self end
     local function added(x)
         if x:IsA("Humanoid") or x:IsA("BasePart") and (x.Name=="Head" or x.Name=="HumanoidRootPart") then
@@ -69,6 +69,23 @@ function I:markNPC(model,role)
     model:SetAttribute("WCE_NPCRole",role)
     self:schedule(model)
 end
+-- HealthChanged runs even if ragdoll physics temporarily delays Humanoid.Died.
+-- Keep normal living health bars and hide the native NPC bar at zero HP.
+function I:watchNPCHealth(hum)
+    local function hideDead()
+        if hum.Health<=0 then
+            hum.HealthDisplayType=Enum.HumanoidHealthDisplayType.AlwaysOff
+            hum.HealthDisplayDistance=0
+            hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+        end
+    end
+    if not self.HealthWatched[hum] then
+        self.HealthWatched[hum]=true
+        hum.HealthChanged:Connect(hideDead)
+        hum.Died:Connect(hideDead)
+    end
+    hideDead()
+end
 function I:refresh(model)
     local p=Players:GetPlayerFromCharacter(model)
     local kind=I.classify(model,p)
@@ -78,6 +95,7 @@ function I:refresh(model)
     if kind~="Player" then
         if old and old:IsA("BillboardGui") then old:Destroy() end
         local hum=model:FindFirstChildOfClass("Humanoid")
+        if hum then self:watchNPCHealth(hum) end
         if hum and hum.DisplayDistanceType~=Enum.HumanoidDisplayDistanceType.None then
             hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.Subject
             hum.NameDisplayDistance=0

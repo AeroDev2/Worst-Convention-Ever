@@ -318,6 +318,11 @@ function R:copyCorpse(r)
 end
 function R:die(r)
     if r.Dead then return end
+    if not Players:GetPlayerFromCharacter(r.Model) then
+        r.Hum.HealthDisplayType=Enum.HumanoidHealthDisplayType.AlwaysOff
+        r.Hum.HealthDisplayDistance=0
+        r.Hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+    end
     local now=os.clock()
     local ok,result=pcall(function() return self:activate(r,now,self.cfg.RecoverSeconds) end)
     r.Dead=true

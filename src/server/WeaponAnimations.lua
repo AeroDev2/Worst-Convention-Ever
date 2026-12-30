@@ -38,7 +38,7 @@ function W.load(ctx,e,item,hum)
             local carry=cfg.Carry and cfg.Carry[rig]
             local holdOverride=e.Model:GetAttribute("WCE_CarryAnimation"..rig)
             if type(holdOverride)=="number" and holdOverride>0 then carry=holdOverride end
-            if e.NPC and carry and not e.Disposed then
+            if e.NPC and not e.NativeKnight and carry and not e.Disposed then
                 local t=track(animator,carry,Enum.AnimationPriority.Action,true)
                 if t then
                     if e.Disposed then t:Destroy() else e.CarryTrack=t W.update(e,false) end

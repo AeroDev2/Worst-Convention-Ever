@@ -666,7 +666,7 @@ local function commit(def,target,f,method)
     local n,shown,meshes,decals=parts(target)
     print(string.format("[WCE Exact Assets] INSTALLED %s ID=%s via %s | %d parts (%d visible), %d mesh objects, %d decals/textures | %s",
         def.Name,tostring(def.Id),method,n,shown,meshes,decals,target:GetFullName()))
-    return true
+    return true,ok==true
 end
 local function editOnly()
     assert(Run:IsStudio() and not Run:IsRunning(),"Stop Play. Run in the Roblox Studio EDIT MODE Command Bar.")
@@ -690,7 +690,11 @@ function A.importOne(key,force)
     local f=A.folders()
     local current=parentFor(def,f):FindFirstChild(def.Name)
     if not force and check(def,current,true) then
-        display(def,current,f,true)
+        local ready,why=display(def,current,f,true)
+        if not ready then
+            warn("[WCE Exact Assets] "..def.Name.." template exists, but display unavailable: "..tostring(why))
+            return false
+        end
         print("[WCE Exact Assets] ALREADY EXACT "..def.Name.." ID="..tostring(current:GetAttribute("WCE_SourceAssetId")))
         return true
     end
@@ -726,8 +730,8 @@ function A.importOne(key,force)
             end
             source:Destroy()
             if ok and target then
-                local committed,result=pcall(commit,def,target,f,method.name)
-                if committed and result then return true end
+                local committed,result,displayReady=pcall(commit,def,target,f,method.name)
+                if committed and result then return displayReady==true end
                 if target.Parent==nil then target:Destroy() end
                 table.insert(failures,method.name.." install: "..tostring(result))
             else table.insert(failures,method.name.." asset validation: "..tostring(ok and why or target)) end
@@ -747,8 +751,8 @@ function A.importOne(key,force)
         if made and rig then
             local converted,target,why=pcall(build,def,rig) rig:Destroy()
             if converted and target then
-                local installed,result=pcall(commit,def,target,f,"Roblox avatar accessory pipeline, exact hat")
-                if installed and result then return true end
+                local installed,result,displayReady=pcall(commit,def,target,f,"Roblox avatar accessory pipeline, exact hat")
+                if installed and result then return displayReady==true end
                 if not target.Parent then target:Destroy() end
                 table.insert(failures,"Avatar accessory install: "..tostring(result))
             else table.insert(failures,"Avatar accessory validation: "..tostring(converted and why or target)) end
@@ -813,9 +817,25 @@ function A.adoptSelected(key)
     local t,why=build(def,source)
     assert(t,"Selected model rejected: "..tostring(why))
     -- Manual origin is explicit; exact Store ID is asserted by the selecting developer.
-    local result=commit(def,t,A.folders(),"Manual Toolbox selection (developer confirmed)")
-    if result then archive(source,"RawToolbox_"..def.Name) end
-    return result
+    local result,displayReady=commit(def,t,A.folders(),"Manual Toolbox selection (developer confirmed)")
+    if result and displayReady then archive(source,"RawToolbox_"..def.Name) end
+    return result and displayReady
+end
+-- "Original requested 5/5" refers only to the original v1.0 assets.
+-- Report the five v1.1.11 additions separately; Magic requires both the
+-- equip template and the matching exact tabletop display.
+A.MagicKeys={"MeteorStaff","WoodlandStaff","IceStaff","WindStaff"}
+function A.magicStatus()
+    local count=0
+    local missing={}
+    for _,key in ipairs(A.MagicKeys) do
+        if A.itemReady({Template=key,GearKind="Magic"}) then count+=1
+        else
+            local reason=A.template(key) and "stand display missing or invalid" or "equipment template missing or invalid"
+            table.insert(missing,key.." ("..reason..")")
+        end
+    end
+    return count,A.ready("StaffVisor"),missing
 end
 function A.status()
     local good,required=0,0
@@ -834,6 +854,12 @@ function A.status()
     local official,key=A.officialTemplate()
     if official then print("[WCE Officials] Selected "..key.." ID="..tostring(official:GetAttribute("WCE_SourceAssetId"))) end
     print(string.format("[WCE Exact Assets] Original requested assets ready: %d/%d",good,required))
+    local magic,visor,missing=A.magicStatus()
+    print("[WCE Magic] Purchasable exact staffs: "..magic.."/4; staff visor: "..(visor and "READY" or "MISSING"))
+    if magic<4 or not visor then
+        warn("[WCE Magic] "..table.concat(missing,", ")..(not visor and "; missing StaffVisor" or "")..
+            ". Stop Play, run WorldSetup.update1112() in Studio Edit mode, then save the place. Read import failure details if still unavailable.")
+    end
     return good,required
 end
 function A.prepare(ctx)
