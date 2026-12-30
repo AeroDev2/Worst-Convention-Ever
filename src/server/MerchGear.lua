@@ -2,6 +2,7 @@
 local Players=game:GetService("Players")
 local SS=game:GetService("ServerStorage")
 local Debris=game:GetService("Debris")
+local PhysicsService=game:GetService("PhysicsService")
 local Pathfinding=game:GetService("PathfindingService")
 local U=require(script.Parent.Util)
 local Art=require(script.Parent.MerchantArt)
@@ -36,6 +37,15 @@ local function visual(parent,cf,size,color,life)
 end
 function G.new(ctx)
     local self=setmetatable({ctx=ctx,players={},npcs={},pets={},paint={},fish={},petJobs=0},G)
+    -- Fish collide with the environment, but never form a solid barrier for
+    -- the ambient crowd or other fish. Don't change any character group.
+    self.fishCollision=pcall(function()
+        if not PhysicsService:IsCollisionGroupRegistered("WCE_ThrownFish") then PhysicsService:RegisterCollisionGroup("WCE_ThrownFish") end
+        PhysicsService:CollisionGroupSetCollidable("WCE_ThrownFish","WCE_ThrownFish",false)
+        if PhysicsService:IsCollisionGroupRegistered("WCE_AmbientCrowd") then
+            PhysicsService:CollisionGroupSetCollidable("WCE_ThrownFish","WCE_AmbientCrowd",false)
+        end
+    end)
     task.spawn(function()
         while not ctx.profiles.closing do
             task.wait(.25)
@@ -51,7 +61,7 @@ function G.new(ctx)
             local ok,why=pcall(self.fishTick,self,os.clock())
             if not ok then U.warn("Fish simulation recovered: "..tostring(why)) task.wait(.5) end
         end
-        for model in pairs(self.fish) do model:Destroy() end
+        for model in pairs(self.fish) do self:discardFish(model) end
     end)
     return self
 end
@@ -274,69 +284,151 @@ function G:effect(kind,root,finish,hit,e)
         visual(self.ctx.runtime,CFrame.lookAt(from:Lerp(finish,.5),finish),V(.08,.08,length),Color3.fromRGB(52,242,220),.15)
     elseif kind=="Spray" then self:paintMark(hit) end
 end
-function G.fishPosition(f,alpha)
-    return f.Start+f.Aim*(f.Range*alpha)+V(0,4*f.Arc*alpha*(1-alpha),0)
+-- Physical launch velocity solves for the desired target at t seconds under
+-- Roblox gravity; after that there is NO artificial path or transform animation.
+function G.fishVelocity(start,finish,seconds,gravity)
+    return (finish-start)*(1/seconds)+V(0,gravity*seconds*.5,0)
+end
+function G:discardFish(model)
+    local f=self.fish[model]
+    self.fish[model]=nil
+    if f and f.Touch then f.Touch:Disconnect() end
+    if model.Parent then model:Destroy() end
+end
+function G:fishCapacity(now)
+    local cap=self.ctx.config.Gear.MaxFlyingFish or 20
+    local count,oldest,age=0,nil,math.huge
+    for m,f in pairs(self.fish) do
+        if not m.Parent or now>=f.Expires then self:discardFish(m)
+        else
+            count+=1
+            if (f.Hit or now>=f.DamageUntil) and f.At<age then oldest=m age=f.At end
+        end
+    end
+    if count<cap then return true end
+    -- Old litter makes room for new throws. Do not silently delete live shots.
+    if oldest then self:discardFish(oldest) return true end
+    return false
+end
+function G:fishImpact(model,f,part)
+    if self.fish[model]~=f or f.Hit or os.clock()>f.DamageUntil or not part or not part.Parent then return end
+    if part:IsDescendantOf(model) or (f.Character and part:IsDescendantOf(f.Character)) then return end
+    local other=part:FindFirstAncestor("WCE_ThrownFish")
+    if other and self.fish[other] then return end
+    local target=targetModel(part)
+    if not target and (not part:IsA("BasePart") or not part.CanCollide) and part~=workspace.Terrain then return end
+    f.Hit=true
+    if f.Touch then f.Touch:Disconnect() f.Touch=nil end
+    f.Body.CanTouch=false
+    local th,tr=living(target)
+    if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
+        and (f.Target and target==f.Target or f.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
+        th:TakeDamage(self.ctx.config.Gear.FishDamage or 2)
+        if f.Player and self.ctx.staff then self.ctx.staff:report(f.Player,"Misuse of merchandise") end
+    end
+    if f.Body.Parent then Audio.play(self.ctx,"Fish",f.Body,1.5) end
 end
 function G:launchFish(r,e,root,aim,target,ambient)
     self.fish=self.fish or {}
-    local count=0 for _ in pairs(self.fish) do count+=1 end
+    local now=os.clock()
     local cfg=self.ctx.config.Gear
-    if count>=(cfg.MaxFlyingFish or 20) then return false end
-    -- Reuse the exact equipped assembly (all original meshes), no synthesized
-    -- fish geometry. It is a noncolliding, server-controlled visual projectile.
+    if not self:fishCapacity(now) then return false end
+    -- Keep the real fish mesh, at exactly its equipped size, with a single
+    -- physical handle and welded visual children. Strip original scripts/joints.
     local clone=e.Model:Clone()
     if not clone then return false end
     local m=Instance.new("Model") m.Name="WCE_ThrownFish"
     for _,child in ipairs(clone:GetChildren()) do child.Parent=m end
     clone:Destroy()
-    local n=Art.sanitize(m,"Visual")
-    if n<1 or n>64 then m:Destroy() return false end
-    local start=root.Position+aim*1.4+V(0,.25,0)
-    local distance=cfg.FishRange or 22
-    if target then
-        local _,targetRoot=living(target)
-        if targetRoot then
-            local delta=targetRoot.Position-start
-            if delta.Magnitude>.1 then aim=delta.Unit distance=math.min(distance,delta.Magnitude) end
+    local ok,result=pcall(function()
+        local n=Art.sanitize(m,"Visual")
+        local body=m:FindFirstChild("Handle",true)
+        if n<1 or n>64 or not body or not body:IsA("BasePart") then return false end
+        local size=m:GetExtentsSize()
+        if size.Magnitude>12 then return false end -- reject unsuitable physical art, don't resize it
+        local start=root.Position+aim*(1.75+math.min(size.Z,size.X)*.25)+V(0,.4,0)
+        local distance=cfg.FishRange or 22
+        local from=root.Position+V(0,.4,0)
+        local wall=cast(from,start-from,{e.Character,m})
+        if wall and wall.Instance.CanCollide then return false end -- cannot spawn through a wall
+        local finish=start+aim*distance
+        if target then
+            local _,tr=living(target)
+            if tr then
+                local delta=tr.Position-start
+                if delta.Magnitude>.1 then finish=start+delta.Unit*math.min(delta.Magnitude,distance) end
+            end
         end
+        local seconds=math.clamp((finish-start).Magnitude/((cfg.FishRange or 22)/(cfg.FishFlightSeconds or .4)),.16,cfg.FishFlightSeconds or .4)
+        m.PrimaryPart=body
+        m:PivotTo(CFrame.lookAt(start,start+aim))
+        for _,p in ipairs(m:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.Anchored=false p.CanCollide=p==body p.CanTouch=p==body p.CanQuery=p==body
+                p.Massless=p~=body
+                if self.fishCollision then p.CollisionGroup="WCE_ThrownFish" end
+                if p~=body then
+                    local w=Instance.new("WeldConstraint") w.Part0=body w.Part1=p w.Parent=body
+                end
+            end
+        end
+        body.CustomPhysicalProperties=PhysicalProperties.new(.22,.55,.32,1,1)
+        local pass=Instance.new("PathfindingModifier") pass.PassThrough=true pass.Parent=body
+        -- Ignore the thrower's own body during the release (not their accessories).
+        for _,p in ipairs(e.Character:GetChildren()) do
+            if p:IsA("BasePart") then
+                local nc=Instance.new("NoCollisionConstraint") nc.Part0=body nc.Part1=p nc.Parent=body
+            end
+        end
+        local f={Body=body,At=now,Last=body.Position,Expires=now+(cfg.FishLifetime or 20),
+            DamageUntil=now+math.max(.8,seconds+.3),Character=e.Character,Player=r.Player,Target=target,Ambient=ambient==true}
+        m.Parent=self.ctx.runtime
+        body:SetNetworkOwner(nil)
+        body.AssemblyLinearVelocity=G.fishVelocity(start,finish,seconds,workspace.Gravity)
+        body.AssemblyAngularVelocity=V(4,6,9)
+        self.fish[m]=f
+        f.Touch=body.Touched:Connect(function(part)
+            local good,err=pcall(self.fishImpact,self,m,f,part)
+            if not good then U.warn("Fish impact recovered: "..tostring(err)) end
+        end)
+        Debris:AddItem(m,cfg.FishLifetime or 20)
+        return true
+    end)
+    if not ok or not result then
+        self.fish[m]=nil m:Destroy()
+        if not ok then U.warn("Fish launch recovered: "..tostring(result)) end
+        return false
     end
-    local f={Start=start,Aim=aim,Range=distance,Arc=cfg.FishArcHeight or 1.7,
-        Duration=cfg.FishFlightSeconds or .65,At=os.clock(),Last=root.Position+V(0,.25,0),
-        Character=e.Character,Player=r.Player,Target=target,Ambient=ambient==true}
-    local box,size=m:GetBoundingBox()
-    f.PivotOffset=box:ToObjectSpace(m:GetPivot())
-    m:PivotTo(CFrame.lookAt(start,start+aim)*f.PivotOffset)
-    m.Parent=self.ctx.runtime
-    self.fish[m]=f
-    Audio.play(self.ctx,"Fish",root,2)
+    -- Playback is optional; throwing/consuming the unit is not contingent on audio.
+    pcall(Audio.play,self.ctx,"Fish",root,2)
     return true
 end
 function G:fishTick(now)
     for m,f in pairs(self.fish or {}) do
-        if not m.Parent then self.fish[m]=nil
-        else
-            local alpha=math.clamp((now-f.At)/f.Duration,0,1)
-            local nextPos=G.fishPosition(f,alpha)
-            local delta=nextPos-f.Last
-            local hit=delta.Magnitude>.001 and cast(f.Last,delta,{f.Character,m}) or nil
-            if hit then
-                local target=targetModel(hit.Instance)
-                local th,tr=living(target)
-                if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
-                    and (f.Target and target==f.Target or f.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
-                    th:TakeDamage(self.ctx.config.Gear.FishDamage or 2)
-                    if f.Player and self.ctx.staff then self.ctx.staff:report(f.Player,"Misuse of merchandise") end
+        if not m.Parent or not f.Body.Parent or now>=f.Expires then self:discardFish(m)
+        elseif not f.Hit and now<f.DamageUntil then
+            -- Sweep the actual replicated physics positions to catch fast hits
+            -- even if the ambient NPC's collision group doesn't emit Touched.
+            local pos=f.Body.Position
+            local delta=pos-f.Last
+            if delta.Magnitude>.001 then
+                local excluded={f.Character,m}
+                for other in pairs(self.fish) do if other~=m then table.insert(excluded,other) end end
+                for _=1,8 do
+                    local hit=cast(f.Last,delta,excluded)
+                    if not hit then break end
+                    local target=targetModel(hit.Instance)
+                    if target or hit.Instance==workspace.Terrain or (hit.Instance:IsA("BasePart") and hit.Instance.CanCollide) then
+                        self:fishImpact(m,f,hit.Instance) break
+                    end
+                    table.insert(excluded,hit.Instance)
                 end
-                m:PivotTo(CFrame.new(hit.Position)*f.PivotOffset)
-                if hit.Instance:IsA("BasePart") then Audio.play(self.ctx,"Fish",hit.Instance,1.5) end
-                self.fish[m]=nil Debris:AddItem(m,1.2)
-            elseif alpha>=1 then
-                m:PivotTo(CFrame.new(nextPos)*f.PivotOffset)
-                self.fish[m]=nil Debris:AddItem(m,.35)
-            else
-                if delta.Magnitude>.001 then m:PivotTo(CFrame.lookAt(nextPos,nextPos+delta.Unit)*f.PivotOffset) end
-                f.Last=nextPos
             end
+            f.Last=pos
+        elseif not f.Hit then
+            f.Hit=true
+            if f.Touch then f.Touch:Disconnect() f.Touch=nil end
+            f.Body.CanTouch=false
         end
     end
 end

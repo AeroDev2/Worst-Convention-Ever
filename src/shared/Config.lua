@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.5
+-- Worst Convention Ever | v1.1.7
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.6",
+    Version = "v1.1.7",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -22,7 +22,8 @@ local C = {
     -- Real physical elevators and temporary body-only ragdolls.
     Elevator={Enabled=true,Speed=10,DoorSeconds=0.9,DwellSeconds=4,TickSeconds=0.05,
         LevelTolerance=0.18,StopSpeed=0.65,LevelSettleSeconds=0.25,TravelGrace=12,
-        LoadMassAllowance=1000,MaxTravel=700,MaxCars=16,MaxFloors=32,MaxCabinParts=350,SessionSeconds=90},
+        LoadMassAllowance=1000,MaxTravel=700,MaxCars=16,MaxFloors=32,MaxCabinParts=350,SessionSeconds=90,
+        PlatformFloors=5,PlatformRise=15},
     Ragdoll={Enabled=true,SampleSeconds=0.1,FallDistance=18,FallSpeed=38,MinAirSeconds=0.2,
         RecoverSeconds=2.5,SettleSeconds=0.5,SettleSpeed=10,MaxPlayerCorpses=8,PlayerCorpseSeconds=7,
         NPCCorpseFreezeSeconds=0}, -- no fall damage or respawn delay added
@@ -39,6 +40,7 @@ local C = {
     RoomCheckInterval = 0.5,
     HotelAccess = {MaxTrusted=20, MaxInvites=12, InviteSeconds=120, ControlSeconds=300},
     Decor = {Grid=0.5, MaxPlaced=48, MaxIndex=200, MaxTemplateParts=64, EditSeconds=300},
+    DefaultRig = "R6", -- also set the place Avatar Settings to R6 for the first native spawn
     Avatar = {MirrorSeconds=180, Slots={"Hat","Shirt","Pants"}, BodyColors={
         mint={Name="Questionable Mint",R=112,G=209,B=163},
         lavender={Name="Convention Lavender",R=177,G=137,B=233},
@@ -195,7 +197,7 @@ local C = {
         tiny_trophy = {Name="Award for attending the convention", Category="Decor", SellPrice=16, ShopPrice=22, Template="TinyTrophy", Permit="furnishings", NPCShop=false, Decor={Surface="Table",X=1,Z=1,H=1.75,Color={217,184,70}}},
     },
 
-    Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.65, FishRange=22, FishArcHeight=1.7, MaxFlyingFish=20},
+    Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
         Extinguish={Id=9117986652,Volume=0.48,Range=42},

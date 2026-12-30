@@ -33,27 +33,35 @@ function R.pair(a,b)
     return pairsByName[R.key(a,b)]
 end
 function R.reset(s)
-    s.Peak=nil s.Start=nil s.LastY=nil s.LastDown=0 s.LastAt=nil
+    s.Peak=nil s.Start=nil s.LastY=nil s.LastDown=0 s.FastestDown=0 s.LastAt=nil
 end
--- Inputs are sampled on the server. Grounded, swimming, climbing and seated
--- states cancel an accumulated fall. No client provides the fall or impulse.
+-- Latch the fastest downward speed throughout the fall. Physics may already
+-- have zeroed the velocity in the landing frame, before FloorMaterial replicates.
+function R.qualified(s,c,t,y,vy)
+    return s.Peak~=nil and s.Start~=nil and t-s.Start>=c.MinAirSeconds
+        and s.Peak-y>=c.FallDistance and math.min(s.FastestDown or 0,vy or 0)<=-c.FallSpeed
+end
 function R.sample(s,c,t,y,vy,grounded,excluded)
     if excluded then R.reset(s) return false end
     if s.LastAt then
         local dt=t-s.LastAt
-        -- Ignore discontinuous position changes (server teleports, respawn).
-        if dt<=0 or dt>1 or math.abs(y-s.LastY)>math.max(12,math.abs(vy)*dt+8,math.abs(s.LastDown)*dt+8) then R.reset(s) end
+        -- StateChanged and Heartbeat may both report the SAME simulation frame.
+        -- Don't erase a real fall merely because their clock samples coincide.
+        if dt<0 or dt>1 or math.abs(y-s.LastY)>math.max(12,math.abs(vy)*math.max(dt,0)+8,math.abs(s.LastDown)*math.max(dt,0)+8) then R.reset(s) end
     end
     local hit=false
     if grounded then
-        if s.Peak and s.Start and t-s.Start>=c.MinAirSeconds and s.Peak-y>=c.FallDistance
-            and s.LastDown<=-c.FallSpeed then hit=true end
-        s.Peak=nil s.Start=nil s.LastDown=0
+        hit=R.qualified(s,c,t,y,vy)
+        s.Peak=nil s.Start=nil s.LastDown=0 s.FastestDown=0
     else
-        if not s.Start then s.Start=t s.Peak=y end
+        if not s.Start then
+            s.Start=t
+            s.Peak=math.max(y,s.LastY or y)
+        end
         s.Peak=math.max(s.Peak,y)
-        if t-s.Start>=c.MinAirSeconds and s.Peak-y>=c.FallDistance and vy<=-c.FallSpeed then hit=true end
         s.LastDown=vy
+        s.FastestDown=math.min(s.FastestDown or 0,vy)
+        -- Qualifying in midair is NOT a knockdown. Wait for actual contact.
     end
     s.LastAt=t s.LastY=y
     if hit then R.reset(s) end

@@ -16,6 +16,7 @@ function R.new(ctx)
         if not manager:IsCollisionGroupRegistered(R.Group) then manager:RegisterCollisionGroup(R.Group) end
         manager:CollisionGroupSetCollidable(R.Group,R.Group,false)
         manager:CollisionGroupSetCollidable(R.Group,"Default",true)
+        if manager:IsCollisionGroupRegistered("WCE_ThrownFish") then manager:CollisionGroupSetCollidable(R.Group,"WCE_ThrownFish",false) end
     end)
     self.ready=ok
     local map=workspace:FindFirstChild("WCEMap")

@@ -4,22 +4,38 @@ local RunService=game:GetService("RunService")
 local DSS=game:GetService("DataStoreService")
 local U=require(script.Parent.Util)
 local D=require(script.Parent.ArrivalData)
+local artOK,BoardArt=pcall(function() return require(script.Parent.TimeBoardArt) end)
+if not artOK then BoardArt=nil end
 local B={}
 B.__index=B
 local function formatTime(seconds)
     return string.format("%dh %02dm %02ds",math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60)
 end
-local function rowsFrom(list,limit)
+local function rankRows(list,limit)
     table.sort(list,function(a,b)
         if a.Seconds==b.Seconds then return a.Id<b.Id end
         return a.Seconds>b.Seconds
     end)
     local rows={}
-    for i,entry in ipairs(list) do
-        if i>limit then break end
-        rows[i]=string.format("%02d. %s   %s",i,entry.Name,formatTime(entry.Seconds))
-    end
+    for i,entry in ipairs(list) do if i>limit then break end rows[i]=entry end
+    return rows
+end
+local function textRows(list)
+    local rows={}
+    for i,entry in ipairs(list) do rows[i]=string.format("%02d. %s   %s",i,entry.Name,formatTime(entry.Seconds)) end
     return #rows>0 and table.concat(rows,"\n") or "No attendees yet."
+end
+local function mergeRows(a,b,limit)
+    local byId={}
+    for _,list in ipairs({a,b}) do
+        for _,entry in ipairs(list) do
+            local old=byId[entry.Id]
+            if not old or entry.Seconds>=old.Seconds then byId[entry.Id]=entry end
+        end
+    end
+    local rows={}
+    for _,entry in pairs(byId) do table.insert(rows,entry) end
+    return rankRows(rows,limit)
 end
 function B.new(ctx)
     local self=setmetatable({ctx=ctx,cfg=ctx.config.Attendance,live={},boards={},queue={},nameCache={},published={},
@@ -29,7 +45,11 @@ function B.new(ctx)
     end
     ctx.profiles.onSaved=function(p,data) self:enqueue(p.UserId,data) end
     for _,part in ipairs(U.children(ctx.map.TimeBoards)) do
-        if part:IsA("BasePart") then
+        if part:IsA("Model") and BoardArt then
+            local ok,board=pcall(BoardArt.bind,part)
+            if ok and board then table.insert(self.boards,board)
+            elseif not ok then U.warn("Time board art recovered: "..tostring(board)) end
+        elseif part:IsA("BasePart") then
             local kind=part:GetAttribute("BoardType") or "Local"
             if kind=="Local" or kind=="Global" or kind=="Weekly" then
                 local prior=part:FindFirstChild("WCE_AttendanceBoard")
@@ -227,7 +247,7 @@ function B:read(store)
             table.insert(list,{Id=id,Name=self:name(id),Seconds=row.value})
         end
     end
-    return rowsFrom(list,self.cfg.PageSize)
+    return rankRows(list,self.cfg.PageSize)
 end
 function B:readBoards()
     if not self.cloud then return end
@@ -248,25 +268,29 @@ function B:readBoards()
     end
 end
 function B:renderBoards()
-    local list={}
+    local list,weekList={},{}
+    local week=D.week(os.time())
     for p,r in pairs(self.live) do
         local d=self.ctx.profiles:get(p)
         table.insert(list,{Id=p.UserId,Name=p.Name,Seconds=d and d.Attendance.Total or r.Total or 0})
+        table.insert(weekList,{Id=p.UserId,Name=p.Name,Seconds=d and d.Attendance.Week==week and d.Attendance.WeekSeconds or 0})
     end
-    local current=rowsFrom(list,self.cfg.PageSize)
+    local current=rankRows(list,self.cfg.PageSize)
+    local currentWeek=rankRows(weekList,self.cfg.PageSize)
+    -- A solo newcomer appears immediately, with their real live playtime.
+    -- Merge saved historical ranks without overwriting the authoritative store.
+    local global=mergeRows(self.cache.Global or {},current,self.cfg.PageSize)
+    local weekly=mergeRows(self.cache.Week==week and self.cache.Weekly or {},currentWeek,self.cfg.PageSize)
     for _,board in ipairs(self.boards) do
-        if board.Label.Parent then
-            local text=current
-            if board.Kind~="Local" then
-                if not self.cloud then text="Global rankings available in published servers."
-                elseif board.Kind=="Weekly" and self.cache.Week~=D.week(os.time()) then text="Weekly rankings pending…"
-                else
-                    text=self.cache[board.Kind] or "Rankings pending…"
-                    local at=self.cache[board.Kind.."At"]
-                    if at and os.time()-at>self.cfg.BoardRefresh*3 then text="Last available rankings:\n"..text end
-                end
+        if board.Part.Parent then
+            local rows=board.Kind=="Global" and global or board.Kind=="Weekly" and weekly or current
+            if board.Rows and BoardArt then
+                local ok,err=pcall(BoardArt.render,board,rows,formatTime)
+                if not ok and not board.RenderWarned then board.RenderWarned=true U.warn("Time board render recovered: "..tostring(err)) end
+            elseif board.Label and board.Label.Parent then
+                local text=textRows(rows)
+                if text~=board.Label.Text then board.Label.Text=text end
             end
-            if text~=board.Label.Text then board.Label.Text=text end
         end
     end
 end

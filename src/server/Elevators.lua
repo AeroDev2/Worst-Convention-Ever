@@ -68,6 +68,15 @@ function E.new(ctx)
         end)
         if not ok then U.warn("Elevator "..model.Name.." not enabled: "..tostring(err)) end
     end
+    for _,car in ipairs(ctx.simplePlatforms or {}) do
+        if #self.cars>=self.cfg.MaxCars then break end
+        local ok,err=pcall(function() self:buildPlatform(car) end)
+        if ok then table.insert(self.cars,car)
+        else
+            if car.Root.Parent then car.Root.Anchored=true end
+            U.warn("Named ElevatorFloor not enabled: "..tostring(err))
+        end
+    end
     task.spawn(function()
         local previous=os.clock()
         while true do
@@ -159,22 +168,7 @@ function E:build(car)
         w.C0=root.CFrame:ToObjectSpace(leaf.Root.CFrame) w.C1=CFrame.identity
         w.Parent=root leaf.Weld=w leaf.Closed=w.C0
     end
-    -- Guide origin and local X axis point vertically. The prismatic joint
-    -- constrains a real moving assembly, not a teleporting character platform.
-    local guide=Instance.new("Part")
-    guide.Name="WCE_ElevatorGuide" guide.Size=Vector3.new(0.2,0.2,0.2)
-    guide.CFrame=CFrame.fromMatrix(root.Position,Vector3.yAxis,Vector3.xAxis)
-    marker(guide) guide.Parent=car.Model
-    local a0=Instance.new("Attachment") a0.Name="WCE_GuideAttachment" a0.Parent=guide
-    local a1=Instance.new("Attachment")
-    a1.Name="WCE_CabinAttachment" a1.CFrame=root.CFrame:ToObjectSpace(guide.CFrame) a1.Parent=root
-    local joint=Instance.new("PrismaticConstraint")
-    joint.Name="WCE_ElevatorServo" joint.Attachment0=a0 joint.Attachment1=a1
-    joint.ActuatorType=Enum.ActuatorType.Servo joint.Speed=car.Speed joint.LinearResponsiveness=18
-    joint.LowerLimit=car.Floors[1].Target-0.2 joint.UpperLimit=car.Floors[#car.Floors].Target+0.2
-    joint.LimitsEnabled=true joint.Restitution=0 joint.TargetPosition=0
-    joint.ServoMaxForce=1e8 joint.Parent=guide
-    car.Guide=guide car.Joint=joint
+    self:guide(car)
     for _,p in ipairs(car.Parts) do if p~=root then p.Anchored=false end end
     -- Root remains anchored while parked; when travelling, the servo and
     -- physical cabin floor carry all occupants without welding them.
@@ -207,6 +201,59 @@ function E:build(car)
     end
     self:status(car)
 end
+function E:guide(car)
+    local root=car.Root
+    -- Guide origin and local X axis point vertically. The prismatic joint
+    -- constrains a real moving assembly, not a teleporting character platform.
+    local guide=Instance.new("Part")
+    guide.Name="WCE_ElevatorGuide" guide.Size=Vector3.new(0.2,0.2,0.2)
+    guide.CFrame=CFrame.fromMatrix(root.Position,Vector3.yAxis,Vector3.xAxis)
+    marker(guide) guide.Parent=car.Site or car.Model
+    local a0=Instance.new("Attachment") a0.Name="WCE_GuideAttachment" a0.Parent=guide
+    local a1=Instance.new("Attachment")
+    a1.Name="WCE_CabinAttachment" a1.CFrame=root.CFrame:ToObjectSpace(guide.CFrame) a1.Parent=root
+    local joint=Instance.new("PrismaticConstraint")
+    joint.Name="WCE_ElevatorServo" joint.Attachment0=a0 joint.Attachment1=a1
+    joint.ActuatorType=Enum.ActuatorType.Servo joint.Speed=car.Speed joint.LinearResponsiveness=18
+    joint.LowerLimit=car.Floors[1].Target-0.2 joint.UpperLimit=car.Floors[#car.Floors].Target+0.2
+    joint.LimitsEnabled=true joint.Restitution=0 joint.TargetPosition=0
+    joint.ServoMaxForce=1e8 joint.Parent=guide
+    car.Guide=guide car.Joint=joint
+end
+function E:buildPlatform(car)
+    local root=car.Root
+    assert(root:IsDescendantOf(workspace) and root.Anchored and root.CanCollide,"Platform removed or not stationary")
+    car.Speed=bounded(root:GetAttribute("Speed"),2,28,self.cfg.Speed)
+    car.Queue=Q.new() car.ById={} car.Doors={} car.State="Closed" car.Alpha=0
+    car.Current=car.Floors[1] car.Cabin=root
+    car.Label="Convention elevator"
+    root.RootPriority=127 root.Massless=false
+    for _,p in ipairs({car.Control,car.Bounds}) do
+        assert(p.Anchored and not p.CanCollide,"Platform controls must be anchored and noncolliding")
+        p.Massless=true
+        weld(root,p)
+    end
+    self:guide(car)
+    car.Control.Anchored=false car.Bounds.Anchored=false
+    for _,f in ipairs(car.Floors) do
+        car.ById[f.Id]=f
+        for _,point in ipairs(f.Calls) do
+            if point.Rescue and point.Rescue:IsA("BasePart") then marker(point.Rescue) end
+            U.prompt(point.Call,"Call elevator",f.Label,function(p)
+                if self.ctx.profiles:get(p) then self:request(car,f,p) end
+            end,self.ctx.config.InteractionDistance)
+        end
+    end
+    car.ControlPrompt=U.prompt(car.Control,"Choose floor",car.Label,function(p)
+        if self.ctx.profiles:get(p) and self:inside(car,p) then
+            local s={Car=car,Character=p.Character,Expires=os.clock()+self.cfg.SessionSeconds,Token=HttpService:GenerateGUID(false)}
+            self.sessions[p]=s self:show(p,s,true)
+        end
+    end,self.ctx.config.InteractionDistance)
+    car.Emergency=U.prompt(car.Control,"Emergency exit",car.Label,function(p) self:rescue(car,p) end,self.ctx.config.InteractionDistance)
+    car.Emergency.Enabled=false
+    self:status(car)
+end
 function E:inside(car,p)
     local root=U.root(p)
     return root and U.inside(car.Bounds,root.Position)
@@ -227,13 +274,14 @@ function E:show(p,s,opening)
     local car=s.Car
     local floors={}
     for _,f in ipairs(car.Floors) do table.insert(floors,{Id=f.Id,Label=f.Label,Queued=car.Queue.Set[f.Id]==true or car.Target==f}) end
-    self.ctx:send(p,opening and "Panel" or "ElevatorUpdate",{Kind="Elevator",Name=car.Model.Name,Token=s.Token,
+    self.ctx:send(p,opening and "Panel" or "ElevatorUpdate",{Kind="Elevator",Name=car.Label or car.Model.Name,Token=s.Token,
         Floors=floors,State=car.State,Current=car.Current and car.Current.Label or nil,Target=car.Target and car.Target.Label or nil})
 end
 function E:act(p,token,id)
     local s=self.sessions[p]
     if not U.str(token) or not U.str(id) or not s or s.Token~=token or p.Character~=s.Character or os.clock()>s.Expires
-        or not self:inside(s.Car,p) or not U.canInteract(p,s.Car.Control,self.ctx.config.InteractionDistance+2) then
+        or not self:inside(s.Car,p) or U.isDown(p.Character)
+        or (not s.Car.Simple and not U.canInteract(p,s.Car.Control,self.ctx.config.InteractionDistance+2)) then
         self.ctx:notice(p,"Use the elevator control panel inside the cabin.") return
     end
     local f=s.Car.ById[id]
@@ -242,6 +290,7 @@ end
 function E:request(car,f,p)
     if car.State=="Fault" then self.ctx:notice(p,"Elevator out of order. Emergency exit is available inside.") return end
     if car.Current==f and car.State~="Moving" then
+        if car.Simple then self:status(car) return end
         car.HoldUntil=os.clock()+self.cfg.DwellSeconds
         if car.State=="Closed" or car.State=="Closing" then car.State="Opening" end
         self:status(car) return
@@ -251,7 +300,7 @@ function E:request(car,f,p)
     end
 end
 function E:blocking(car)
-    if not car.Current then return false end
+    if car.Simple or not car.Current then return false end
     local d=car.Current.Doorway
     local params=OverlapParams.new()
     params.FilterType=Enum.RaycastFilterType.Exclude params.FilterDescendantsInstances={car.Cabin,car.Current.Call,car.Current.Stop,d}
@@ -275,7 +324,7 @@ function E:depart(car,t)
     local id=Q.pop(car.Queue)
     if not id then return end
     local f=car.ById[id]
-    if car.Current==f then car.State="Opening" self:status(car) return end
+    if car.Current==f then car.State=car.Simple and "Closed" or "Opening" self:status(car) return end
     assert(car.Alpha==0 and car.Current,"Interlock: cannot depart with open doors")
     car.Target=f car.Current=nil car.State="Moving" car.StableAt=nil
     local root=car.Root
@@ -323,7 +372,8 @@ function E:step(car,t,dt)
                 root.Anchored=true root.AssemblyLinearVelocity=Vector3.zero root.AssemblyAngularVelocity=Vector3.zero
                 -- Only a small level correction after physics has settled.
                 root.CFrame=f.Stop.CFrame
-                car.Current=f car.Target=nil car.State="Opening" car.StableAt=nil
+                car.Current=f car.Target=nil car.State=car.Simple and "Open" or "Opening" car.StableAt=nil
+                if car.Simple then car.HoldUntil=t+2 end
                 self:status(car)
             end
         else car.StableAt=nil end
@@ -333,7 +383,7 @@ function E:step(car,t,dt)
         if car.Alpha>=1 then car.State="Open" car.HoldUntil=t+self.cfg.DwellSeconds self:status(car) end
     elseif state=="Open" then
         if self:blocking(car) then car.HoldUntil=t+self.cfg.DwellSeconds
-        elseif t>=car.HoldUntil then car.State="Closing" self:status(car) end
+        elseif t>=car.HoldUntil then car.State=car.Simple and "Closed" or "Closing" self:status(car) end
     elseif state=="Closing" then
         if self:blocking(car) then car.State="Opening" self:status(car) return end
         self:doors(car,Q.doorAlpha(car.Alpha,false,dt,self.cfg.DoorSeconds))
@@ -349,7 +399,7 @@ function E:rescue(car,p)
     local best,distance
     for _,f in ipairs(car.Floors) do
         local land=f.Rescue
-        local safe=land:IsDescendantOf(workspace) and not (self.ctx.hotel:anyRoomAt(land.Position))
+        local safe=land and land:IsDescendantOf(workspace) and not (self.ctx.hotel:anyRoomAt(land.Position))
         if safe and self.ctx.staffAccess then
             for _,area in ipairs(self.ctx.staffAccess.areas) do if U.inside(area.Bounds,land.Position) then safe=false break end end
         end

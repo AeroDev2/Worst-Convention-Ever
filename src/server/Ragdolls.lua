@@ -1,6 +1,7 @@
 -- Accessory-safe reversible character physics | v0.10.0
 local Players=game:GetService("Players")
 local Debris=game:GetService("Debris")
+local RunService=game:GetService("RunService")
 local Rules=require(script.Parent.RagdollRules)
 local U=require(script.Parent.Util)
 local R={}
@@ -75,6 +76,15 @@ function R.new(ctx)
     end
     Players.PlayerAdded:Connect(playerWatch)
     for _,p in ipairs(Players:GetPlayers()) do playerWatch(p) end
+    -- Landed/FloorMaterial signals are the primary impact edges. Per-physics
+    -- sampling preserves the impact velocity and also covers client-owned rigs
+    -- whose server Humanoid state arrives late. Slow loop remains for recovery.
+    self.ImpactConnection=RunService.Heartbeat:Connect(function()
+        local now=os.clock()
+        for _,r in pairs(self.records) do
+            if not r.Active and not r.Dead and r.Root.Parent and r.Hum.Parent then self:checkImpact(r,now,false) end
+        end
+    end)
     task.spawn(function()
         while true do
             task.wait(self.cfg.SampleSeconds)
@@ -120,10 +130,20 @@ function R:register(model,hum)
     local r={Model=model,Hum=hum,Root=root,Body=body,Names=names,Fall={},Active=false,Dead=false,IgnoreUntil=os.clock()+0.5}
     self.records[model]=r self.pending[model]=nil
     r.Death=hum.Died:Connect(function() self:die(r) end)
+    r.Landing=hum.StateChanged:Connect(function(_,state)
+        if state==Enum.HumanoidStateType.Landed then
+            self:checkImpact(r,os.clock(),true)
+        elseif state==Enum.HumanoidStateType.Swimming or state==Enum.HumanoidStateType.Climbing or state==Enum.HumanoidStateType.Seated then
+            Rules.reset(r.Fall)
+        end
+    end)
+    r.Material=hum:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+        if hum.FloorMaterial~=Enum.Material.Air then self:checkImpact(r,os.clock(),false) end
+    end)
     if hum.Health<=0 then self:die(r) end
 end
 function R:forget(model,r)
-    if r.Death then r.Death:Disconnect() end
+    for _,key in ipairs({"Death","Landing","Material"}) do if r[key] then r[key]:Disconnect() end end
     self.records[model]=nil self.pending[model]=nil
 end
 function R:resetFall(model)
@@ -341,17 +361,35 @@ function R:step(r,t)
         self:restore(r,ground)
         return
     end
-    if t<r.IgnoreUntil then return end
+    -- Non-ragdolled falls are checked on Heartbeat / landing events.
+end
+function R:trackFall(r,t,landed)
+    if r.Dead or r.Active or r.Hum.Health<=0 or not r.Model:IsDescendantOf(workspace) then return end
+    if t<r.IgnoreUntil then Rules.reset(r.Fall) return end
     local h,root=r.Hum,r.Root
     local state=h:GetState()
     local excluded=root.Anchored or h.SeatPart~=nil or state==Enum.HumanoidStateType.Swimming
         or state==Enum.HumanoidStateType.Climbing or state==Enum.HumanoidStateType.Seated
-    local grounded=h.FloorMaterial~=Enum.Material.Air
-    -- The ray is a backup for server-side ownership/state latency on a moving cabin.
-    if not grounded and math.abs(root.AssemblyLinearVelocity.Y)<self.cfg.FallSpeed then
-        grounded=self:ground(r,self:standingHeight(r)+0.35)~=nil
+    local vy=root.AssemblyLinearVelocity.Y
+    local grounded=landed or h.FloorMaterial~=Enum.Material.Air
+    -- Ground contact ray is only needed once an actual severe fall is armed.
+    -- A short contact-depth ray catches the same physics frame, not midair.
+    if not excluded and not grounded and Rules.qualified(r.Fall,self.cfg,t,root.Position.Y,vy) then
+        grounded=self:ground(r,self:standingHeight(r)+.15)~=nil
     end
-    if Rules.sample(r.Fall,self.cfg,t,root.Position.Y,root.AssemblyLinearVelocity.Y,grounded,excluded) then self:activate(r,t,self.cfg.RecoverSeconds) end
+    if Rules.sample(r.Fall,self.cfg,t,root.Position.Y,vy,grounded,excluded) then
+        self:activate(r,t,self.cfg.RecoverSeconds)
+    end
+end
+function R:checkImpact(r,t,landed)
+    if r.CheckingImpact or r.Active or r.Dead then return end
+    r.CheckingImpact=true
+    local ok,err=pcall(self.trackFall,self,r,t,landed)
+    r.CheckingImpact=false
+    if not ok and not r.ImpactWarned then
+        r.ImpactWarned=true U.warn("Landing ragdoll failed for "..r.Model.Name..": "..tostring(err))
+        if r.Active and r.Hum.Health>0 then pcall(function() self:restore(r) end) end
+    end
 end
 function R:knockdown(model,seconds)
     local r=self.records[model]

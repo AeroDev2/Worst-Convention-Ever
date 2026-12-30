@@ -287,6 +287,18 @@
         "Welcome": {
           "$path": "src/server/Welcome.lua",
           "$ignoreUnknownInstances": true
+        },
+        "PlatformSetup": {
+          "$path": "src/server/PlatformSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "TimeBoardArt": {
+          "$path": "src/server/TimeBoardArt.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WorldSetup": {
+          "$path": "src/server/WorldSetup.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

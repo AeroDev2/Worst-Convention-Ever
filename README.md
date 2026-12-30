@@ -6,7 +6,7 @@ Roblox Studio + GitHub + Rojo 7.8.1. The repository contains the convention's ga
 ## Initial connection
 
 1. Disconnect the old RojoConnectionTest project and stop that server (Ctrl+C in its terminal).
-2. Clone this private repository on your host Linux system:
+2. Clone this repository on your host Linux system:
    ```sh
    mkdir -p ~/Projects
    cd ~/Projects
@@ -23,11 +23,15 @@ Roblox Studio + GitHub + Rojo 7.8.1. The repository contains the convention's ga
 
 From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving an update. If Rojo is running it can watch the changed files. Disconnect/stop the test server before switching projects. Keep using Studio to build and edit the physical convention. Save and publish the place in Studio yourself after testing; Git pushes don't publish a Roblox place.
 
+## Latest update
+
+[v1.1.7 setup and test instructions](docs/v1.1.7.md) — five-story physical elevator, throwable fish physics, native R6 preference, landing ragdolls and the exact Creator Store time board. Run the one-time Studio setup command after sync.
+
 ## Managed Studio paths
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (62 ModuleScripts and Main Script) |
+| src/server/ | ServerScriptService/WCE (65 ModuleScripts and Main Script) |
 | src/shared/ | ReplicatedStorage/WCE (4 ModuleScripts) |
 | src/client/ | StarterPlayer/StarterPlayerScripts (2 WCE LocalScripts) |
 

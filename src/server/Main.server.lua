@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.6
+-- Worst Convention Ever | bootstrap v1.1.7
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -57,12 +57,18 @@ for _, name in ipairs({"ReceptionDesks","HotelRooms","MoneySpawns","HatSpawns","
     "MerchandiseSpawns","PermitDesks","DealerStands","NPCShoppers","PanelAttendees","PanelStages","MerchandiseShops","JobSites","Machines","MachineSpots","WelcomeDesks","WelcomeBuyers","TimeBoards","MiniEvents","SoloNPCSpawns","SoloWalkPoints","StaffAreas","Elevators"}) do
     map[name] = ensure(base,name,"Folder")
     -- Runtime opportunity setup reports its own availability after geometry checks.
-    local auto={MoneySpawns=true,FireTargets=true,FloodZones=true,ExtinguisherStations=true,MiniEvents=true,Staff=true,StaffPatrols=true}
+    local auto={MoneySpawns=true,FireTargets=true,FloodZones=true,ExtinguisherStations=true,MiniEvents=true,Staff=true,StaffPatrols=true,Elevators=true}
     if #map[name]:GetChildren() == 0 and not auto[name] then U.warn("No assets yet in WCEMap/" .. name) end
 end
 
+-- Anchor named platforms and reserve their shaft as a no-walk zone
+-- before asset preparation or profile loading can yield.
+local platformOK,platforms=pcall(function()
+    return require(script.Parent.PlatformSetup).prepareAll(base,Config.Elevator)
+end)
+if not platformOK then U.warn("Platform setup recovered: "..tostring(platforms)) end
 local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,
-    runtime=ensure(workspace,"WCE_Runtime","Folder")}
+    runtime=ensure(workspace,"WCE_Runtime","Folder"),simplePlatforms=platformOK and platforms or {}}
 function ctx:send(player, kind, payload)
     if player and player.Parent == Players then remote:FireClient(player,kind,payload) end
 end

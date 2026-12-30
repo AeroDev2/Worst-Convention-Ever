@@ -1,4 +1,4 @@
--- WCE v1.1.1 | optional server-authoritative rig selection, session preference.
+-- WCE v1.1.7 | R6 native default; optional best-effort session rig selection.
 -- Never write Humanoid.RigType on a live character or manufacture a custom avatar.
 local U=require(script.Parent.Util)
 local R={}
@@ -76,7 +76,10 @@ function R:switch(p,s,wanted,automatic)
     end
     local success=ok and changed and nh.RigType.Name==wanted
     s.Busy=false
-    if success then s.Preferred=wanted self:status(p,s,"Avatar switched to "..wanted..".")
+    if success then
+        s.Preferred=wanted
+        if not automatic then s.ManualPreference=true end
+        self:status(p,s,not automatic and ("Avatar switched to "..wanted..".") or nil)
     else
         s.Preferred=nil
         warn("[WCE Rig] Request "..wanted.." not applied: "..tostring(err or "experience avatar settings override request"))
@@ -85,17 +88,31 @@ function R:switch(p,s,wanted,automatic)
 end
 function R:watch(p)
     if self.players[p] then return end
-    local s={Last=-math.huge,Busy=false}
+    local default=self.ctx.config and self.ctx.config.DefaultRig or "R6"
+    local s={Last=-math.huge,Busy=false,Preferred=default}
     self.players[p]=s
-    s.Connection=p.CharacterAppearanceLoaded:Connect(function(char)
+    local function appeared(char)
         if s.Busy or not s.Preferred then return end
         local h=char:FindFirstChildOfClass("Humanoid")
         if h and h.RigType.Name~=s.Preferred then
+            -- AvatarBodyRules cannot reliably change the native rig type. Do
+            -- not force a second spawn or loop if the experience is configured
+            -- incorrectly. The place's Avatar Settings control its first spawn.
+            if not s.ManualPreference then
+                if not s.DefaultWarning then
+                    s.DefaultWarning=true
+                    warn("[WCE Rig] Set Avatar Settings > avatar type to "..default.." in Studio for native default spawns.")
+                end
+                self:status(p,s)
+                return
+            end
             task.defer(function()
                 if self.players[p]==s and p.Character==char and not s.Busy and s.Preferred then self:switch(p,s,s.Preferred,true) end
             end)
         end
-    end)
+    end
+    s.Connection=p.CharacterAppearanceLoaded:Connect(appeared)
+    if p.Character and p:HasAppearanceLoaded() then appeared(p.Character) end
 end
 function R:request(p,wanted)
     if wanted~="R6" and wanted~="R15" then return end
