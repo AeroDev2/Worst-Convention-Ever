@@ -179,7 +179,8 @@ local function cameraStep(dt)
     local eligible=cfg.Enabled and fp and safe(char,h,root) and not VR.VREnabled
         and not (swap and (swap.Removed or char~=swap.Old))
     local tool=char and char:FindFirstChildOfClass("Tool")
-    visibleArms(char,eligible and tool and tool:GetAttribute("WCE_Fists")==true,fp==true)
+    local holding=tool and tool:GetAttribute("WCE_WeaponKind")~=nil
+    visibleArms(char,eligible and tool and (tool:GetAttribute("WCE_Fists")==true or holding),fp==true)
     if not eligible then releaseBody() return end
     if not controlled or controlled.Char~=char then
         releaseBody()
@@ -190,7 +191,9 @@ local function cameraStep(dt)
     if not flat then return end
     local facing=root.CFrame:VectorToObjectSpace(flat)
     local yaw=math.atan2(-facing.X,-facing.Z)
-    local correction=Rules.turn(cfg,yaw,dt,false)
+    local move=root.CFrame:VectorToObjectSpace(h.MoveDirection)
+    local moveYaw=math.atan2(-move.X,-move.Z)
+    local correction=Rules.travelTurn(cfg,yaw,moveYaw,h.MoveDirection.Magnitude,dt,holding)
     if math.abs(correction)>.0001 then
         local velocity=root.AssemblyLinearVelocity
         root.CFrame=CFrame.new(root.Position)*CFrame.Angles(0,correction,0)*root.CFrame.Rotation

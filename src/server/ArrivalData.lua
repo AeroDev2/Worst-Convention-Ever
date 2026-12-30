@@ -116,7 +116,6 @@ end
 function D.spill(d,c,id,now)
     local item=c.Items[id]
     if not item or item.EarlyReward or item.AttendanceReward or item.AvatarReplica or item.Permit or not U.integer(now,0,MAX_SECONDS)
-        or now-(d.LastSpillAt or 0)<c.MiniEvents.SpillClaimCooldown
         or (d.Inventory[id] or 0)>=c.MaxItemCount then return false end
     local allowed=false
     for _,key in ipairs(c.MiniEvents.SpillItems) do if key==id then allowed=true break end end

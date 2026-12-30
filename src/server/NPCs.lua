@@ -315,6 +315,28 @@ function NPCs:rageStep(r,now)
     elseif self:walk(r,root.Position,target.Character)=="Failed" then self:stop(r) end
     return true
 end
+local function faceHost(r,host)
+    local root=U.root(host)
+    if not root or r.Root.Anchored then return end
+    local d=root.Position-r.Root.Position
+    local flat=Vector3.new(d.X,0,d.Z)
+    if flat.Magnitude>.1 and r.Root.CFrame.LookVector:Dot(flat.Unit)<.995 then
+        r.Root.CFrame=CFrame.lookAt(r.Root.Position,r.Root.Position+flat)
+    end
+end
+function NPCs:reactPanel(panel,positive)
+    local now=os.clock()
+    for r in pairs(panel.NPCs) do
+        if r.Panel==panel and r.PanelArrived and r.Seat and self:alive(r)
+            and not U.isDown(r.Model) and not r.PracticePanel
+            and (r.Root.Position-r.Seat).Magnitude<=5 then
+            self:stop(r)
+            faceHost(r,panel.Host)
+            Anim.react(r,positive,now)
+            r.PanelReactionUntil=now+1.2
+        end
+    end
+end
 function NPCs:endPanel(panel,angry)
     for r in pairs(panel.NPCs) do
         if r.Panel==panel then
@@ -408,6 +430,14 @@ function NPCs:step(r,now,think)
     r.LastBudgetAt=now
     r.Budget=math.min(r.BudgetCap or c.Booth.NPCBudget,r.Budget+elapsed*math.max(c.Booth.BudgetRecharge,T.MinimumRecharge)/math.max(1,c.Booth.RechargeSeconds))
     if r.Fixed or resting then return end
+    if r.PanelReactionUntil then
+        if now<r.PanelReactionUntil and (not r.Rage or r.Rage.Reason=="Bad panel") then
+            self:stop(r)
+            if r.Panel then faceHost(r,r.Panel.Host) end
+            return
+        end
+        r.PanelReactionUntil=nil
+    end
     if r.Rage and self:rageStep(r,now) then return end
     local speed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCWalkSpeed) or c.Panel.NPCWalkSpeed
     if r.Hum.WalkSpeed~=speed then r.Hum.WalkSpeed=speed end
@@ -417,8 +447,13 @@ function NPCs:step(r,now,think)
             self.nav:walk(r,r.PracticeGoal,false,2.6)
             return
         end
+        if r.PanelArrived and r.Seat and (r.Root.Position-r.Seat).Magnitude<=3.5 then
+            faceHost(r,panel.Host)
+            return
+        end
         local result=self.nav:allows(r,r.Seat) and self.nav:walk(r,r.Seat,false,2.6) or "Failed"
-        if result=="Arrived" then r.PanelArrived=true
+        if result=="Arrived" then
+            r.PanelArrived=true self:stop(r) faceHost(r,panel.Host)
         elseif result=="Failed" or not r.PanelArrived and now-(r.PanelAssigned or now)>25 then
             panel.NPCs[r]=nil panel.Rejected=panel.Rejected or {} panel.Rejected[r]=true
             r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil self:stop(r)

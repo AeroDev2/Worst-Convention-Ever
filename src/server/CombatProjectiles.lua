@@ -11,10 +11,10 @@ local V=Vector3.new
 -- All effect types are fictional, using Roblox built-in lights, particles,
 -- trails and pressure-free visual explosions, not executable Toolbox scripts.
 P.Spells={
-    Meteor={Speed=37,Range=45,Damage=16,Radius=7,Cooldown=3.8,Arc=32,Color={255,107,34},Size=1.55},
-    Woodland={Speed=47,Range=40,Damage=11,Heal=9,Cooldown=2.5,Color={86,231,83},Size=.85},
+    Meteor={Speed=37,Range=45,Damage=16,Radius=10,Cooldown=3.8,Arc=48,Color={255,107,34},Size=1.55},
+    Woodland={Speed=47,Range=40,Damage=4,Grove=5,Heal=5,Cooldown=2.5,Color={86,231,83},Size=.85},
     Ice={Speed=54,Range=44,Damage=10,Freeze=2,Cooldown=3,Color={115,209,255},Size=.8},
-    Wind={Speed=64,Range=42,Damage=7,Push=30,Cooldown=2.2,Color={211,242,255},Size=1.25},
+    Wind={Speed=64,Range=42,Damage=7,Push=52,Cooldown=2.2,Color={211,242,255},Size=1.25},
 }
 function P.spec(kind,cfg,damage)
     if kind=="Laser" then return {Speed=cfg.LaserSpeed,Range=cfg.LaserRange,Damage=damage,Cooldown=.72,Color={59,248,226},Size=.18} end
@@ -40,7 +40,7 @@ local function living(model)
     if h and root and h.Health>0 and model:IsDescendantOf(workspace) and not U.isDown(model) then return h,root end
 end
 function P.new(ctx,gear)
-    local self=setmetatable({ctx=ctx,gear=gear,records={},count=0,cfg=ctx.config.Projectiles},P)
+    local self=setmetatable({ctx=ctx,gear=gear,records={},groves={},count=0,cfg=ctx.config.Projectiles},P)
     self.Conn=RunService.Heartbeat:Connect(function(dt)
         if ctx.profiles.closing then self:close() return end
         local ok,err=pcall(self.tick,self,math.min(dt,.15),os.clock())
@@ -55,6 +55,8 @@ end
 function P:close()
     if self.Conn then self.Conn:Disconnect() self.Conn=nil end
     for r in pairs(self.records) do self:remove(r) end
+    for _,g in ipairs(self.groves or {}) do if g.Part.Parent then g.Part:Destroy() end end
+    self.groves={}
 end
 function P:eligible(rec,target)
     if not target or target==rec.Character or target:GetAttribute("WCE_VisualActor")==true
@@ -80,9 +82,10 @@ function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
     local velocity=aim.Unit*cfg.Speed
     local gravity=cfg.Arc or 0
     if gravity>0 then
-        local distance=aimPosition and (aimPosition-from).Magnitude or cfg.Range*.75
-        local t=math.clamp(distance/cfg.Speed,.2,1.2)
-        velocity+=V(0,gravity*t/2,0)
+        local offset=aimPosition and aimPosition-from or aim.Unit*cfg.Range
+        if offset.Magnitude>cfg.Range then offset=offset.Unit*cfg.Range end
+        local t=math.clamp(offset.Magnitude/cfg.Speed,.35,1.3)
+        velocity=offset*(1/t)+V(0,gravity*t/2,0)
     end
     local size=kind=="Laser" and V(.18,.18,2.3) or V(cfg.Size,cfg.Size,cfg.Size)
     local bolt=part(self.ctx.runtime,"WCE_"..kind.."Bolt",CFrame.lookAt(from,from+velocity),size,color)
@@ -99,7 +102,7 @@ function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
     end
     self.count+=1
     local rec={Part=bolt,Kind=kind,Spec=cfg,Position=from,Velocity=velocity,Gravity=gravity,Distance=0,
-        Expires=os.clock()+math.min(3,cfg.Range/cfg.Speed+1),Character=character,Player=player,Target=target,Ambient=ambient}
+        Expires=os.clock()+(kind=="Meteor" and 6 or math.min(3,cfg.Range/cfg.Speed+1)),Character=character,Player=player,Target=target,Ambient=ambient}
     self.records[rec]=true
     return true
 end
@@ -123,10 +126,43 @@ function P:burst(rec,pos)
     end
     Debris:AddItem(fx,1)
 end
+-- A woodland impact creates a short, visible healing grove, usable even
+-- without an enemy hit. It follows the same authoritative room/safety rules.
+function P:grove(rec,pos)
+    self.groves=self.groves or {}
+    if #self.groves>=8 then return end
+    local h,root=living(rec.Character)
+    if not h or self.ctx.hotel:anyRoomAt(pos) then return end
+    local floorParams=RaycastParams.new()
+    floorParams.FilterType=Enum.RaycastFilterType.Exclude
+    floorParams.FilterDescendantsInstances={self.ctx.runtime,rec.Character}
+    floorParams.RespectCanCollide=true
+    local floor=workspace:Raycast(pos+V(0,.25,0),V(0,-12,0),floorParams)
+    if floor then pos=floor.Position+V(0,.10,0) end
+    local fx=part(self.ctx.runtime,"WCE_HealingGrove",CFrame.new(pos)*CFrame.Angles(0,0,math.pi/2),V(.18,12,12),Color3.fromRGB(65,255,114))
+    fx.Shape=Enum.PartType.Cylinder fx.Transparency=.7
+    local spark=Instance.new("Sparkles") spark.SparkleColor=fx.Color spark.Parent=fx
+    table.insert(self.groves,{Part=fx,Position=pos,Character=rec.Character,Player=rec.Player,Next=os.clock(),Until=os.clock()+rec.Spec.Grove,Heal=rec.Spec.Heal})
+end
+function P:tickGroves(now)
+    for i=#(self.groves or {}),1,-1 do
+        local g=self.groves[i]
+        local h,root=living(g.Character)
+        if now>=g.Until or not g.Part.Parent or not h or g.Player and g.Player.Character~=g.Character then
+            if g.Part.Parent then g.Part:Destroy() end table.remove(self.groves,i)
+        elseif now>=g.Next then
+            g.Next=now+1
+            if (root.Position-g.Position).Magnitude<=7 and not self.ctx.hotel:anyRoomAt(root.Position) then
+                h.Health=math.min(h.MaxHealth,h.Health+g.Heal)
+            end
+        end
+    end
+end
 function P:hit(rec,target,pos)
     self:burst(rec,pos)
     if rec.Ambient then return end
     local cfg=rec.Spec
+    if cfg.Grove then self:grove(rec,pos) end
     local candidates={}
     if target then candidates[target]=true end
     if cfg.Radius then
@@ -140,15 +176,17 @@ function P:hit(rec,target,pos)
         local h,root=self:eligible(rec,m)
         if h and (m==target or (root.Position-pos).Magnitude<=cfg.Radius and U.isClear(pos,root.Position,{m,rec.Character})) then
             if self.gear:damage(m,h,cfg.Damage,rec.Player,rec.Character) then
-                if cfg.Heal then
-                    local caster=living(rec.Character)
-                    if caster then caster.Health=math.min(caster.MaxHealth,caster.Health+cfg.Heal) end
-                elseif h.Health>0 and cfg.Freeze and self.ctx.ragdolls then
+                if h.Health>0 and cfg.Freeze and self.ctx.ragdolls then
                     self.ctx.ragdolls:knockdown(m,cfg.Freeze)
                 elseif h.Health>0 and cfg.Push and not root.Anchored then
                     local d=rec.Velocity
                     local flat=V(d.X,0,d.Z)
-                    if flat.Magnitude>.05 then root:ApplyImpulse((flat.Unit*cfg.Push+V(0,8,0))*root.AssemblyMass) end
+                    if flat.Magnitude>.05 then
+                        -- Give the gust a brief physics window rather than
+                        -- letting locomotion cancel the impulse immediately.
+                        if self.ctx.ragdolls then self.ctx.ragdolls:knockdown(m,1) end
+                        root:ApplyImpulse((flat.Unit*cfg.Push+V(0,11,0))*root.AssemblyMass)
+                    end
                 end
             end
         end
@@ -165,31 +203,47 @@ function P:trace(rec,delta)
         local hit=workspace:Raycast(rec.Position,delta,params)
         if not hit then return end
         local target=modelOf(hit.Instance)
-        if target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then return hit,target end
+        if target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then
+            -- Worn hats, long staffs and invisible accessory handles must
+            -- not make meteors detonate above the actual body/floor.
+            if rec.Kind~="Meteor" or hit.Instance.Parent==target and hit.Instance.Name~="HumanoidRootPart" then return hit,target end
+            excluded[#excluded+1]=hit.Instance
+            continue
+        end
         if hit.Instance==workspace.Terrain or hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then return hit,nil end
         excluded[#excluded+1]=target or hit.Instance
     end
 end
 function P:tick(dt,now)
     if dt<=0 then return end
+    self:tickGroves(now)
     for rec in pairs(self.records) do
         if not rec.Part.Parent or now>=rec.Expires then self:remove(rec)
         else
             local nextPos,nextVelocity=P.advance(rec.Position,rec.Velocity,rec.Gravity,dt)
             local delta=nextPos-rec.Position
             local remaining=rec.Spec.Range-rec.Distance
-            if delta.Magnitude>remaining and delta.Magnitude>0 then delta=delta.Unit*math.max(0,remaining) end
+            local meteor=rec.Kind=="Meteor"
+            if meteor then
+                local horizontal=V(delta.X,0,delta.Z)
+                if horizontal.Magnitude>=math.max(0,remaining) then
+                    local flat=horizontal.Magnitude>.0001 and horizontal.Unit*math.max(0,remaining) or V(0,0,0)
+                    delta=flat+V(0,delta.Y,0)
+                    nextVelocity=V(0,nextVelocity.Y,0)
+                end
+            elseif delta.Magnitude>remaining and delta.Magnitude>0 then delta=delta.Unit*math.max(0,remaining) end
             local hit,target
             if delta.Magnitude>.001 then hit,target=self:trace(rec,delta) end
             if hit then
                 self:remove(rec) self:hit(rec,target,hit.Position+hit.Normal*.04)
             else
-                rec.Distance+=delta.Magnitude rec.Position+=delta rec.Velocity=nextVelocity
-                if rec.Distance>=rec.Spec.Range-.01 then
+                rec.Distance+=(meteor and V(delta.X,0,delta.Z).Magnitude or delta.Magnitude)
+                rec.Position+=delta rec.Velocity=nextVelocity
+                if not meteor and rec.Distance>=rec.Spec.Range-.01 then
                     self:remove(rec)
-                    if rec.Kind=="Meteor" then self:hit(rec,nil,rec.Position) end
                 elseif delta.Magnitude>.001 then
-                    rec.Part.CFrame=CFrame.lookAt(rec.Position,rec.Position+rec.Velocity)
+                    local direction=rec.Velocity.Magnitude>.001 and rec.Velocity or delta
+                    rec.Part.CFrame=CFrame.lookAt(rec.Position,rec.Position+direction)
                 end
             end
         end

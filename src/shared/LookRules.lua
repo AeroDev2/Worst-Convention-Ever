@@ -19,6 +19,21 @@ function R.turn(cfg,yaw,dt,attacking)
     local target=yaw-(yaw<0 and -1 or 1)*math.max(0,start-rad(8))
     return target*(1-math.exp(-9*math.clamp(dt,0,.1)))
 end
+function R.travelTurn(cfg,yaw,moveYaw,magnitude,dt,holding)
+    if magnitude>.1 then
+        local relative=math.atan2(math.sin(moveYaw-yaw),math.cos(moveYaw-yaw))
+        if math.abs(relative)<=rad(30) then
+            -- Native forward intent: align the body toward travel while
+            -- retaining the actual velocity. Back/strafe do not enter here.
+            return moveYaw
+        end
+    end
+    local limits=cfg
+    if holding then
+        limits={HeadYaw=cfg.HeadYaw,BodyStart=math.min(cfg.BodyStart or 60,28)}
+    end
+    return R.turn(limits,yaw,dt,false)
+end
 function R.valid(cfg,yaw,pitch,tilt)
     local limit,_,vertical,hip=R.limits(cfg)
     local function within(v,m) return type(v)=="number" and v==v and math.abs(v)<=m+.001 end

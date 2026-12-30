@@ -246,6 +246,13 @@ function Panels:result(panel,correct)
     Challenge.clean(self,panel)
     if not correct then panel.Failures+=1 end
     local c=self.ctx.config.Panel
+    -- The last round celebrates the overall verdict, not merely the last answer.
+    local finalFail=panel.Failures>c.MaxFailures
+    local finalSuccess=not finalFail and panel.Round>=c.Rounds
+    if self.ctx.npcs.reactPanel then
+        local ok,err=pcall(self.ctx.npcs.reactPanel,self.ctx.npcs,panel,finalSuccess or correct and not finalFail)
+        if not ok then U.warn("Panel reaction: "..tostring(err)) end
+    end
     self:refresh(panel)
     if panel.Failures>c.MaxFailures then self:finish(panel,false,"The audience lost patience.")
     elseif panel.Round>=c.Rounds then self:finish(panel,true)

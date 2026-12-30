@@ -434,6 +434,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="GearToggle" then ctx.gear:toggle(player,a)
     elseif action=="GearEquip" then ctx.gear:take(player,a)
     elseif action=="StandPickup" then ctx.booths:pickupDisplay(player,a)
+    elseif action=="DroppedPickup" then if typeof(a)=="Instance" and ctx.gear and ctx.gear.drops then ctx.gear.drops:pickup(a,player) end
     elseif action=="QuickWear" then
         local item=U.str(a) and Config.Items[a]
         if a=="Native" and U.str(b) then ctx.avatar:wear(player,b,"Native",true) elseif item and item.WearSlot then ctx.avatar:wear(player,item.WearSlot,a,true) end

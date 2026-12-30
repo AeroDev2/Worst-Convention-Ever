@@ -94,28 +94,16 @@ function M:siteFor(p,kind,t)
     end
     return nil
 end
-function M:pickup(scene,drop,p)
-    local d=self.ctx.profiles:get(p)
-    if scene.Ended or os.clock()>=scene.Expires or drop.Claimed or not drop.Ready or not d
-        or not U.canInteract(p,drop.Part,self.ctx.config.InteractionDistance+2) then return end
-    if not D.spill(d,self.ctx.config,drop.Item,os.time()) then
-        self.ctx:notice(p,"One spill souvenir per minute, if you have room in your inventory.") return
-    end
-    drop.Claimed=true
-    drop.Part:Destroy()
-    if drop.Visual then drop.Visual:Destroy() end
-    self.ctx:state(p)
-    if self.ctx.gear and self.ctx.config.Items[drop.Item].GearKind then self.ctx.gear:take(p,drop.Item) end
-    self.ctx:notice(p,"Recovered: "..self.ctx.config.Items[drop.Item].Name)
-    if self.ctx.attendance then self.ctx.attendance:touch(p) end
-end
 function M:makeSpill(scene)
+    local drops=self.ctx.gear and self.ctx.gear.drops
+    if not drops or drops:spillCount()>=self.cfg.MaxSpilledItems then return false end
     local items={}
     for _,id in ipairs(self.cfg.SpillItems) do
         local item=self.ctx.config.Items[id]
         if item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and not item.Permit and not (item.EarlyReward or item.AttendanceReward or item.AvatarReplica) then table.insert(items,id) end
     end
     if #items==0 then return false end
+    local spawned=0
     for i,marker in ipairs(scene.Site.Markers) do
         if i>math.min(self.cfg.SpillCount,6) then break end
         local id=items[self.rng:NextInteger(1,#items)]
@@ -123,30 +111,12 @@ function M:makeSpill(scene)
         local assets=RS.WCE:FindFirstChild("Assets")
         local products=assets and assets:FindFirstChild("MachineProducts")
         local template=products and products:FindFirstChild(item.Template)
-        -- Exact soda required, never substitute a colored block.
-        if not require(script.Parent.ExactAssets).productReady(item,template) then continue end
-        local p=Instance.new("Part")
-        p.Name="Spilled_"..id p.Size=Vector3.new(0.55,0.85,0.55) p.Anchored=true
-        p.CanCollide=false p.CanTouch=false p.CanQuery=false
-        p.Transparency=1
-        p.CFrame=scene.Site.Start.CFrame p.Parent=scene.Folder
-        local drop={Part=p,Item=id,Start=scene.Site.Start.Position,Landing=marker.Position+Vector3.new(0,0.45,0),
-            Delay=(i-1)*0.2,Ready=false,Claimed=false}
-        if template and template.Archivable and (template:IsA("Model") or template:IsA("BasePart")) then
-            local visual=template:Clone()
-            if visual then
-                Actors.sanitize(visual,true)
-                if visual:IsA("BasePart") then visual.Anchored=true visual.CanCollide=false visual.CanTouch=false visual.CanQuery=false end
-                visual:PivotTo(p.CFrame) visual.Parent=scene.Folder p.Transparency=1 drop.Visual=visual
-            end
+        if require(script.Parent.ExactAssets).productReady(item,template) then
+            if drops:spawnSpill(id,template,scene.Site.Start.Position,marker.Position+Vector3.new(0,.45,0)) then spawned+=1 end
         end
-        if not drop.Visual then p:Destroy() continue end
-        drop.Prompt=U.prompt(p,"Recover merchandise",item.Name,function(player) self:pickup(scene,drop,player) end,self.ctx.config.InteractionDistance)
-        drop.Prompt.Enabled=false
-        table.insert(scene.Drops,drop)
     end
-    if #scene.Drops==0 then return false end
-    scene.Expires=scene.Start+self.cfg.SpillLifetime
+    if spawned==0 then return false end
+    scene.Expires=scene.Start+self.cfg.SpillSceneSeconds -- witness window, NOT a pickup deadline
     Audio.play(self.ctx,"Spill",scene.Site.Start,5)
     return true
 end
@@ -180,20 +150,7 @@ function M:finish(scene,t)
     if scene.Folder.Parent then scene.Folder:Destroy() end
 end
 function M:animate(scene,t)
-    local elapsed=math.max(0,t-scene.Start)
-    if scene.Kind=="Spill" then
-        for _,drop in ipairs(scene.Drops) do
-            if not drop.Claimed and not drop.Ready and drop.Part.Parent then
-                local f=math.clamp((elapsed-drop.Delay)/0.8,0,1)
-                local pos=drop.Start:Lerp(drop.Landing,f)+Vector3.new(0,math.sin(f*math.pi)*1.8,0)
-                local cf=CFrame.new(pos)*CFrame.Angles(f*math.pi,0.8*f,0)
-                drop.Part.CFrame=cf
-                if drop.Visual and drop.Visual.Parent then drop.Visual:PivotTo(cf) end
-                if f>=1 then drop.Ready=true drop.Prompt.Enabled=true Audio.play(self.ctx,"Spill",drop.Part,2) end
-            end
-        end
-    else return self.mobiles:tick(scene,t)
-    end
+    if scene.Kind~="Spill" then return self.mobiles:tick(scene,t) end
 end
 function M:seen(p,scene)
     if scene.Kind=="Spill" then return self:visible(p,scene.Site.Start.Position,scene.Site.Model) end

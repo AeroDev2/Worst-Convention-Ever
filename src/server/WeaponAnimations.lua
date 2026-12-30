@@ -101,6 +101,14 @@ function W.update(e,down)
     if e.Disposed then return end
     e.Down=down==true
     local inactive=down or not equipped(e)
+    if e.Gun then
+        local stock=not inactive and ((e.AttackTrack and e.AttackTrack.IsPlaying and e.AttackTrack.Length>0)
+            or (e.ReloadTrack and e.ReloadTrack.IsPlaying and e.ReloadTrack.Length>0)) or false
+        if e.StockAction~=stock then
+            e.StockAction=stock
+            e.Model:SetAttribute("WCE_GunStockAction",stock)
+        end
+    end
     if inactive and e.AttackTrack and e.AttackTrack.IsPlaying then
         pcall(function() e.AttackTrack:Stop(.12) end)
     end

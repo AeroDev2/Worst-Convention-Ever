@@ -2,8 +2,8 @@
 local U=require(script.Parent.Util)
 local A={}
 local STOCK={
-    R6={Idle="rbxassetid://180435571",Walk="rbxassetid://180426354",Sit="rbxassetid://178130996"},
-    R15={Idle="rbxassetid://507766666",Walk="rbxassetid://507777826",Sit="rbxassetid://2506281703"},
+    R6={Idle="rbxassetid://180435571",Walk="rbxassetid://180426354",Sit="rbxassetid://178130996",Cheer="rbxassetid://129423030",Boo="rbxassetid://128853357"},
+    R15={Idle="rbxassetid://507766666",Walk="rbxassetid://507777826",Sit="rbxassetid://2506281703",Cheer="rbxassetid://5915779043",CheerFallback="rbxassetid://507770677",Boo="rbxassetid://507770453"},
 }
 local function rigType(r)
     if r.Model:FindFirstChild("UpperTorso") and r.Model:FindFirstChild("LeftUpperLeg") then return "R15" end
@@ -28,8 +28,9 @@ local function load(r,info)
                     local loaded,track=pcall(function() return animator:LoadAnimation(asset) end)
                     if loaded and track then
                         if r.Anim~=info then track:Destroy() break end
-                        track.Looped=true
-                        track.Priority=name=="Sit" and Enum.AnimationPriority.Action or name=="Walk" and Enum.AnimationPriority.Movement or Enum.AnimationPriority.Idle
+                        local reaction=name=="Cheer" or name=="CheerFallback" or name=="Boo"
+                        track.Looped=not reaction
+                        track.Priority=reaction and Enum.AnimationPriority.Action3 or name=="Sit" and Enum.AnimationPriority.Action or name=="Walk" and Enum.AnimationPriority.Movement or Enum.AnimationPriority.Idle
                         info.Tracks[name]=track
                     end
                 end
@@ -87,9 +88,31 @@ local function locomotion(a,r,now)
     local moving=speed>.75 or now-(a.LastMove or -math.huge)<.55
     return moving,moving and math.max(speed,a.LastSpeed or 0) or 0
 end
+function A.react(r,positive,now)
+    local a=r.Anim
+    if not a or a.Custom or not a.Tracks then return end
+    local key=positive and "Cheer" or "Boo"
+    local track=a.Tracks[key]
+    if positive and (not track or track.Length<=0) then track=a.Tracks.CheerFallback end
+    if not track or track.Length<=0 then return end
+    for _,name in ipairs({"Cheer","CheerFallback","Boo"}) do
+        local other=a.Tracks[name]
+        if other and other.IsPlaying then other:Stop(.08) end
+    end
+    -- Stock reaction, shortened if necessary to fit between challenge rounds.
+    track:Play(.1,1,math.max(1,track.Length/1.15))
+    a.ReactionUntil=now+1.2
+end
 function A.update(r,down,now)
     local a=r.Anim
     if not a or a.Custom then return end
+    if down or a.ReactionUntil and now>=a.ReactionUntil then
+        for _,name in ipairs({"Cheer","CheerFallback","Boo"}) do
+            local t=a.Tracks[name]
+            if t and t.IsPlaying then t:Stop(.12) end
+        end
+        a.ReactionUntil=nil
+    end
     if down then
         if a.Now and a.Tracks[a.Now] then a.Tracks[a.Now]:Stop(.12) end
         restore(a) a.Now=nil a.LastMove=nil a.LastTime=nil a.StaticSince=nil

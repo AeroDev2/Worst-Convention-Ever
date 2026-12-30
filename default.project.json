@@ -400,6 +400,10 @@
           "$path": "src/client/WCE_FirstPerson.client.lua",
           "$ignoreUnknownInstances": true
         },
+        "WCE_GunAim": {
+          "$path": "src/client/WCE_GunAim.client.lua",
+          "$ignoreUnknownInstances": true
+        },
         "WCE_Hotbar": {
           "$path": "src/client/WCE_Hotbar.client.lua",
           "$ignoreUnknownInstances": true

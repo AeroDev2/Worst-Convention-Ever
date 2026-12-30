@@ -1077,7 +1077,21 @@ function A.repairMingQiang()
     if valid(tool,"Tool") and valid(display,"Model") and tool:FindFirstChild("Handle") and display:FindFirstChildWhichIsA("BasePart",true) then
         tool:SetAttribute("WCE_WeaponKind","Gun")
         display:SetAttribute("WCE_WeaponKind","Gun")
-        local ok,err=pcall(A.mingGrip,tool)
+        local ok,err=pcall(function()
+            A.mingGrip(tool)
+            -- Roll around the barrel's local forward axis, not the gun's
+            -- arbitrary imported mesh axes. The reported old pose is inverted.
+            if tool:GetAttribute("WCE_GunGripRevision")~=2 then
+                for _,rig in ipairs({"R6","R15"}) do
+                    if tool:GetAttribute("WCE_GunGripManual"..rig)~=true then
+                        local grip=tool:GetAttribute("WCE_GunGrip"..rig)
+                        if typeof(grip)~="CFrame" then grip=tool.Grip end
+                        tool:SetAttribute("WCE_GunGrip"..rig,grip*CFrame.Angles(0,0,math.pi))
+                    end
+                end
+                tool:SetAttribute("WCE_GunGripRevision",2)
+            end
+        end)
         if not ok then warn("[WCE Weapons] Grip review: "..tostring(err)) end
         print("[WCE Weapons] Ming_qiang classified as Gun; original stock ID preserved.")
         return true

@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.17",
+    Version = "v1.1.18",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -78,8 +78,8 @@ local C = {
         Enabled=true,FewPlayers=6,SoloMinDelay=20,SoloMaxDelay=35,BusyMinDelay=65,BusyMaxDelay=110,
         MaxActive=3,MaxSites=48,ViewRadius=70,SiteCooldown=30,IntroDelay={Outfit=2,Chase=12,Spill=35},
         ChaseSeconds=120,OutfitSeconds=100,HiddenDistance=100,ChaseCatchRadius=5,
-        SpillItems={"suspicious_soda"},SpillClaimCooldown=60,
-        SpillCount=3,SpillLifetime=35,OutfitSpeed=10,ChaseSpeed=18,ActorTick=0.2,
+        SpillItems={"suspicious_soda"},MaxSpilledItems=24,
+        SpillCount=3,SpillSceneSeconds=3,OutfitSpeed=10,ChaseSpeed=18,ActorTick=0.2,
         SoloMinShoppers=12,SoloMaxGenerated=18,SoloRefresh=8,
     },
     Money = {

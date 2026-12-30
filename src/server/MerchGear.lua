@@ -159,6 +159,7 @@ function G:sync(p,data)
                     if item.GearKind=="Gun" then
                         local rig=hum.RigType==Enum.HumanoidRigType.R15 and "R15" or "R6"
                         tool.Grip=WeaponAnim.gunGrip(tool,rig)
+                        tool:AddTag("WCE_GunAim")
                     end
                     tool.ToolTip=item.GearKind=="Gun" and "Aim and click to fire • 3.5s reload" or "Select and click to use"
                     local e={Model=tool,Id=id,Character=character,Next=0}
@@ -327,6 +328,7 @@ function G:equip(r,id,character)
         -- Adding a welded assembly must not switch ownership to a nearby client.
         pcall(function() root:SetNetworkOwner(nil) end)
     end
+    if item.GearKind=="Gun" then tool:AddTag("WCE_GunAim") end
     WeaponAnim.load(self.ctx,e,item,hum)
     return true
 end
@@ -668,7 +670,13 @@ function G:use(r,npcTarget,ambient,aimPoint)
             if axis.Y<0 then axis=-axis end
             barrel=handle.Position+axis*(length*.46)
         end
-        if barrel and (barrel-root.Position).Magnitude<8 and not U.firstBlocker(root.Position,barrel,{character}) then from=barrel end
+        if kind=="Gun" then
+            -- The missing stock hold clip means the server's resting handle
+            -- position can differ from the client's live two-hand aim.
+            -- Use a bounded shoulder origin; never fire through nearby walls.
+            local shoulder=root.Position+root.CFrame.RightVector*.35+V(0,.6,0)
+            if not U.firstBlocker(root.Position,shoulder,{character}) then from=shoulder end
+        elseif barrel and (barrel-root.Position).Magnitude<8 and not U.firstBlocker(root.Position,barrel,{character}) then from=barrel end
         if aimPoint then local delta=aimPoint-from if delta.Magnitude<.05 then return false end aim=delta.Unit end
     end
     if npcTarget then
@@ -696,6 +704,10 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local target=hit and targetModel(hit.Instance)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
+    if kind=="Gun" then
+        e.Model:SetAttribute("WCE_GunShotAt",workspace:GetServerTimeNow())
+        if r.NPC then e.Model:SetAttribute("WCE_GunAimPitch",math.asin(math.clamp(aim.Y,-1,1))) end
+    end
     if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
     local th,tr=living(target)

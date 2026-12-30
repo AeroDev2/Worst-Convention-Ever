@@ -756,21 +756,23 @@ for _,m in ipairs({target,near,far,safe})do registry[m]={Model=m,Root=m.Root,Hum
 local frost,hits=0,0
 local ctx={profiles={get=function()return {}end},npcs={byModel=registry},staff={staff={}},
     hotel={anyRoomAt=function(_,p)return p==safe.Root.Position end},
-    ragdolls={knockdown=function(_,m,t)assert(m==target and t==2) frost=frost+1 end}}
+    ragdolls={knockdown=function(_,m,t)assert(m==target and (t==2 or t==1)) frost=frost+1 end}}
 local p=setmetatable({ctx=ctx,gear={damage=function(_,m,h,d,source,character)assert(source==player and character==caster) h.Health=h.Health-d hits=hits+1 return true end},
     records={},count=0,cfg={MaxActive=8}},P)
 function p:burst()end
+local grove=0
+function p:grove(rec,pos)assert(rec.Spec.Grove==5) grove=grove+1 end
 local function record(kind)
     return {Kind=kind,Spec=P.spec(kind,{LaserSpeed=85,LaserRange=45},8),Character=caster,Player=player,Velocity=v(10,0,0)}
 end
 p:hit(record("Meteor"),target,target.Root.Position)
 assert(target.Hum.Health==84 and near.Hum.Health==84 and far.Hum.Health==100 and safe.Hum.Health==100 and hits==2)
 p:hit(record("Woodland"),target,target.Root.Position)
-assert(target.Hum.Health==73 and caster.Hum.Health==59)
+assert(target.Hum.Health==80 and caster.Hum.Health==50 and grove==1)
 p:hit(record("Ice"),target,target.Root.Position)
-assert(frost==1 and target.Hum.Health==63)
+assert(frost==1 and target.Hum.Health==70)
 p:hit(record("Wind"),target,target.Root.Position)
-assert(target.Root.Impulse.X==60 and target.Hum.Health==56)
+assert(target.Root.Impulse.X==104 and target.Hum.Health==63 and frost==2)
 local before=hits
 local ambient=record("Laser") ambient.Ambient=true
 p:hit(ambient,target,target.Root.Position) assert(hits==before)
@@ -784,11 +786,30 @@ function p:trace(r,delta)
 end
 p:tick(.02,1) assert(p.count==1 and hits==before and bolt.Part.CFrame.Position.X>0)
 p:tick(.02,1.02) assert(p.count==1 and hits==before)
-p:tick(.02,1.04) assert(p.count==0 and hits==before+1 and target.Hum.Health==48 and not bolt.Part.Parent)
+p:tick(.02,1.04) assert(p.count==0 and hits==before+1 and target.Hum.Health==55 and not bolt.Part.Parent)
+-- Meteor reaches horizontal range in midair; it remains active until a real surface.
+local meteor=record("Meteor")
+meteor.Position=v(44.9,12,0) meteor.Velocity=v(37,-5,0) meteor.Gravity=48 meteor.Distance=44.9 meteor.Expires=10
+meteor.Part={Parent=workspace,Destroy=function(self) self.Parent=nil end}
+p.records[meteor]=true p.count=1
+local bursts=0
+function p:burst(r,pos) bursts=bursts+1 end
+function p:trace(r,delta)
+    if r.Position.Y+delta.Y<=0 then return {Position=v(r.Position.X,0,0),Normal=v(0,1,0)},nil end
+end
+p:tick(.1,2)
+assert(p.count==1 and bursts==0 and meteor.Position.Y>0 and meteor.Velocity.X==0)
+for i=1,20 do p:tick(.1,2+i*.1) end
+assert(p.count==0 and bursts==1)
+-- Safety expiration is cleanup, not a fabricated impact.
+local lost=record("Meteor")
+lost.Part={Parent=workspace,Destroy=function(self) self.Parent=nil end} lost.Expires=1
+p.records[lost]=true p.count=1 p:tick(.1,9)
+assert(p.count==0 and bursts==1)
 local pos,vel=P.advance(v(0,0,0),v(10,10,0),20,.5)
 assert(pos.X==5 and pos.Y==2.5 and vel.Y==0)
 p.count=8 assert(not p:shoot("Laser",v(0,0,0),v(1,0,0),caster,player))
-print("PASS: actual projectile tick delays damage until swept impact, bounded active count, ballistic motion, meteor area, woodland heal, ice knockdown, wind impulse, hotel/PvP/ambient immunity")
+print("PASS: swept impacts, meteor range boundary descends without explosion, actual collision bursts once, expiration only cleans up, woodland grove, ice and wind knockdown, hotel/PvP/ambient immunity")
 ''')
 load(r'''
 local player,profile={}, {Inventory={}}
@@ -799,8 +820,11 @@ local root={Position=0}
 local U={canInteract=function()return allowed end,root=function()return root end,isDown=function()return false end}
 local players={GetPlayers=function()return {player}end}
 game={GetService=function(_,n)return n=="Players" and players or {}end}
-script={Parent={Util="util",MerchantArt="art"}}
+U.integer=function(v,lo,hi)return type(v)=="number" and v%1==0 and v>=lo and v<=hi end
+script={Parent={Util="util",MerchantArt="art",ArrivalData="arrival"}}
 require=function(n)return n=="util" and U or {}end
+local Arrival='''+module("ArrivalData")+r'''
+require=function(n)return n=="util" and U or n=="arrival" and Arrival or {}end
 local D='''+module("DroppedGear")+r'''
 local ctx={profiles={get=function()return profile end},config={MaxItemCount=2,Items={staff={Name="Magic staff"}}},
     notice=function()hints=hints+1 end,state=function()states=states+1 end}
@@ -818,7 +842,21 @@ allowed=true profile.Inventory.staff=2 assert(not d:claim(rec,player,3))
 profile.Inventory.staff=1
 assert(d:claim(rec,player,3) and profile.Inventory.staff==2 and states==1 and not model.Parent)
 assert(not d:claim(rec,player,3) and profile.Inventory.staff==2)
-print("PASS: proximity only hints, validated click collects exactly one item, capacity/reach/duplicate gates")
+ctx.config.Items.soda={Name="Soda"}
+ctx.config.MiniEvents={SpillItems={"soda"},MaxSpilledItems=24}
+local function spill()
+    local m={Parent=true,Destroy=function(self)self.Parent=nil end}
+    local b={Parent=m,Position=pos}
+    local x={Model=m,Body=b,Id="soda",Expires=math.huge,Spill=true}
+    d.records[m]=x return x
+end
+local a,b=spill(),spill()
+assert(d:spillCount()==2)
+d:tick(9000) assert(d:spillCount()==2)
+assert(d:claim(a,player,9000) and d:claim(b,player,9000))
+assert(profile.Inventory.soda==2 and d:spillCount()==0)
+assert(not d:claim(a,player,9000))
+print("PASS: proximity only hints, validated click collects exactly one item, capacity/reach/duplicate gates, persistent spills allow consecutive claims after arbitrary elapsed time")
 ''')
 load(r'''
 -- Board refresh replaces avatar instances rather than mutating the old dummy.
@@ -971,6 +1009,7 @@ print("PASS: knight retains stock swing but bypasses generic carry; ordinary buy
 # v1.1.13: look limits, head-first threshold and separate Studio stores.
 load(r'''
 math.clamp=function(v,a,b)return math.max(a,math.min(v,b))end
+math.atan2=math.atan
 local R=assert(load('''+literal(lower((ROOT/"src/shared/LookRules.lua").read_text()))+r'''))()
 local c={HeadYaw=70,BodyStart=60,PitchLimit=85,HipTilt=15}
 local rad=math.rad
@@ -981,6 +1020,11 @@ local y,p,t=R.pose(c,rad(180),rad(90))
 assert(math.abs(y-rad(70))<.0001 and t<=rad(15)+.0001 and math.abs(p+t-rad(85))<.0001)
 assert(R.valid(c,y,p,t) and not R.valid(c,math.huge,0,0) and not R.valid(c,0,0,rad(16)))
 assert(not R.valid(c,0,rad(85),rad(15)))
+-- Travel direction aligned with camera: small head turn becomes body turn.
+assert(math.abs(R.travelTurn(c,rad(20),rad(20),1,.05,false)-rad(20))<.001)
+assert(R.travelTurn(c,rad(20),rad(110),1,.05,false)==0)
+assert(R.travelTurn(c,rad(20),rad(-160),1,.05,false)==0)
+assert(R.travelTurn(c,rad(40),0,0,.05,true)>0)
 print("PASS: head-only small turns, bounded head yaw and hip pitch, body catch-up and pose validation")
 ''')
 load(r'''
@@ -1107,6 +1151,7 @@ local created,removed,animations=0,0,0
 local function tool()
     created=created+1
     local t={Attrs={},Activated={Connect=function()return {Disconnect=function()end}end}}
+    function t:AddTag()end
     function t:SetAttribute(k,v)self.Attrs[k]=v end
     function t:Destroy() self.Parent=nil removed=removed+1 end
     return t
@@ -1228,7 +1273,7 @@ end}
 local hum={RigType="R6",FindFirstChildOfClass=function()return a end}
 local char={}
 local ids={WCE_GunHoldAnimationR6=111,WCE_GunFireAnimationR6=222,WCE_GunReloadAnimationR6=333}
-local model={Parent=char,GetAttribute=function(_,k)return ids[k]end}
+local model={Parent=char,GetAttribute=function(_,k)return ids[k]end,SetAttribute=function(_,k,v)ids[k]=v end}
 local cfg={config={WeaponAnimations={Carry={R6=123}}}}
 local e={Model=model,Character=char,Next=0}
 W.load(cfg,e,{GearKind="Gun"},hum)

@@ -70,3 +70,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 - No Roblox Studio runtime test was performed by the migration tool. Keep map backups and test the local place before publishing.
 
 [v1.1.15 merchandise and practical certifications](docs/v1.1.15.md) — preferred/free replacement imports, instant usable inventory, new category permits and physical demonstrations.
+
+[v1.1.18 spills, magic and aiming](docs/v1.1.18.md) — persistent physical spill pickups, collision-triggered meteors, healing grove, wind knockback, live aiming and audience reactions.

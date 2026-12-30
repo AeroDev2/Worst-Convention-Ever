@@ -66,6 +66,7 @@ function W.setMingGrip(rig,grip)
     local a=require(script.Parent.ExactAssets).template("kit_weapon_375294153_1670477343")
     assert(a,"Ming_qiang model missing")
     a:SetAttribute("WCE_GunGrip"..rig,grip)
+    a:SetAttribute("WCE_GunGripManual"..rig,true)
 end
 -- Identify broken embedded content without deleting or replacing map art.
 function W.assetReferences()

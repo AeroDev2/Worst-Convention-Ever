@@ -3,6 +3,7 @@ local Players=game:GetService("Players")
 local PhysicsService=game:GetService("PhysicsService")
 local Art=require(script.Parent.MerchantArt)
 local U=require(script.Parent.Util)
+local Arrival=require(script.Parent.ArrivalData)
 local D={}
 D.__index=D
 function D.new(ctx)
@@ -29,11 +30,69 @@ function D:claim(rec,p,now)
     local n=profile.Inventory[rec.Id] or 0
     if n>=ctx.config.MaxItemCount then ctx:notice(p,"No room for that item.") return false end
     rec.Taken=true
-    profile.Inventory[rec.Id]=n+1
+    if rec.Spill then
+        if not Arrival.spill(profile,ctx.config,rec.Id,os.time()) then rec.Taken=false return false end
+    else profile.Inventory[rec.Id]=n+1 end
     self:discard(rec)
     ctx:state(p)
     if ctx.gear then ctx.gear:take(p,rec.Id) end
     ctx:notice(p,"Picked up: "..ctx.config.Items[rec.Id].Name)
+    if ctx.attendance then ctx.attendance:touch(p) end
+    return true
+end
+function D:pickup(model,p)
+    local rec=self.records[model]
+    if rec then return self:claim(rec,p,os.clock()) end
+    return false
+end
+function D:spillCount()
+    local n=0
+    for _,rec in pairs(self.records) do if rec.Spill then n+=1 end end
+    return n
+end
+-- Persistent across scene cleanup, exact imported art, one physical assembly.
+-- New spills pause at the cap rather than deleting existing merchandise.
+function D:spawnSpill(id,template,start,landing)
+    if self:spillCount()>=self.ctx.config.MiniEvents.MaxSpilledItems then return false end
+    local model=Instance.new("Model")
+    model.Name="WCE_SpilledMerchandise"
+    local ok,err=pcall(function()
+        local art=template:Clone() art.Parent=model
+        local count=Art.sanitize(model,"Visual")
+        assert(count>=1 and count<=64,"spill art outside geometry budget")
+        local cf,size=model:GetBoundingBox()
+        assert(size.Magnitude>.05 and size.Magnitude<12,"spill geometry outside size budget")
+        local body=Instance.new("Part")
+        body.Name="DropBody" body.Size=Vector3.new(math.max(.15,size.X),math.max(.15,size.Y),math.max(.15,size.Z))
+        body.Transparency=1 body.CFrame=cf body.Parent=model
+        model.PrimaryPart=body
+        model:PivotTo(CFrame.new(start))
+        for _,p in ipairs(model:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.Anchored=false p.CanCollide=p==body p.CanTouch=false
+                p.CanQuery=p~=body p.Massless=p~=body
+                if self.group then p.CollisionGroup="WCE_DroppedGear" end
+                if p~=body then
+                    local w=Instance.new("WeldConstraint") w.Part0=body w.Part1=p w.Parent=body
+                end
+            end
+        end
+        local modifier=Instance.new("PathfindingModifier") modifier.PassThrough=true modifier.Parent=body
+        local click=Instance.new("ClickDetector") click.MaxActivationDistance=self.cfg.ClickRange click.Parent=model
+        model:SetAttribute("WCE_DroppedItem",id) model:SetAttribute("WCE_PersistentSpill",true)
+        model.Parent=self.ctx.runtime
+        pcall(function() body:SetNetworkOwner(nil) end)
+        local flight=.4
+        body.AssemblyLinearVelocity=(landing-start)/flight+Vector3.new(0,workspace.Gravity*flight/2,0)
+        body.AssemblyAngularVelocity=Vector3.new(4,1,3)
+        local rec={Model=model,Body=body,Id=id,At=os.clock(),Expires=math.huge,Spill=true}
+        rec.Click=click.MouseClick:Connect(function(p)
+            local good,why=pcall(self.claim,self,rec,p,os.clock())
+            if not good then U.warn("Spill interaction: "..tostring(why)) end
+        end)
+        self.records[model]=rec
+    end)
+    if not ok then model:Destroy() U.warn("Spilled merchandise failed: "..tostring(err)) return false end
     return true
 end
 function D:spawn(npc,e)
@@ -89,8 +148,10 @@ function D:spawn(npc,e)
     if npc.Owned[e.Id]<=0 then npc.Owned[e.Id]=nil end
     local n,oldest=0,nil
     for _,r in pairs(self.records) do
-        n+=1
-        if r.Model~=model and (not oldest or r.At<oldest.At) then oldest=r end
+        if not r.Spill then
+            n+=1
+            if r.Model~=model and (not oldest or r.At<oldest.At) then oldest=r end
+        end
     end
     if n>self.cfg.MaxDrops and oldest then self:discard(oldest) end
     return true

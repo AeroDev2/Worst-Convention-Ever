@@ -1997,12 +1997,16 @@ do
         TextSize=15,TextWrapped=true,Visible=false,AutoButtonColor=false})
     make("UIStroke",hint,{Color=Color3.new(0,0,0),Thickness=1.4})
     local function equipSelected()
-        if selected and selected.Parent and not panel.Visible and not activeRound then remote:FireServer("StandPickup",selected) end
+        if selected and selected.Parent and not panel.Visible and not activeRound then remote:FireServer(selected:GetAttribute("WCE_DroppedItem") and "DroppedPickup" or "StandPickup",selected) end
     end
     hint.Activated:Connect(equipSelected)
     local function targetSample(part,root)
         local obj=part
         while obj and obj~=workspace do
+            if obj:IsA("Model") and obj:GetAttribute("WCE_DroppedItem") then
+                local item=config.Items[obj:GetAttribute("WCE_DroppedItem")]
+                if item and (root.Position-obj:GetPivot().Position).Magnitude<=config.Drops.ClickRange then return obj,item end
+            end
             if obj:IsA("Model") and obj:GetAttribute("WCE_DisplayOwner")==player.UserId then
                 local id=obj:GetAttribute("WCE_DisplayItem")
                 local item=id and config.Items[id]
@@ -2017,7 +2021,8 @@ do
         elseif input.UserInputType==Enum.UserInputType.MouseButton1 then
             -- Don't trigger an equipped weapon simultaneously with a pickup.
             local char=player.Character
-            if not (char and char:FindFirstChildOfClass("Tool")) then equipSelected() end
+            -- Native ClickDetector handles mouse clicks on physical drops.
+            if not selected:GetAttribute("WCE_DroppedItem") and not (char and char:FindFirstChildOfClass("Tool")) then equipSelected() end
         end
     end)
     local nextCheck=0
@@ -2070,7 +2075,7 @@ do
         end
         highlight.Adornee=selected highlight.Enabled=selected~=nil
         hint.Visible=selected~=nil
-        if selected then hint.Text=(UIS.KeyboardEnabled and "[E] " or UIS.GamepadEnabled and "[Y] " or "").."Equip "..item.Name end
+        if selected then hint.Text=(UIS.KeyboardEnabled and "[E] " or UIS.GamepadEnabled and "[Y] " or "")..(selected:GetAttribute("WCE_DroppedItem") and "Pick up " or "Equip ")..item.Name end
     end)
 end
 remote.OnClientEvent:Connect(function(kind,data)
