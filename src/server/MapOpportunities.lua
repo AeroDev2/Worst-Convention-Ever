@@ -148,7 +148,7 @@ function O.setup(ctx)
                 end
             end
         end
-        if not hasPart(map.FloodZones) then
+        if ctx.config.Events.FloodEnabled and not hasPart(map.FloodZones) then
             for _,p in ipairs(points) do
                 if counts.Flood>=(roomy and 2 or 1) then break end
                 if spread(reserved,p,14) and clear(p,8,8,4,true) then
@@ -232,7 +232,7 @@ function O.setup(ctx)
     if cfg.Cash and not hasPart(map.MoneySpawns) then U.warn("Floor money needs public MoneySpawns.") end
     if cfg.Disasters then
         if #FireProps.targets(ctx)==0 then U.warn("No real fire prop: tag actual furniture WCE_FireProp or add ObjectValue references to FireTargets.") end
-        if not hasPart(map.FloodZones) then U.warn("No safe flood zone; add an explicit FloodZones volume.") end
+        if ctx.config.Events.FloodEnabled and not hasPart(map.FloodZones) then U.warn("No safe flood zone; add an explicit FloodZones volume.") end
     end
     print(string.format("[WCE Opportunities] New auto sites: cash=%d fire=%d flood=%d extinguisher=%d outfit=%d chase=%d spill=%d",
         counts.Cash,counts.Fire,counts.Flood,counts.Stations,counts.Outfit,counts.Chase,counts.Spill))

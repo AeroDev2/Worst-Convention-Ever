@@ -257,10 +257,6 @@ function Commerce:batchQuantity(player,npc,id,price,wanted)
     if not data or not npc or not c.Items[id] or not U.integer(price,1,c.Booth.MaxPrice)
         or not U.integer(wanted,1,T.MaxDealerBatch) then return 0 end
     local stock=data.Inventory[id] or 0
-    if ctx.gear and ctx.gear.state then
-        local active=ctx.gear:state(player)
-        if active.Tool==id or active.Pet==id then stock=math.max(0,stock-1) end
-    end
     return math.max(0,math.min(wanted,stock,math.floor(npc.Budget/price),
         math.floor((c.MaxMoney-data.Money)/price),100-((npc.Owned and npc.Owned[id]) or 0)))
 end

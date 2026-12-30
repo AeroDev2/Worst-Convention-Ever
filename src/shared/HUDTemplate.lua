@@ -37,7 +37,8 @@ function H.valid(gui)
         if not label or not label:IsA("TextLabel") then return false end
     end
     for rowName,names in pairs({WalletRow={"Cash","Earnings"},MenuRow={"Inventory","Panels","Business"},Links={"Guide","Attendance"},Footer={"Travel","Rig"}}) do
-        local row=hud:FindFirstChild(rowName)
+        local wallet=gui:FindFirstChild("WalletDock")
+        local row=(rowName=="WalletRow" and wallet or hud):FindFirstChild(rowName)
         if not row or not row:IsA("Frame") then return false end
         for _,name in ipairs(names) do
             local child=row:FindFirstChild(name)
@@ -48,7 +49,7 @@ function H.valid(gui)
 end
 -- One-time migration of the saved v1.1.8 right-hand template.
 -- Change only anchor, horizontal placement, arrow and requested copy.
-function H.migrate(gui)
+function H.migrateLegacy(gui)
     assert(H.valid(gui),"Invalid WCE HUD")
     if (tonumber(gui:GetAttribute("WCE_HUDTemplate")) or 0)>=2 then return gui end
     local dock=gui.Dock
@@ -61,6 +62,36 @@ function H.migrate(gui)
     arrow.Text="‹"
     dock.HUD.Links.Guide.Text="Tutorial"
     gui:SetAttribute("WCE_HUDTemplate",2)
+    return gui
+end
+-- The wallet is outside the animated Dock, retaining the builder's labels.
+function H.migrate(gui)
+    H.migrateLegacy(gui)
+    if (tonumber(gui:GetAttribute("WCE_HUDTemplate")) or 0)>=3 and gui:FindFirstChild("WalletDock") then return gui end
+    local dock=gui.Dock
+    local hud=dock.HUD
+    if not gui:FindFirstChild("WalletDock") then
+        local wallet=hud:FindFirstChild("WalletRow")
+        assert(wallet,"Missing wallet row")
+        local height=wallet.Size.Y.Offset+14
+        local position=dock.Position
+        local dockHeight=dock.Size.Y.Offset
+        local fixed=new("Frame",gui,"WalletDock",{AnchorPoint=dock.AnchorPoint,Position=position,
+            Size=UDim2.new(dock.Size.X.Scale,dock.Size.X.Offset,0,height),BackgroundColor3=hud.BackgroundColor3,
+            BackgroundTransparency=hud.BackgroundTransparency})
+        corner(fixed)
+        new("UIPadding",fixed,"Padding",{PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,10),PaddingTop=UDim.new(0,7),PaddingBottom=UDim.new(0,7)})
+        local limit=dock:FindFirstChildWhichIsA("UISizeConstraint")
+        if limit then
+            new("UISizeConstraint",fixed,"SizeLimit",{MaxSize=Vector2.new(limit.MaxSize.X,height)})
+            limit.MaxSize=Vector2.new(limit.MaxSize.X,math.max(1,limit.MaxSize.Y-wallet.Size.Y.Offset-3))
+        end
+        local reduce=wallet.Size.Y.Offset+3
+        wallet.Parent=fixed wallet.Position=UDim2.new(0,0,0,0) wallet.Size=UDim2.new(1,0,1,0)
+        dock.Position=UDim2.new(position.X.Scale,position.X.Offset,position.Y.Scale,position.Y.Offset+height+5)
+        dock.Size=UDim2.new(dock.Size.X.Scale,dock.Size.X.Offset,dock.Size.Y.Scale,math.max(1,dockHeight-reduce))
+    end
+    gui:SetAttribute("WCE_HUDTemplate",3)
     return gui
 end
 function H.collapsePosition(dock,openPosition)
@@ -100,6 +131,7 @@ function H.create(parent,name)
     local tab=new("TextButton",dock,"CollapseArrow",{Position=UDim2.new(1,0,0,4),Size=UDim2.fromOffset(29,31),
         Text="‹",TextColor3=ink,TextSize=24,Font=Enum.Font.GothamBold,BackgroundColor3=bg,BackgroundTransparency=.08,ZIndex=3})
     corner(tab,6)
+    H.migrate(gui)
     gui.Parent=parent
     return gui
 end

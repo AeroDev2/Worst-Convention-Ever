@@ -3,6 +3,7 @@ local U=require(script.Parent.Util)
 local Art=require(script.Parent.MerchantArt)
 local Anim=require(script.Parent.WeaponAnimations)
 local Audio=require(script.Parent.EventAudio)
+local Dummy=require(script.Parent.PanelDummy)
 local C={}
 local V=Vector3.new
 local combat={Duel="Sword",Laser="Laser",Magic="Magic",Fish="Fish",Spray="Spray",Grenade="Grenade",Toy="Toy"}
@@ -46,8 +47,16 @@ local function spot(panel,distance)
     end
 end
 local function marker(panel,point,walk)
+    if not walk then
+        local r=root(panel)
+        if not r then return nil end
+        local model,torso=Dummy.spawn(point,r.Position)
+        if not model then return nil end
+        panel.Challenge.Dummy=model panel.Challenge.Marker=torso
+        return torso
+    end
     local p=Instance.new("Part") p.Name="WCE_DemonstrationTarget"
-    p.Size=walk and V(4,.15,4) or V(3,3,1)
+    p.Size=V(4,.15,4)
     p.CFrame=CFrame.new(point+V(0,walk and .08 or 2.1,0))
     p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=not walk
     p.Material=Enum.Material.Neon p.Color=Color3.fromRGB(80,240,150)
@@ -89,7 +98,7 @@ function C.clean(self,panel)
     panel.Challenge=nil
     if ch.Animation then Anim.clear(ch.Animation) end
     if ch.Tool then ch.Tool:Destroy() end
-    if ch.Marker then ch.Marker:Destroy() end
+    if ch.Dummy then ch.Dummy:Destroy() elseif ch.Marker then ch.Marker:Destroy() end
     if ch.Accessory then ch.Accessory:Destroy() end
     if ch.Highlight then ch.Highlight:Destroy() end
     if ch.CoilRecord and self.ctx.gear then self.ctx.gear.actions:coil(ch.CoilRecord,nil) end
@@ -132,8 +141,8 @@ function C.begin(self,panel)
         else
             local point=spot(panel,kind=="Duel" and 5 or 11)
             if not point then return nil,"No clear demonstration space. Move toward the middle of the room." end
-            marker(panel,point,false)
-            prompt=({Duel="Approach the green training dummy and swing at it.",Laser="Aim at the green target and fire.",Magic="Cast at the glowing practice target.",Fish="Aim and demonstrate a fish throw at the target.",Spray="Approach and spray the marked surface.",Grenade="Aim and demonstrate a safe practice throw.",Toy="Demonstrate the toy at the marked play area."})[kind]
+            if not marker(panel,point,false) then return nil,"White R6 practice dummy unavailable. Run WorldSetup.panelDummy() in Edit mode." end
+            prompt=({Duel="Approach the white training dummy and swing at it.",Laser="Aim at the white practice dummy and fire.",Magic="Cast at the white practice dummy.",Fish="Aim and demonstrate a fish throw at the target.",Spray="Approach and spray the practice dummy.",Grenade="Aim and demonstrate a safe practice throw.",Toy="Demonstrate the toy at the marked play area."})[kind]
         end
     elseif kind=="Coil" or kind=="Pet" or kind=="Fashion" and panel.Round>=2 then
         mode="Walk" ch.Goal=kind=="Coil" and 3 or 2
@@ -204,10 +213,15 @@ function C.use(self,panel,point)
     end
     Audio.play(self.ctx,close and (ch.Kind=="Spray" and "Spray" or "Sword") or (ch.Kind=="Laser" or ch.Kind=="Magic") and "Laser" or "Fish",r,1)
     local excluded={panel.Character,target,panel.Stage.Model}
-    if ch.Volunteer then table.insert(excluded,ch.Volunteer.Model) end
+    if ch.Volunteer then table.insert(excluded,ch.Volunteer.Model) elseif ch.Dummy then table.insert(excluded,ch.Dummy) end
     local aligned=(close and r.CFrame.LookVector:Dot(delta.Unit)>.05) or (not close and (aim.Unit:Dot(delta.Unit)>.96 or (point-target.Position).Magnitude<=3))
     if delta.Magnitude<=reach and aligned and U.isClear(origin,target.Position,excluded) then
-        if ch.Marker then color(ch.Marker,Color3.fromRGB(255,225,70)) task.delay(.25,function() if ch.Marker and ch.Marker.Parent then color(ch.Marker,Color3.fromRGB(80,240,150)) end end) end
+        if ch.Dummy then
+            local flash=Instance.new("Highlight")
+            flash.Adornee=ch.Dummy flash.FillTransparency=1 flash.OutlineColor=Color3.fromRGB(90,235,150)
+            flash.Parent=ch.Dummy
+            game:GetService("Debris"):AddItem(flash,.25)
+        end
         if not advance(self,panel) and ch.Volunteer then
             local nextSpot=spot(panel,ch.Kind=="Duel" and 5 or 10)
             if nextSpot then ch.Volunteer.PracticeGoal=nextSpot+V(0,2,0) end
@@ -221,7 +235,7 @@ function C.tick(self,panel)
         if ch.Highlight then ch.Highlight:Destroy() ch.Highlight=nil end
         ch.Volunteer.PracticeGoal=nil ch.Volunteer.PracticePanel=nil ch.Volunteer=nil
         local point=spot(panel,6)
-        if point then marker(panel,point,false) else self:finish(panel,false,"Practice volunteer unavailable.",false,true) end
+        if not point or not marker(panel,point,false) then self:finish(panel,false,"Practice volunteer unavailable.",false,true) end
     elseif ch.Volunteer and ch.Kind=="Duel" then
         local n=ch.Volunteer local now=os.clock()
         local distance=(n.Root.Position-r.Position).Magnitude

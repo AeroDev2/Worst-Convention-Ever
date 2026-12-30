@@ -3,6 +3,7 @@ local Players=game:GetService("Players")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local U=require(script.Parent.Util)
 local A=require(script.Parent.AchievementData)
+local Access=require(script.Parent.EquipmentAccess)
 local Avatar={}
 Avatar.__index=Avatar
 function Avatar.new(ctx)
@@ -122,7 +123,7 @@ function Avatar:restore(p,char)
     if not b then return end
     for _,slot in ipairs(self.ctx.config.Avatar.Slots) do
         local id=data.Appearance.Wearing[slot]
-        if id and not self:slot(p,b,slot,id) then self.ctx:notice(p,"A saved "..slot.." cannot attach. It remains reserved in your wardrobe.") end
+        if id and not self:slot(p,b,slot,id) then self.ctx:notice(p,"A saved "..slot.." cannot attach. It remains in your wardrobe.") end
     end
     if data.Appearance.BodyColor~="Native" then self:color(p,b,data.Appearance.BodyColor) end
 end
@@ -155,7 +156,7 @@ function Avatar:show(p)
     if not data then return end
     local available={}
     for id,item in pairs(self.ctx.config.Items) do
-        if item.WearSlot and p.Character and self:template(item,item.WearSlot,p.Character) then available[id]=true end
+        if item.WearSlot and Access.canUse(data,self.ctx.config,id) and p.Character and self:template(item,item.WearSlot,p.Character) then available[id]=true end
     end
     self.ctx:send(p,"Panel",{Kind="Mirror",Appearance=data.Appearance,Available=available})
 end
@@ -189,19 +190,21 @@ function Avatar:wear(p,slot,id,quick)
     else b=self:session(p) end
     local data=self.ctx.profiles:get(p)
     if not b or not data or not U.str(slot) or not U.str(id) or not b.Native[slot] then return end
+    Access.remember(data,self.ctx.config)
+    data.Appearance.Personal=data.Appearance.Personal or {}
     local old=data.Appearance.Wearing[slot]
+    local reserved=old and not data.Appearance.Personal[slot]
     if old==id or (not old and id=="Native") then return end
-    if old and (data.Inventory[old] or 0)>=self.ctx.config.MaxItemCount then self.ctx:notice(p,"Free an inventory slot before removing this item.") return end
+    if reserved and (data.Inventory[old] or 0)>=self.ctx.config.MaxItemCount then self.ctx:notice(p,"Free an inventory slot before removing this item.") return end
     if id~="Native" then
         local item=self.ctx.config.Items[id]
-        if not item or item.WearSlot~=slot or (data.Inventory[id] or 0)<1 then self.ctx:notice(p,"That wearable is not in your inventory.") return end
+        if not item or item.WearSlot~=slot or not Access.canUse(data,self.ctx.config,id) then self.ctx:notice(p,"That wearable is not unlocked.") return end
     end
     if not self:slot(p,b,slot,id) then self.ctx:notice(p,"Wearable asset is missing or incompatible with this rig.") return end
-    if old then data.Inventory[old]=(data.Inventory[old] or 0)+1 end
-    if id=="Native" then data.Appearance.Wearing[slot]=nil else
-        data.Inventory[id]-=1
-        if data.Inventory[id]==0 then data.Inventory[id]=nil end
+    if reserved then data.Inventory[old]=(data.Inventory[old] or 0)+1 end
+    if id=="Native" then data.Appearance.Wearing[slot]=nil data.Appearance.Personal[slot]=nil else
         data.Appearance.Wearing[slot]=id
+        data.Appearance.Personal[slot]=true
         A.add(data,"Wardrobe",1)
     end
     if self.ctx.attendance then self.ctx.attendance:touch(p) end

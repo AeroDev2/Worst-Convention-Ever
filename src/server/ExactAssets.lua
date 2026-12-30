@@ -920,8 +920,27 @@ function A.status()
     end
     return good,required
 end
+-- Existing exact kit geometry and account IDs stay intact.
+function A.repairMingQiang()
+    local key="kit_weapon_375294153_1670477343"
+    local f=A.folders()
+    local tool=f.Tools:FindFirstChild(key)
+    local display=f.StandDisplays:FindFirstChild(key)
+    local function valid(o,class)
+        return o and o:IsA(class) and o.Archivable and o:GetAttribute("WCE_SourceAssetId")==927060151
+            and o:GetAttribute("WCE_KitKey")==key and o:GetAttribute("WCE_AssetRevision")==REV
+    end
+    if valid(tool,"Tool") and valid(display,"Model") and tool:FindFirstChild("Handle") and display:FindFirstChildWhichIsA("BasePart",true) then
+        tool:SetAttribute("WCE_WeaponKind","Gun")
+        display:SetAttribute("WCE_WeaponKind","Gun")
+        print("[WCE Weapons] Ming_qiang classified as Gun; original stock ID preserved.")
+        return true
+    end
+    return false
+end
 function A.prepare(ctx)
     local f=A.folders()
+    A.repairMingQiang()
     for _,def in ipairs(A.Manifest) do
         local x=A.template(def.Name)
         if not x then

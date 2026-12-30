@@ -6,6 +6,6 @@ return {
     ["kit_weapon_1933397867_211035818"]={Name="pudao",Kind="Polearm"},
     ["kit_weapon_20623190_2054471383"]={Name="yitiansword_01",Kind="Sword"},
     ["kit_weapon_2109557839_121438447"]={Name="YY_dasongwuqi_songjianB",Kind="Sword"},
-    ["kit_weapon_375294153_1670477343"]={Name="Ming_qiang",Kind="Polearm"},
+    ["kit_weapon_375294153_1670477343"]={Name="Ming_qiang",Kind="Gun"},
     ["kit_weapon_441860181_102773226"]={Name="Ming_miaodao",Kind="Sword"},
 }

@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.15",
+    Version = "v1.1.16",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -230,12 +230,13 @@ local C = {
     AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
     Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
     Projectiles={MaxActive=48,MaxRange=55,LaserSpeed=85,LaserRange=45},
-    Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
+    Gear = {MaxPersonalSlots=8, SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
         Extinguish={Id=9117986652,Volume=0.48,Range=42},
         Flood={Id=9120589946,Volume=0.32,Range=55,Loop=true},
         Quake={Id=9114222177,Volume=0.25,Range=0,Loop=true},
+        Gun={Id=5871732627,Volume=0.35,Range=55},
         Sword={Id=9119746751,Volume=0.42,Range=55},
         Punch={Id=132504023010884,Volume=0.38,Range=32},
         Spill={Id=9113708113,Volume=0.55,Range=46},
@@ -251,7 +252,7 @@ local C = {
         MinDelay = 65, MaxDelay = 125,
         FireDuration = 95, MaxFires = 4, FireRadius = 9, FireDamage = 5,
         ExtinguishReward = 15, SprayRange=16, SprayPulses=3,
-        FloodDuration = 42, FloodDamage = 3,
+        FloodEnabled = false, FloodDuration = 42, FloodDamage = 3,
         EarthquakeDuration = 13, EarthquakeImpulse = 16,
     },
     Staff = {
@@ -292,6 +293,7 @@ local weaponOK,weaponKit=pcall(function() return require(script.Parent:WaitForCh
 local prices={Sword=80,Polearm=105,Gun=140}
 if weaponOK and type(weaponKit)=="table" then
     for id,entry in pairs(weaponKit) do
+        if type(entry)=="table" and id=="kit_weapon_375294153_1670477343" then entry.Kind="Gun" end
         if type(id)=="string" and id:match("^kit_weapon_%d+_%d+$") and type(entry)=="table"
             and type(entry.Name)=="string" and #entry.Name>0 and #entry.Name<=120 and prices[entry.Kind] and not C.Items[id] then
             C.Items[id]={Name=entry.Name,Category="Weapon",Permit="medieval_weapons",GearKind=entry.Kind,

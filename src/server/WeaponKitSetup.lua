@@ -8,8 +8,9 @@ local function edit()
     assert(r:IsStudio() and not r:IsRunning(),"Stop Play before importing weapons.")
 end
 function K.classify(name,override)
-    if kinds[override] then return override end
     local n=name:lower():gsub("[%p_]"," ")
+    if n=="ming qiang" then return "Gun" end
+    if kinds[override] then return override end
     if n:find("gun",1,true) or n:find("musket",1,true) or n:find("matchlock",1,true)
         or n:find("firearm",1,true) or n:find("arquebus",1,true) or n:find("pistol",1,true) or n:find("rifle",1,true) or n:find("cannon",1,true) then return "Gun" end
     if n=="ji" or n=="ge" then return "Polearm" end
@@ -58,6 +59,7 @@ function K.collect(roots,art,manual)
     for key,e in pairs(previous) do
         if type(key)=="string" and key:match("^kit_weapon_%d+_%d+$") and type(e)=="table" and type(e.Name)=="string" and kinds[e.Kind] then entries[key]=e end
     end
+    if art.repairMingQiang then art.repairMingQiang() end
     local f=art.folders()
     local candidates={}
     local function scan(o)
@@ -86,7 +88,7 @@ function K.collect(roots,art,manual)
     local ready=0
     for _,c in ipairs(candidates) do
         local sig=signature(c.Object,c.Kind)
-        local key="kit_weapon_"..hash(sig,0,131).."_"..hash(sig,97,137)
+        local key=c.Object.Name:lower():gsub("[%p_]"," ")=="ming qiang" and "kit_weapon_375294153_1670477343" or "kit_weapon_"..hash(sig,0,131).."_"..hash(sig,97,137)
         if not seen[key] then
             seen[key]=true
             local name=c.Object.Name:gsub("[%c]"," "):match("^%s*(.-)%s*$")

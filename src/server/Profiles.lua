@@ -8,6 +8,7 @@ local MachineData=require(script.Parent.MachineData)
 local A=require(script.Parent.AchievementData)
 local D=require(script.Parent.ArrivalData)
 local M=require(script.Parent.MonetizationData)
+local Access=require(script.Parent.EquipmentAccess)
 local Profiles = {}
 Profiles.__index = Profiles
 
@@ -96,8 +97,8 @@ end
 
 function Profiles:clean(value)
     local c = self.config
-    local data = {Money = c.StartingMoney, OwnsHotel = false, Inventory = {}, Permits = {}, HotelGuests={}, Furnishings={}, Appearance={Wearing={},BodyColor="Native"}, Machines={}}
-    if type(value) ~= "table" then grantStarterStock(data,c,value) A.clean(data,nil) D.clean(data,nil) M.clean(data,nil) return data end
+    local data = {Money = c.StartingMoney, OwnsHotel = false, Inventory = {}, EquipmentAccess={}, Permits = {}, HotelGuests={}, Furnishings={}, Appearance={Wearing={},Personal={},BodyColor="Native"}, Machines={}}
+    if type(value) ~= "table" then grantStarterStock(data,c,value) A.clean(data,nil) D.clean(data,nil) M.clean(data,nil) Access.remember(data,c) return data end
     if type(value.Money) == "number" and value.Money == value.Money then
         data.Money = math.clamp(math.floor(value.Money), 0, c.MaxMoney)
     end
@@ -109,6 +110,12 @@ function Profiles:clean(value)
                 local n = math.clamp(math.floor(count), 0, c.MaxItemCount)
                 if n > 0 then data.Inventory[id] = n end
             end
+        end
+    end
+    if type(value.EquipmentAccess)=="table" then
+        local n=0
+        for id,unlocked in pairs(value.EquipmentAccess) do
+            if type(id)=="string" and #id<=80 and unlocked==true and n<1024 then data.EquipmentAccess[id]=true n+=1 end
         end
     end
     if type(value.Permits) == "table" then
@@ -147,7 +154,7 @@ function Profiles:clean(value)
         if type(a.Wearing)=="table" then
             for _,slot in ipairs(c.Avatar.Slots) do
                 local item=a.Wearing[slot]
-                if type(item)=="string" and #item>0 and #item<=80 then data.Appearance.Wearing[slot]=item end
+                if type(item)=="string" and #item>0 and #item<=80 then data.Appearance.Wearing[slot]=item if type(a.Personal)=="table" and a.Personal[slot]==true then data.Appearance.Personal[slot]=true end end
             end
         end
         if type(a.BodyColor)=="string" and c.Avatar.BodyColors[a.BodyColor] then data.Appearance.BodyColor=a.BodyColor end
@@ -157,6 +164,7 @@ function Profiles:clean(value)
     A.clean(data,value)
     D.clean(data,value)
     M.clean(data,value)
+    Access.remember(data,c)
     return data
 end
 

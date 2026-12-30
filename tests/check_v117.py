@@ -391,18 +391,38 @@ local gui=node("ScreenGui",{Dock=dock}) gui:SetAttribute("WCE_HUDTemplate",1)
 local H=assert(load('''+literal(lower((ROOT/"src/shared/HUDTemplate.lua").read_text()))+r'''))()
 assert(H.valid(gui))
 local oldSize=dock.Size
-assert(H.migrate(gui)==gui and gui:GetAttribute("WCE_HUDTemplate")==2)
+assert(H.migrateLegacy(gui)==gui and gui:GetAttribute("WCE_HUDTemplate")==2)
 assert(dock.AnchorPoint.X==0 and dock.Position.X.Scale==0 and dock.Position.X.Offset==12 and dock.Position.Y.Offset==18 and dock.Size==oldSize)
 assert(dock.CollapseArrow.Position.X.Scale==1 and dock.CollapseArrow.Position.X.Offset==0 and dock.CollapseArrow.Text=="‹")
 assert(dock.HUD.Links.Guide.Text=="Tutorial")
 assert(H.collapsePosition(dock,dock.Position).X.Offset==-294)
-dock.AbsoluteSize=Vector2.new(196,226)
+-- Roblox parenting mock: inserting WalletDock and moving WalletRow.
+local row=dock.HUD.WalletRow
+row.Size=UDim2.new(1,0,0,28)
+local function parentable(o,old)
+    return setmetatable(o,{__newindex=function(t,k,v)
+        if k=="Parent" then
+            if old then old[t.Name]=nil end
+            old=v if v then v[t.Name]=t end
+        else rawset(t,k,v) end
+    end})
+end
+row.Name="WalletRow" parentable(row,dock.HUD)
+dock.FindFirstChildWhichIsA=function()return nil end
+UDim={new=function(a,b)return {Scale=a,Offset=b}end}
+Instance={new=function(cls)return parentable(node(cls))end}
+assert(H.migrate(gui)==gui and gui:GetAttribute("WCE_HUDTemplate")==3)
+assert(gui.WalletDock.WalletRow==row and not dock.HUD.WalletRow)
+assert(gui.WalletDock.Position.X.Offset==12 and gui.WalletDock.Position.Y.Offset==18)
+assert(dock.Position.Y.Offset==65 and dock.Size.Y.Offset==195)
+assert(H.valid(gui))
+dock.AbsoluteSize=Vector2.new(196,195)
 assert(H.collapsePosition(dock,dock.Position).X.Offset==-196)
 dock.AnchorPoint=Vector2.new(.25,0)
 assert(H.collapsePosition(dock,dock.Position).X.Offset==-147)
-dock.Position=UDim2.new(0,24,0,18)
-H.migrate(gui) assert(dock.Position.X.Offset==24)
-print("PASS: actual HUD migration to left, preserved styling and Y, right-edge tab, responsive collapse, one-time migration")
+dock.Position=UDim2.new(0,24,0,65)
+H.migrate(gui) assert(dock.Position.X.Offset==24 and gui.WalletDock.WalletRow==row)
+print("PASS: HUD left-side migration, independent permanent wallet, responsive collapse, idempotent migration")
 ''')
 load(r'''
 local mt={}
@@ -1093,9 +1113,11 @@ local function tool()
 end
 game={GetService=function()return {}end}
 Vector3={new=function()end}
-script={Parent={MerchantArt="art",WeaponAnimations="anim"}}
+local Access='''+module("EquipmentAccess")+r'''
+script={Parent={MerchantArt="art",WeaponAnimations="anim",EquipmentAccess="access"}}
 require=function(n)
     if n=="art" then return {tool=tool}
+    elseif n=="access" then return Access
     elseif n=="anim" then return {load=function()animations=animations+1 end,clear=function()end} end
     return {}
 end
@@ -1104,19 +1126,28 @@ local h={Health=100}
 local char={FindFirstChildOfClass=function()return h end}
 local bag={}
 local p={Character=char,FindFirstChildOfClass=function()return bag end}
-local r={Player=p,Tools={}}
-local ctx={config={Items={a={Name="Sword",GearKind="Sword"},b={Name="Coil",GearKind="Coil"},hat={WearSlot="Hat"},pet={GearKind="Pet"}}}}
+local r={Player=p,Tools={},Selected={}}
+local cfg={Items={a={Name="Sword",GearKind="Sword"},b={Name="Potion",GearKind="Potion"},hat={WearSlot="Hat"},pet={GearKind="Pet"},gun={Name="Gun",GearKind="Gun",Permit="weapons"},exclusive={GearKind="Toy",Permit="weapons",EarlyReward=true},locked={GearKind="Magic",Permit="magic"}}}
+local ctx={config=cfg}
 local g=setmetatable({ctx=ctx,players={[p]=r}},G)
-local data={Inventory={a=5,b=1,hat=4,pet=1}}
+local data={Inventory={a=5,b=1,hat=4,pet=1},Permits={weapons="Granted"}}
 g:sync(p,data)
-assert(created==2 and r.Tools.a.Model.Parent==bag and r.Tools.b.Model.Parent==bag)
-assert(not r.Tools.hat and not r.Tools.pet and not r.Tool)
-g:sync(p,data) assert(created==2 and removed==0)
+assert(created==0 and not next(r.Tools))
+assert(data.EquipmentAccess.a and data.EquipmentAccess.pet and not data.EquipmentAccess.b)
+local available=Access.available(data,cfg)
+assert(available.a=="Free" and available.b=="Consumable" and available.gun=="Free" and not available.locked and not available.exclusive)
+r.Selected.a=true r.Selected.b=true r.Selected.gun=true
+g:sync(p,data)
+assert(created==3 and r.Tools.a.Model.Parent==bag and r.Tools.b.Model.Parent==bag and not r.Tools.gun.Model.CanBeDropped)
+assert(r.Tools.gun.Model.Attrs.WCE_LaserGun==true)
+g:sync(p,data) assert(created==3 and removed==0)
 r.Tools.a.Model.Parent=char g:sync(p,data) assert(r.Tool.Id=="a" and animations==1)
+data.Inventory.a=nil g:sync(p,data) assert(r.Tools.a and r.Tool.Id=="a" and removed==0)
 r.Tools.a.Model.Parent=bag r.Tools.b.Model.Parent=char g:sync(p,data) assert(r.Tool.Id=="b" and animations==2)
-data.Inventory.b=nil g:sync(p,data) assert(not r.Tools.b and not r.Tool and removed==1)
-data.Inventory.a=0 g:sync(p,data) assert(not r.Tools.a and removed==2)
-print("PASS: owned usable variants enter backpack immediately, duplicate units do not create duplicate tools, unequipped and sold stock reconciled")
+data.Inventory.b=nil g:sync(p,data) assert(not r.Tools.b and not r.Selected.b and not r.Tool and removed==1)
+r.Selected.a=nil g:sync(p,data) assert(not r.Tools.a and removed==2 and Access.canUse(data,cfg,"a"))
+assert(not Access.canUse(data,cfg,"b"))
+print("PASS: wholesale creates no Tools, explicit reusable personal gear remains after sale, consumables use live stock, permit and exclusive access enforced")
 ''')
 load(r'''
 Vector3={new=function()end}
@@ -1136,4 +1167,21 @@ C.clean(self,panel) assert(not panel.Challenge)
 print("PASS: challenge choice and timing are server-validated; world and walking progress cannot be submitted as answers")
 ''')
 
+load(r'''
+game={GetService=function()return {}end}
+Vector3={new=function()end}
+script={Parent={}}
+require=function()return {}end
+local P='''+module("BoothPresentation")+r'''
+local owner={}
+local d={Inventory={sword=5,potion=2}}
+local ctx={gear={state=function()return {Tool="sword",Pet="potion"}end}}
+assert(P.available(ctx,owner,d,"sword")==5 and P.available(ctx,owner,d,"potion")==2)
+local K='''+module("WeaponKitSetup")+r'''
+assert(K.classify("Ming_qiang","Polearm")=="Gun")
+assert(K.classify("qiang")=="Polearm")
+local Chaos='''+module("Chaos")+r'''
+assert(Chaos.flood({ctx={config={Events={FloodEnabled=false}}}},nil)==false)
+print("PASS: equipped personal copies do not reserve dealer stock, Ming_qiang overrides stale classification, disabled flood refuses manual execution")
+''')
 lib.lua_close(st)

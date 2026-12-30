@@ -9,7 +9,7 @@ local shared=ReplicatedStorage:WaitForChild("WCE")
 if not game:IsLoaded() then game.Loaded:Wait() end
 local config=require(shared:WaitForChild("Config"))
 local remote=shared:WaitForChild("Gameplay")
-local state={Money=0,OwnsHotel=false,Inventory={},Permits={},PeerEnabled=false}
+local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Permits={},PeerEnabled=false}
 local loaded=false
 local current, panelData
 local placement,stopPlacement
@@ -149,7 +149,7 @@ template.migrate(gui) -- also correct existing saved v1.1.8 HUD copies without o
 local dock=gui:WaitForChild("Dock")
 local hud=dock:WaitForChild("HUD")
 local arrow=dock:WaitForChild("CollapseArrow")
-local walletRow=hud:WaitForChild("WalletRow")
+local walletRow=gui:WaitForChild("WalletDock"):WaitForChild("WalletRow")
 local cash=walletRow:WaitForChild("Cash")
 local earnings=walletRow:WaitForChild("Earnings")
 local hudCollapsed=false
@@ -469,6 +469,11 @@ local function sortedItems()
     end
     table.sort(result)
     return result
+end
+local function equipmentIds()
+    local ids={}
+    for id in pairs(state.Equipment or {}) do if config.Items[id] then ids[#ids+1]=id end end
+    return ids
 end
 local function allItems()
     local result={}
@@ -1100,12 +1105,12 @@ render=function()
     elseif current=="Mirror" then
         header.Text="Hotel mirror"
         avatarPreview()
-        label(content,"Purchased clothing and hats only change your appearance in this game.",52,15,colors.Muted)
+        label(content,"Personal clothing and hats only change your appearance in this game.",52,15,colors.Muted)
         for _,slot in ipairs(config.Avatar.Slots) do
             local equipped=data.Appearance.Wearing[slot]
             label(content,slot.." • "..(equipped and (config.Items[equipped] and config.Items[equipped].Name or equipped) or "Native avatar"),45,16,colors.Accent)
             if equipped then button(content,"Restore native "..slot,function() remote:FireServer("AvatarWear",slot,"Native") end) end
-            for _,id in ipairs(sortedItems()) do
+            for _,id in ipairs(equipmentIds()) do
                 local item=config.Items[id]
                 if item.WearSlot==slot then
                     button(content,item.Name..(data.Available[id] and "" or " • Asset unavailable"),
@@ -1212,36 +1217,36 @@ render=function()
     elseif current=="Inventory" then
         header.Text="Inventory"
         strip(content,{
-            {"Items",function() view.InventoryTab="Items" view.FilterOpen=nil render() end,true,view.InventoryTab=="Items"},
+            {"Stock",function() view.InventoryTab="Items" view.FilterOpen=nil render() end,true,view.InventoryTab=="Items"},
             {"Equipment",function() view.InventoryTab="Equipment" view.InventoryId=nil view.FilterOpen=nil render() end,true,view.InventoryTab=="Equipment"},
             {"Wardrobe",function() view.InventoryTab="Wardrobe" view.FilterOpen=nil render() end,true,view.InventoryTab=="Wardrobe"},
             {"Permits",function() view.InventoryTab="Permits" view.FilterOpen=nil render() end,true,view.InventoryTab=="Permits"},
         })
         if view.InventoryTab=="Items" or view.InventoryTab=="Equipment" then
-            local ids=sortedItems()
-            if view.InventoryTab=="Equipment" then
-                local gear={} for _,id in ipairs(ids) do if config.Items[id].GearKind then table.insert(gear,id) end end
-                ids=gear
-            end
+            local personal=view.InventoryTab=="Equipment"
+            local ids=personal and equipmentIds() or sortedItems()
             table.sort(ids,itemSort)
-            local filtered=view.InventoryTab=="Equipment" and ids or filter(ids,"InventoryCategory",function(id) return config.Items[id].Category end)
+            local filtered=filter(ids,personal and "EquipmentCategory" or "InventoryCategory",function(id) return config.Items[id].Category end)
             if not view.InventoryId or not table.find(filtered,view.InventoryId) then view.InventoryId=filtered[1] end
-            label(content,"ITEMS · QUANTITY",20,11,colors.Muted)
+            label(content,personal and "PERSONAL EQUIPMENT • CHOOSE WHAT TO CARRY" or "SELLABLE STOCK • QUANTITY",20,11,colors.Muted)
             for _,id in ipairs(filtered) do
                 local item=config.Items[id]
-                local active=item.GearKind and state.ActiveGear and state.ActiveGear[item.GearKind=="Pet" and "Pet" or "Tool"]==id
-                local bounded=item.EarlyReward or item.AttendanceReward
-                selectRow(id,item.Name,(active and "Equipped · " or bounded and "Exclusive · " or "").."×"..state.Inventory[id],
-                    view.InventoryId==id,function() view.InventoryId=id render() end,active and colors.Green or nil)
+                local gear=state.ActiveGear or {}
+                local active=item.GearKind and gear[item.GearKind=="Pet" and "Pet" or "Tool"]==id or item.WearSlot and state.Equipped and state.Equipped[item.WearSlot]==id
+                local n=state.Inventory[id] or 0
+                local selected=gear.Selected and gear.Selected[id]
+                local status=personal and ((active and "Equipped · " or selected and "Hotbar · " or "")..(state.Equipment[id]=="Consumable" and (n.." uses") or "Free")) or ("×"..n)
+                selectRow(id,item.Name,status,view.InventoryId==id,function() view.InventoryId=id render() end,active and personal and colors.Green or nil)
             end
-            if #filtered==0 then label(content,view.InventoryTab=="Equipment" and "Buy usable merchandise from wholesale. Equipped items are reserved from stand sales." or "No merchandise in this category.",42,13,colors.Muted) end
+            if #filtered==0 then label(content,personal and "Unlock categories through permits or acquire items. Consumables require stock." or "No merchandise in this category.",42,13,colors.Muted) end
         elseif view.InventoryTab=="Wardrobe" then
             if state.StaffRole then label(content,"On duty • Staff role",24,13,colors.Green) end
             for _,slot in ipairs(config.Avatar.Slots) do
                 local id=state.Equipped and state.Equipped[slot]
                 label(content,slot.."  ·  "..(id and config.Items[id] and config.Items[id].Name or "Native avatar"),30,14)
+                if id then compactButton(content,"Restore native "..slot,function() remote:FireServer("QuickWear","Native",slot) end) end
             end
-            label(content,"Wear owned items from Inventory, or use your hotel mirror for full customization.",35,13,colors.Muted)
+            label(content,"Choose unlocked wearables from Equipment, or use your hotel mirror for full customization.",35,13,colors.Muted)
             label(content,"Room furnishings placed: "..tostring(state.PlacedCount or 0),24,13,colors.Muted)
         else
             compactButton(content,"Apply for permits / certification",function() open("Permits",{}) end)
@@ -1256,8 +1261,10 @@ render=function()
         end
         local id=(view.InventoryTab=="Items" or view.InventoryTab=="Equipment") and view.InventoryId
         local item=id and config.Items[id]
-        local footer=actionArea(item and (item.GearKind or item.WearSlot) and 100 or 61)
-        titleAt(footer,item and (item.Name.." · "..(state.Inventory[id] or 0).." owned") or "Convention services",0,22,colors.Ink)
+        local personal=view.InventoryTab=="Equipment"
+        local accessible=id and (state.Equipment or {})[id]
+        local footer=actionArea(item and accessible and 100 or 61)
+        titleAt(footer,item and (item.Name.." · "..(personal and (accessible=="Free" and "Free to use" or tostring(state.Inventory[id] or 0).." uses") or tostring(state.Inventory[id] or 0).." in stock")) or "Convention services",0,22,colors.Ink)
         footerStrip(footer,24,{
             {pendingOffer and "Review offer" or "Trade / give",function()
                 if pendingOffer then open("Trade",pendingOffer) else
@@ -1266,13 +1273,28 @@ render=function()
             end,pendingOffer~=nil or state.PeerEnabled},
             {"Robux shop",function() open("RobuxShop",{}) remote:FireServer("Monetization","Open") end},
         })
-        if item and item.GearKind then
-            local active=state.ActiveGear and state.ActiveGear[item.GearKind=="Pet" and "Pet" or "Tool"]==id
-            local b=compactButton(footer,active and (item.GearKind=="Pet" and "Dismiss pet" or "Unequip") or (item.GearKind=="Pet" and "Bring pet along" or "Equip & close"),function()
-                if active then remote:FireServer("GearToggle",id) else remote:FireServer("GearEquip",id) closePanel() end
+        if item and accessible and not personal then
+            local b=compactButton(footer,"Personal equipment",function()
+                view.InventoryTab="Equipment" view.EquipmentCategory=nil view.FilterOpen=nil render()
             end)
             b.Position=UDim2.fromOffset(0,63)
-        elseif item and item.WearSlot then
+        elseif item and personal and item.GearKind then
+            local gear=state.ActiveGear or {}
+            local selected=gear.Selected and gear.Selected[id]
+            local pet=item.GearKind=="Pet"
+            local active=pet and gear.Pet==id
+            if selected then
+                footerStrip(footer,63,{
+                    {"Equip & close",function() remote:FireServer("GearEquip",id) closePanel() end},
+                    {"Remove from hotbar",function() remote:FireServer("GearToggle",id) end},
+                })
+            else
+                local b=compactButton(footer,active and "Dismiss pet" or pet and "Bring pet along" or "Equip & close",function()
+                    if active then remote:FireServer("GearToggle",id) else remote:FireServer("GearEquip",id) closePanel() end
+                end)
+                b.Position=UDim2.fromOffset(0,63)
+            end
+        elseif item and personal and item.WearSlot then
             local b=compactButton(footer,"Wear & close",function() remote:FireServer("QuickWear",id) closePanel() end)
             b.Position=UDim2.fromOffset(0,63)
         end

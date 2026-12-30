@@ -351,6 +351,14 @@
         "ToyKitSetup": {
           "$path": "src/server/ToyKitSetup.lua",
           "$ignoreUnknownInstances": true
+        },
+        "EquipmentAccess": {
+          "$path": "src/server/EquipmentAccess.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "PanelDummy": {
+          "$path": "src/server/PanelDummy.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

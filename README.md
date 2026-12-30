@@ -25,6 +25,10 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.16 personal equipment and world fixes](docs/v1.1.16.md) — separate stock and free personal-use library; consumable stock remains finite, fixed wallet, Ming_qiang gun, floods disabled, native R6 practice dummy.
+
+[v1.1.15 catalog and practical panels](docs/v1.1.15.md) — functional categories and panel demonstrations.
+
 [v1.1.14 NPC grip hotfix](docs/v1.1.14.md) — restore native R6 tool attachment orientation for ordinary NPCs; use stock toolnone carry on R6/R15 without modifying the knight's working equip path. Studio saving requires API access.
 
 [v1.1.13 first-person and playtest update](docs/v1.1.13.md) — camera-driven head/hip look, first-person punch visibility, camera continuity across rig swaps, actual-model hotbar and isolated automatic Studio saves.

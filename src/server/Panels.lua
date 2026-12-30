@@ -30,6 +30,7 @@ local function attendance(panel)
     return npc,players
 end
 function Panels.new(ctx)
+    task.spawn(function() local ok,err=pcall(require(script.Parent.PanelDummy).prepare) if not ok then U.warn("Panel dummy preparation: "..tostring(err)) end end)
     local self=setmetatable({ctx=ctx,stages={},sessions={},hosts={},cooldowns={},roomContext={},rng=Random.new()},Panels)
     local models=U.children(ctx.map.PanelStages)
     table.sort(models,function(a,b) return a.Name<b.Name end)

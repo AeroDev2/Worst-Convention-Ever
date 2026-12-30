@@ -76,6 +76,7 @@ end
 function ctx:notice(player,message) self:send(player,"Notice",message) end
 function ctx:broadcast(kind,payload) remote:FireAllClients(kind,payload) end
 function ctx:announce(message) self:broadcast("Announcement",message) end
+local Access=require(script.Parent.EquipmentAccess)
 function ctx:state(player)
     local data = self.profiles:get(player)
     if not data then return end
@@ -88,7 +89,9 @@ function ctx:state(player)
     end
     local placedCount=0 for _ in pairs(data.Furnishings) do placedCount+=1 end
     self:send(player,"State",{Money=data.Money,OwnsHotel=data.OwnsHotel,Room=room and room.Id or nil,
-        Inventory=inventory,ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
+        Inventory=inventory,Equipment=Access.available(data,Config,function(item)
+            return (not self.assetReady or self.assetReady(item)) and (not self.clothing or self.clothing:ready(item))
+        end),ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
 end
 
 ctx.clothing=ClassicClothing.new(ctx)
@@ -310,6 +313,7 @@ if game:GetService("RunService"):IsStudio() then
             end
             return false,"No available real fire prop."
         elseif kind=="Flood" then
+            if not Config.Events.FloodEnabled then return false,"Flood events are disabled." end
             for _,part in ipairs(ctx.chaos.floodZones) do
                 if ctx.chaos:flood(part) then return true,part:GetFullName() end
             end
@@ -430,7 +434,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="StandPickup" then ctx.booths:pickupDisplay(player,a)
     elseif action=="QuickWear" then
         local item=U.str(a) and Config.Items[a]
-        if item and item.WearSlot then ctx.avatar:wear(player,item.WearSlot,a,true) end
+        if a=="Native" and U.str(b) then ctx.avatar:wear(player,b,"Native",true) elseif item and item.WearSlot then ctx.avatar:wear(player,item.WearSlot,a,true) end
     elseif action=="AvatarWear" then ctx.avatar:wear(player,a,b)
     elseif action=="AvatarColor" then ctx.avatar:setColor(player,a)
     elseif action=="JobAction" then ctx.jobs:act(player,a)

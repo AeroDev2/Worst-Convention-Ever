@@ -425,10 +425,6 @@ end
 -- stricter NPC eligibility count. Player-only merchandise can still be displayed.
 function P.available(ctx,p,data,id)
     local n=data and (data.Inventory[id] or 0) or 0
-    if n>0 and ctx.gear and ctx.gear.state then
-        local active=ctx.gear:state(p)
-        if active.Tool==id or active.Pet==id then n-=1 end
-    end
     return math.max(0,n)
 end
 function P.snapshot(ctx,s)

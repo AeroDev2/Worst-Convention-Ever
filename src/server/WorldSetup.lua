@@ -40,6 +40,16 @@ end
 function W.useSelectedToys()
     assertEdit() return require(script.Parent.ToyKitSetup).importSelected(require(script.Parent.ExactAssets))
 end
+function W.panelDummy()
+    assertEdit()
+    return require(script.Parent.PanelDummy).prepare()
+end
+function W.update1116()
+    assertEdit()
+    W.hud()
+    require(script.Parent.ExactAssets).repairMingQiang()
+    return W.panelDummy()
+end
 function W.update1115()
     assertEdit()
     local assets=require(script.Parent.ExactAssets)

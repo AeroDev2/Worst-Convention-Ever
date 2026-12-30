@@ -198,6 +198,7 @@ function Chaos:clearFire(part)
 end
 
 function Chaos:flood(zone)
+    if not self.ctx.config.Events.FloodEnabled then return false end
     if self.floods[zone] or not zone:IsDescendantOf(workspace) then return false end
     local water = Instance.new("Part")
     water.Name = "WCE_FloodWater"
@@ -225,7 +226,7 @@ function Chaos:randomEvent()
     local active = 0
     for _ in pairs(self.fires) do active += 1 end
     if #fireCandidates > 0 and active < self.ctx.config.Events.MaxFires and (not self.ctx.hasArt or self.ctx.hasArt("Extinguisher")) then table.insert(options,"Fire") end
-    if #floodCandidates > 0 then table.insert(options,"Flood") end
+    if self.ctx.config.Events.FloodEnabled and #floodCandidates > 0 then table.insert(options,"Flood") end
     if self.quakeUntil > os.clock() then
         for i,v in ipairs(options) do if v == "Earthquake" then table.remove(options,i) break end end
     end
@@ -256,7 +257,7 @@ function Chaos:tick()
         if record.Expires <= now or not part:IsDescendantOf(workspace) then self:clearFire(part) end
     end
     for zone, record in pairs(self.floods) do
-        if record.Expires <= now or not zone:IsDescendantOf(workspace) then
+        if not c.FloodEnabled or record.Expires <= now or not zone:IsDescendantOf(workspace) then
             record.Part:Destroy() self.floods[zone] = nil
         else
             local fraction = math.clamp((now-record.Start)/9, 0.02, 1)

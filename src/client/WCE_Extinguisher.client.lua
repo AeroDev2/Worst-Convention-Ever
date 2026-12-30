@@ -39,7 +39,7 @@ local function bind(tool)
             if gui and aim then remote:FireServer("PanelUse",gui:GetAttribute("WCE_PanelId"),gui:GetAttribute("WCE_PanelRound"),aim) end
             return
         end
-        if laser then local aim=target() if aim then remote:FireServer("LaserFire",aim) end return end
+        if laser then local aim=target(tool:GetAttribute("WCE_WeaponKind")=="Gun") if aim then remote:FireServer("LaserFire",aim) end return end
         if active==tool then return end
         stop() active=tool serial+=1 local token=serial
         task.spawn(function()

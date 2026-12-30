@@ -11,6 +11,7 @@ local WeaponAnim=require(script.Parent.WeaponAnimations)
 local DroppedGear=require(script.Parent.DroppedGear)
 local Projectiles=require(script.Parent.CombatProjectiles)
 local Actions=require(script.Parent.MerchActions)
+local Access=require(script.Parent.EquipmentAccess)
 local G={}
 G.__index=G
 local V=Vector3.new
@@ -87,7 +88,7 @@ function G:clear(r,slot,finishAttack)
 end
 function G:join(p)
     if self.players[p] then return end
-    local r={Player=p,Tools={}}
+    local r={Player=p,Tools={},Selected={}}
     self.players[p]=r
     r.Conn=p.CharacterRemoving:Connect(function() self:clearPlayer(r) self:clear(r,"Pet") end)
 end
@@ -107,8 +108,8 @@ function G:removeNPC(npc)
     end
     self:clear(r,"Tool") self:clear(r,"Pet")
 end
--- Inventory is the source of truth; tools are reusable views of one owned
--- variant, not additional stock. Every usable variant gets its own slot.
+-- Only explicitly selected personal equipment gets a hotbar Tool.
+-- Consumable tools refer to live stock; durable Tools are non-transferable views.
 function G:clearPlayer(r)
     for id,e in pairs(r.Tools or {}) do
         if e.Conn then e.Conn:Disconnect() end
@@ -130,25 +131,32 @@ function G:sync(p,data)
     local hum=character and character:FindFirstChildOfClass("Humanoid")
     local backpack=p:FindFirstChildOfClass("Backpack")
     local old=r.Tool
+    local changed=false
+    r.Selected=r.Selected or {}
+    Access.remember(data,self.ctx.config)
+    for id in pairs(r.Selected) do
+        if not Access.canUse(data,self.ctx.config,id) then r.Selected[id]=nil changed=true end
+    end
     for id,e in pairs(r.Tools) do
-        if (data.Inventory[id] or 0)<=0 or e.Character~=character or not e.Model.Parent then
+        if not r.Selected[id] or e.Character~=character or not e.Model.Parent then
             if e.Conn then e.Conn:Disconnect() end
-            WeaponAnim.clear(e) e.Model:Destroy() r.Tools[id]=nil
+            WeaponAnim.clear(e) e.Model:Destroy() r.Tools[id]=nil changed=true
         end
     end
     local pet=r.Pet
-    if pet and ((data.Inventory[pet.Id] or 0)<=0 or pet.Character~=character or not pet.Model.Parent) then self:clear(r,"Pet") end
+    if pet and (not Access.canUse(data,self.ctx.config,pet.Id) or pet.Character~=character or not pet.Model.Parent) then self:clear(r,"Pet") end
     if hum and hum.Health>0 and backpack then
-        for id,count in pairs(data.Inventory) do
+        for id in pairs(r.Selected) do
             local item=self.ctx.config.Items[id]
-            if count>0 and item and kinds[item.GearKind] and item.GearKind~="Pet" and not r.Tools[id] and (not self.ctx.assetReady or self.ctx.assetReady(item)) then
+            if item and kinds[item.GearKind] and item.GearKind~="Pet" and not r.Tools[id] and (not self.ctx.assetReady or self.ctx.assetReady(item)) then
                 local tool=Art.tool(item.Template)
                 if tool then
                     tool.Name=item.Name
+                    tool.CanBeDropped=false
                     tool:SetAttribute("WCE_ItemId",id) tool:SetAttribute("WCE_WeaponKind",item.GearKind)
-                    local aimed=item.GearKind=="Laser" or item.GearKind=="Magic" or item.GearKind=="Grenade"
+                    local aimed=item.GearKind=="Gun" or item.GearKind=="Laser" or item.GearKind=="Magic" or item.GearKind=="Grenade"
                     if aimed then tool:SetAttribute("WCE_LaserGun",true) end
-                    tool.ToolTip="Select and click to use"
+                    tool.ToolTip=item.GearKind=="Gun" and "Aim and click to fire • 3.5s reload" or "Select and click to use"
                     local e={Model=tool,Id=id,Character=character,Next=0}
                     r.Tools[id]=e
                     if not aimed then e.Conn=tool.Activated:Connect(function()
@@ -169,13 +177,13 @@ function G:sync(p,data)
         r.Tool.Loaded=true WeaponAnim.load(self.ctx,r.Tool,self.ctx.config.Items[r.Tool.Id],hum)
     end
     if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
-    return old~=r.Tool
+    return changed or old~=r.Tool
 end
 function G:state(p)
     local r=self.players[p] or {}
     local active=r.Tool
     if r.Tools then active=self:playerActive(r) end
-    return {Tool=active and active.Id,Pet=r.Pet and r.Pet.Id}
+    return {Tool=active and active.Id,Pet=r.Pet and r.Pet.Id,Selected=r.Selected or {}}
 end
 function G:petCount(npcOnly)
     local n=0 for e in pairs(self.pets) do if not npcOnly or e.NPC then n+=1 end end return n
@@ -316,9 +324,9 @@ function G:equip(r,id,character)
 end
 function G:take(p,id)
     local d=self.ctx.profiles:get(p)
-    if not d or not U.str(id) or (d.Inventory[id] or 0)<=0 then return false end
+    if not d or not U.str(id) or not Access.canUse(d,self.ctx.config,id) then return false end
     local item=self.ctx.config.Items[id]
-    if not item or not kinds[item.GearKind] then return false end
+    if not item or not kinds[item.GearKind] or self.ctx.assetReady and not self.ctx.assetReady(item) then self.ctx:notice(p,"This equipment asset is unavailable.") return false end
     if self.ctx.panels and self.ctx.panels.hosts[p] then return false end
     self:join(p)
     local r=self.players[p]
@@ -328,10 +336,15 @@ function G:take(p,id)
             if not ok then self.ctx:notice(p,why) return false end
         end
     else
+        if not r.Selected[id] then
+            local n=0 for _ in pairs(r.Selected) do n+=1 end
+            if n>=(self.ctx.config.Gear.MaxPersonalSlots or 8) then self.ctx:notice(p,"Hotbar full. Remove personal equipment first.") return false end
+            r.Selected[id]=true
+        end
         self:sync(p,d)
         local e=r.Tools[id]
         local hum=living(p.Character)
-        if not e or not hum then return false end
+        if not e or not hum then r.Selected[id]=nil self:sync(p,d) self.ctx:state(p) return false end
         if e.Model.Parent~=p.Character then hum:EquipTool(e.Model) end
         r.Tool=e
     end
@@ -341,9 +354,9 @@ end
 function G:toggle(p,id)
     local r=self.players[p]
     if r and r.Pet and r.Pet.Id==id then self:clear(r,"Pet") self.ctx:state(p)
-    elseif r and r.Tool and r.Tool.Id==id then
-        local hum=living(p.Character)
-        if hum then hum:UnequipTools() self.ctx:state(p) end
+    elseif r and r.Selected and r.Selected[id] then
+        r.Selected[id]=nil
+        self.ctx:state(p)
     else self:take(p,id) end
 end
 function G:npcEquip(npc,id)
@@ -382,10 +395,10 @@ function G:effect(kind,root,finish,hit,e,origin)
         if type(id)=="string" and id:match("^rbxassetid://%d+$") then
             local snd=Instance.new("Sound") snd.SoundId=id snd.Volume=.55 snd.RollOffMaxDistance=65
             snd.Parent=root snd:Play() Debris:AddItem(snd,4)
-        end
+        else Audio.play(self.ctx,"Gun",root,4) end
     else Audio.play(self.ctx,kind=="Polearm" and "Sword" or kind,root,4) end
     local from=origin or root.Position+root.CFrame.LookVector*1.4+V(0,.3,0)
-    if kind=="Gun" then
+    if kind=="Gun" and not origin then
         local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
         if muzzle and muzzle:IsA("Attachment") and (muzzle.WorldPosition-root.Position).Magnitude<8 then
             from=muzzle.WorldPosition
@@ -573,7 +586,7 @@ function G:fireLaser(p,point)
     local e=r and self:playerActive(r)
     if r then r.Tool=e end
     local item=e and self.ctx.config.Items[e.Id]
-    if not item or (item.GearKind~="Laser" and item.GearKind~="Magic" and item.GearKind~="Grenade") or e.Character~=p.Character or typeof(point)~="Vector3"
+    if not item or (item.GearKind~="Gun" and item.GearKind~="Laser" and item.GearKind~="Magic" and item.GearKind~="Grenade") or e.Character~=p.Character or typeof(point)~="Vector3"
         or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
     return self:use(r,nil,false,point)
 end
@@ -586,7 +599,8 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local item=self.ctx.config.Items[e.Id] local kind=item.GearKind
     local inventory=r.Player and self.ctx.profiles:get(r.Player)
     local owned=r.Player and inventory and inventory.Inventory or r.NPC and r.NPC.Owned
-    if not owned or (owned[e.Id] or 0)<1 then self:clear(r,"Tool") return false end
+    if not owned or (r.Player and (not r.Selected[e.Id] or r.Tools[e.Id]~=e or not Access.canUse(inventory,self.ctx.config,e.Id)))
+        or (r.NPC and (owned[e.Id] or 0)<1) then self:clear(r,"Tool") return false end
     if kind=="Potion" or kind=="Coil" or kind=="Toy" or kind=="Grenade" then
         local used,consumed=self.actions:use(r,e,item,hum,root,npcTarget,ambient,aimPoint)
         if not used then return false end
@@ -629,7 +643,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local limit=spec and spec.Range or distances[kind] if not limit then return false end
     local from=root.Position+V(0,.25,0)
     local aim=root.CFrame.LookVector
-    if kind=="Laser" or kind=="Magic" then
+    if kind=="Gun" or kind=="Laser" or kind=="Magic" then
         local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
         local handle=e.Model:FindFirstChild("Handle",true)
         local barrel=muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle and handle:IsA("BasePart") and handle.Position
@@ -670,7 +684,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
     if weapons[kind] then WeaponAnim.play(e) end
-    self:effect(kind,root,finish,hit,e,kind=="Laser" and from or nil)
+    self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
     local th,tr=living(target)
     if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
         (npcTarget and target==npcTarget or r.Player and self:canPlayerHurt(target)) then
