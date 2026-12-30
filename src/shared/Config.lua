@@ -1,0 +1,261 @@
+-- Worst Convention Ever | v1.1.5
+-- Tunable defaults; server remains authoritative.
+local C = {
+    Version = "v1.1.6",
+    StartingMoney = 400,
+    MaxMoney = 100000000,
+    MaxItemCount = 100,
+    DataStoreName = "WorstConventionEver_Player_v1",
+    SaveInStudio = false, -- Studio playtests use disposable in-memory profiles.
+    SaveInterval = 45,
+    LeaseSeconds = 180,
+    -- Journal-backed trading: enable in a private published test place first.
+    AllowPersistentPeerSales = false,
+    TradeJournalName = "WorstConventionEver_Trades_v1",
+    TradeDecisionSeconds = 75,
+    TradeMaxLines = 5,
+    MaxTradeCash = 5000,
+    MaxTradeQuantity = 25,
+    PeerOfferSeconds = 30,
+    PeerDistance = 18,
+
+    -- Real physical elevators and temporary body-only ragdolls.
+    Elevator={Enabled=true,Speed=10,DoorSeconds=0.9,DwellSeconds=4,TickSeconds=0.05,
+        LevelTolerance=0.18,StopSpeed=0.65,LevelSettleSeconds=0.25,TravelGrace=12,
+        LoadMassAllowance=1000,MaxTravel=700,MaxCars=16,MaxFloors=32,MaxCabinParts=350,SessionSeconds=90},
+    Ragdoll={Enabled=true,SampleSeconds=0.1,FallDistance=18,FallSpeed=38,MinAirSeconds=0.2,
+        RecoverSeconds=2.5,SettleSeconds=0.5,SettleSpeed=10,MaxPlayerCorpses=8,PlayerCorpseSeconds=7,
+        NPCCorpseFreezeSeconds=0}, -- no fall damage or respawn delay added
+
+    DayMinutes = 24,
+    InitialHour = 9,
+    CurfewStart = 23,
+    CurfewEnd = 6,
+    DealerOpen = 9,
+    DealerClose = 20,
+    InteractionDistance = 12,
+    DeskSessionSeconds = 45,
+    HotelPrice = 250,
+    RoomCheckInterval = 0.5,
+    HotelAccess = {MaxTrusted=20, MaxInvites=12, InviteSeconds=120, ControlSeconds=300},
+    Decor = {Grid=0.5, MaxPlaced=48, MaxIndex=200, MaxTemplateParts=64, EditSeconds=300},
+    Avatar = {MirrorSeconds=180, Slots={"Hat","Shirt","Pants"}, BodyColors={
+        mint={Name="Questionable Mint",R=112,G=209,B=163},
+        lavender={Name="Convention Lavender",R=177,G=137,B=233},
+        blue={Name="Corporate Blue",R=101,G=163,B=224},
+        orange={Name="Unreasonably Orange",R=244,G=153,B=78},
+        pink={Name="Obnoxious Pink",R=237,G=118,B=169},
+    }},
+
+    -- Free Roblox-published classic clothing templates, loaded once server-side.
+    ClassicClothing={AutoLoadDefaults=true},
+    -- Independent of R6/R15; classification comes from actual Roblox players.
+    Identity={Enabled=true,PlayerDistance=75,NPCDistance=40},
+
+    -- Optional welcome tutorial; all cash is in-game dollars.
+    Welcome = {Enabled=true,SampleItem="normal_shirt",SamplePay=25,IntroCash=15,TargetRadius=90,GuideRefresh=4},
+    Attendance = {
+        SampleSeconds=5, IdleGrace=90, QualifySeconds=120,
+        LifetimeStore="WorstConventionEver_ActiveTime_v1",WeeklyStore="WorstConventionEver_WeeklyTime_v1",
+        BoardRefresh=60, WriteInterval=5, MaxQueue=128, PageSize=10,
+        Rewards={
+            {Key="day2_cash",Day=2,Cash=25},
+            {Key="day3_souvenir",Day=3,Item="souvenir_keychain",Count=1},
+            {Key="day5_cash",Day=5,Cash=75},
+            {Key="day14_decoration",Day=14,Item="tiny_trophy",Count=1},
+            -- Day 7 and 100 are badge milestones. Add day 30/60 items once designed.
+        },
+    },
+    MiniEvents = {
+        Enabled=true,FewPlayers=6,SoloMinDelay=20,SoloMaxDelay=35,BusyMinDelay=65,BusyMaxDelay=110,
+        MaxActive=3,MaxSites=48,ViewRadius=70,SiteCooldown=30,IntroDelay={Outfit=2,Chase=12,Spill=35},
+        ChaseSeconds=120,OutfitSeconds=100,HiddenDistance=100,ChaseCatchRadius=5,
+        SpillItems={"suspicious_soda"},SpillClaimCooldown=60,
+        SpillCount=3,SpillLifetime=35,OutfitSpeed=10,ChaseSpeed=18,ActorTick=0.2,
+        SoloMinShoppers=12,SoloMaxGenerated=18,SoloRefresh=8,
+    },
+    Money = {
+        Min = 5, Max = 25, CapPerPlayer = 4, GlobalCap = 64,
+        RefreshSeconds = 14, Lifetime = 150,
+        PickupDistance = 2.75, PickupVertical = 5.3, PickupTick = 0.12,
+        MinSpawnDistance = 12, MaxSpawnDistance = 240,
+    },
+    Jobs = {
+        StationRadius=10, PromptDistance=8, TickSeconds=0.25, IdleSeconds=65,
+        ActionInterval=0.65, TimingGrace=0.30, MaxMistakes=3,
+        OrderCooldown=4, FailedCooldown=5, MaxStations=24, MaxStationsPerSite=8,
+    },
+    -- Machines use in-game dollars ONLY. No Robux purchases or random paid prizes.
+    Machines = {
+        MaxOwned=4, MaxSites=60, MaxStock=60, MaxListings=8, MaxPrice=500,
+        SessionSeconds=90, NPCMode="Simulated", NPCMinSeconds=40, NPCMaxSeconds=75,
+        NPCShopRadius=75, NPCProbability=0.80, PublicRefillSeconds=90,
+        ClawPeriod=3.8, ClawWidth=0.24, ClawGrace=0.035, ClawStageSeconds=9,
+        ClawMinSeconds=0.55, ClawCooldown=3, BrandMaxBytes=32, BrandCooldown=12,
+        Types={
+            Vending={Name="Vending machine",Cost=180,Capacity=24,Listings=5,Template="Vending",Brand="bureau"},
+            Claw={Name="Claw machine",Cost=260,Capacity=16,Listings=4,Template="Claw",Brand="grabbag"},
+        },
+        Brands={
+            bureau="Bureau of Snacks", grabbag="Grab Bag Incorporated", chaos="Chaos Corporation",
+            overpriced="Unnecessarily Expensive", normal="Suspiciously Normal", misc="Miscellaneous Goods",
+            spooky="Definitely Not Haunted", premium="Premium Disappointment",
+        },
+        -- Curated logo decal assets only; add your own approved texture IDs here.
+        Logos={none={Name="No logo"}},
+        Palettes={
+            cherry={Name="Cherry",Main={204,49,70},Accent={255,223,147}},
+            ocean={Name="Ocean",Main={36,107,168},Accent={137,229,230}},
+            mint={Name="Mint",Main={49,157,120},Accent={207,255,217}},
+            lavender={Name="Lavender",Main={117,82,178},Accent={238,196,255}},
+            midnight={Name="Midnight",Main={45,47,59},Accent={244,191,62}},
+            hazard={Name="Questionable Safety",Main={236,174,43},Accent={42,42,48}},
+        },
+        -- Wholesale cost is per unit; nil = owner supplies items from inventory.
+        -- Suggested is the default selling price. Demand is the highest NPC price.
+        Products={
+            suspicious_soda={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            convention_water={Vending=true,Wholesale=3,Suggested=6,Demand=9},
+            mystery_chips={Vending=true,Wholesale=5,Suggested=10,Demand=13},
+            questionable_energy={Vending=true,Wholesale=7,Suggested=13,Demand=17},
+            souvenir_keychain={Vending=true,Claw=true,Wholesale=8,Suggested=15,Demand=19},
+            disaster_duck={Claw=true,Wholesale=9,Suggested=16,Demand=21},
+            tiny_alien={Claw=true,Wholesale=11,Suggested=20,Demand=25},
+            strange_plush={Claw=true,Wholesale=12,Suggested=21,Demand=26},
+            terrible_hat={Vending=true,Claw=true,Suggested=28,Demand=35},
+            convention_poster={Vending=true,Suggested=15,Demand=20},
+        },
+        Presets={
+            Snacks={Type="Vending",Brand="bureau",Palette="cherry",Stock={
+                suspicious_soda={Price=8,Stock=8}, convention_water={Price=6,Stock=8}, mystery_chips={Price=10,Stock=8}}},
+            Souvenirs={Type="Vending",Brand="misc",Palette="ocean",Stock={
+                souvenir_keychain={Price=15,Stock=8},questionable_energy={Price=13,Stock=8}}},
+            Prizes={Type="Claw",Brand="grabbag",Palette="lavender",Stock={
+                disaster_duck={Price=16,Stock=5},tiny_alien={Price=20,Stock=5},souvenir_keychain={Price=15,Stock=4}}},
+        },
+    },
+    HatPickupCooldown = 90, -- per player, per marker (also used by clothing)
+    Wholesale = {MinBatch=5, PriceMultiplier=0.75, EarlyHatOrders=true},
+    Permits = {
+        garments = {Name = "Permit to Distribute Excessive Headwear", Fee = 65, MissionKind = "PanelSuccess", Mission = "Pass a certification panel", Topic={Name="Headwear certification",Cues={"Balance","Tilt","Pose","Apologize"}}},
+        medieval_armor = {Name="Permit to Distribute Historically Inaccurate Armor",Fee=65,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Armor inspection certification",Cues={"Inspect","Polish","Clank","Certify"}}, Requires="garments"},
+        medieval_weapons = {Name="Permit for Inconvenient Medieval Weaponry",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Sword safety (allegedly) certification",Cues={"Draw","Flourish","Retreat","Bow"}}},
+        lasers = {Name="Permit for Completely Unregulated Lasers",Fee=150,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Laser risk assessment certification",Cues={"Aim","Calibrate","Duck","Unplug"}}, Requires="medieval_weapons"},
+        fish = {Name="Permit to Distribute Aerodynamic Fish",Fee=35,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Aerodynamic fish handling certification",Cues={"Grip","Wiggle","Toss","Retrieve"}}},
+        paint = {Name="Permit for Unauthorized Decorative Decisions",Fee=50,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Questionable mural demonstration certification",Cues={"Shake","Spray","Step back","Deny"}}},
+        spacegear = {Name="Permit for Unnecessary Space Equipment",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Indoor spaceflight certification",Cues={"Seal","Check oxygen","Salute","Land"}}, Requires="garments"},
+        pets = {Name="Permit to Add More Unsupervised Cats",Fee=160,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Convention cat orientation certification",Cues={"Pet","Feed","Coax","Obey"}}, Requires="fish"},
+        furnishings = {Name="Permit to Supply Unnecessary Furniture", Fee=50, MissionKind="PanelSuccess", Mission="Pass a certification panel", Topic={Name="Aggressive interior decorating certification",Cues={"Measure","Place","Rotate","Admire"}}},
+    },
+    Booth = {MaxListings=10, LargeRentalPrice=80, RestockDefaultQuantity=3, SignDistance=100, MaxVisiblePerPile=16, MaxPrice=1000, NPCPriceMultiplier=2, Tick=3, NPCPurchaseCooldown=28,
+        NPCBudget=180, BudgetRecharge=15, RechargeSeconds=60, ShopperRadius=90, MaxNPCs=32},
+    Panel = {Rounds=5, Steps=3, GatherSeconds=12, RevealSeconds=4, AnswerSeconds=10, FeedbackSeconds=1.25, AnswerGrace=0.35, MaxFailures=1,
+        Reward=45, StageRadius=22, AudienceRadius=35, AudienceCap=8, InviteRadius=100, IdleReserve=5, InviteRetry=5, HostCooldown=60,
+        RageSeconds=22, RageDamage=7, RageAttackCooldown=1.4, NPCWalkSpeed=12, NPCChaseSpeed=18,
+        Topics={
+            {Name="Advanced Hat Appreciation", Cues={"Observe","Rotate","Admire","Apologize"}},
+            {Name="Competitive Shirt Folding", Cues={"Fold","Flatten","Panic","Present"}},
+            {Name="How to Wear Pants Incorrectly", Cues={"Left leg","Right leg","Question","Commit"}},
+        },
+    },
+    Items = {
+        stock_red_cap={Name="Red Roblox Cap",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockRedCap",AssetId=48474313,SellPrice=32,ShopPrice=32,DisplayLimit=2},
+        stock_visor={Name="Roblox Visor",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockVisor",AssetId=2646473721,SellPrice=36,ShopPrice=36,DisplayLimit=2},
+        suspicious_soda={Name="Suspicious soda",Category="Snack",SellPrice=4,ShopPrice=8,Template="SuspiciousSoda",GearKind="Soda",AssetId=38858219},
+        convention_water={Name="Convention tap water",Category="Snack",SellPrice=3,ShopPrice=6,Template="ConventionWater"},
+        mystery_chips={Name="Mystery-flavored chips",Category="Snack",SellPrice=5,ShopPrice=10,Template="MysteryChips"},
+        questionable_energy={Name="Questionable energy drink",Category="Snack",SellPrice=7,ShopPrice=13,Template="QuestionableEnergy"},
+        souvenir_keychain={Name="Souvenir of nothing",Category="Prize",SellPrice=8,ShopPrice=15,Template="SouvenirKeychain"},
+        disaster_duck={Name="Disaster preparedness duck",Category="Prize",SellPrice=9,ShopPrice=16,Template="DisasterDuck"},
+        tiny_alien={Name="Tiny unpaid alien",Category="Prize",SellPrice=11,ShopPrice=20,Template="TinyAlien"},
+        terrible_hat = {Name = "Suspiciously normal hat", Category = "Hat", SellPrice = 20, ShopPrice = 30, Template = "TerribleHat", Permit = "garments", WearSlot = "Hat"},
+        bucket_hat = {Name = "Unlicensed bucket hat", Category = "Hat", SellPrice = 35, ShopPrice = 48, Template = "BucketHat", Permit = "garments", WearSlot = "Hat"},
+        mystery_hat = {Name = "Hat of unclear purpose", Category = "Hat", SellPrice = 50, ShopPrice = 65, Template = "MysteryHat", Permit = "garments", WearSlot = "Hat"},
+        normal_shirt = {Name="Suspiciously normal shirt", Category="Shirt", SellPrice=30, ShopPrice=42, Template="NormalShirt", FoldColor={43,104,60}, WearSlot="Shirt"},
+        questionable_shirt = {Name="Questionable promotional shirt", Category="Shirt", SellPrice=45, ShopPrice=60, Template="QuestionableShirt", FoldColor={190,52,40}, WearSlot="Shirt"},
+        absurd_pants = {Name="Pants of dubious legitimacy", Category="Pants", SellPrice=40, ShopPrice=55, Template="AbsurdPants", FoldColor={42,42,45}, WearSlot="Pants"},
+        denim_jacket = {Name="Suspiciously respectable jacket",Category="Shirt",SellPrice=35,ShopPrice=46,Template="DenimJacket", FoldColor={57,83,118},WearSlot="Shirt"},
+        teal_shirt = {Name="Unreasonably teal shirt",Category="Shirt",SellPrice=30,ShopPrice=42,Template="TealShirt",WearSlot="Shirt",CatalogAssetId=382537702,FoldColor={39,139,143}},
+        starburst_jacket = {Name="Emergency pastel jacket",Category="Shirt",SellPrice=36,ShopPrice=48,Template="StarburstJacket",WearSlot="Shirt",CatalogAssetId=398634295,FoldColor={157,150,162}},
+        skater_pants = {Name="Professionally damaged trousers",Category="Pants",SellPrice=32,ShopPrice=44,Template="SkaterPants", FoldColor={70,74,82},WearSlot="Pants"},
+        knight_helmet={Name="Historically Inaccurate Knight Helmet",Category="Armor",WearSlot="Hat",SellPrice=45,ShopPrice=62,Template="KnightHelmet",Permit="medieval_armor",AssetId=8252836184},
+        space_helmet={Name="Indoor Astronaut Helmet",Category="Space",WearSlot="Hat",SellPrice=55,ShopPrice=76,Template="SpaceHelmet",Permit="spacegear",AssetId=26943926},
+        classic_sword={Name="Convention-approved Extremely Unapproved Sword",Category="Weapon",GearKind="Sword",SellPrice=55,ShopPrice=75,Template="ClassicSword",Permit="medieval_weapons",AssetId=47433},
+        laser_gun={Name="Laser of Questionable Legality",Category="Laser",GearKind="Laser",SellPrice=78,ShopPrice=105,Template="LaserGun",Permit="lasers",AssetId=10538574949},
+        throwable_fish={Name="Aerodynamic Fish",Category="Fish",GearKind="Fish",SellPrice=20,ShopPrice=27,Template="ThrowableFish",Permit="fish",AssetId=70777886126586,DisplayLimit=3},
+        spray_can={Name="Department of Bad Decisions Spray Can",Category="Paint",GearKind="Spray",SellPrice=25,ShopPrice=34,Template="SprayCan",Permit="paint",AssetId=24352070},
+        convention_cat={Name="Unofficial Convention Cat",Category="Pet",GearKind="Pet",SellPrice=90,ShopPrice=122,Template="ConventionCat",Permit="pets",AssetId=7128039262,DisplayLimit=1},
+        hotel_rug = {Name="Extremely suspicious rug", Category="Decor", SellPrice=18, ShopPrice=24, Template="HotelRug", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=4,Z=3,H=0.18,Color={155,74,116}}},
+        floppy_chair = {Name="Unnecessarily fancy chair", Category="Decor", SellPrice=38, ShopPrice=50, Template="FloppyChair", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=2.5,Z=2.5,H=3.5,Color={80,143,144}}},
+        awkward_lamp = {Name="Awkward floor lamp", Category="Decor", SellPrice=26, ShopPrice=34, Template="AwkwardLamp", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=1.5,Z=1.5,H=5,Color={242,182,80}}},
+        questionable_plant = {Name="Plant of unknown origin", Category="Decor", SellPrice=22, ShopPrice=29, Template="QuestionablePlant", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=2,Z=2,H=3,Color={91,164,101}}},
+        convention_poster = {Name="Historic Worst Convention poster", Category="Decor", SellPrice=12, ShopPrice=16, Template="ConventionPoster", Permit="furnishings", NPCShop=false, Decor={Surface="Wall",X=2.5,Z=3.5,H=0.15,Color={211,157,66}}},
+        mystery_art = {Name="Abstract administrative error", Category="Decor", SellPrice=25, ShopPrice=32, Template="MysteryArt", Permit="furnishings", NPCShop=false, Decor={Surface="Wall",X=3,Z=3,H=0.25,Color={114,106,199}}},
+        strange_plush = {Name="Questionable convention plush", Category="Decor", SellPrice=15, ShopPrice=20, Template="StrangePlush", Permit="furnishings", NPCShop=false, Decor={Surface="Table",X=1.5,Z=1.5,H=1.5,Color={225,134,160}}},
+        tiny_trophy = {Name="Award for attending the convention", Category="Decor", SellPrice=16, ShopPrice=22, Template="TinyTrophy", Permit="furnishings", NPCShop=false, Decor={Surface="Table",X=1,Z=1,H=1.75,Color={217,184,70}}},
+    },
+
+    Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.65, FishRange=22, FishArcHeight=1.7, MaxFlyingFish=20},
+    EventSounds = {
+        Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
+        Extinguish={Id=9117986652,Volume=0.48,Range=42},
+        Flood={Id=9120589946,Volume=0.32,Range=55,Loop=true},
+        Quake={Id=9114222177,Volume=0.25,Range=0,Loop=true},
+        Sword={Id=9119746751,Volume=0.42,Range=55},
+        Spill={Id=9113708113,Volume=0.55,Range=46},
+        Drink={Id=9113708113,Volume=0.18,Range=18}, -- provisional can sound; replace with authored drink SFX
+        Laser={Id=9118792735,Volume=0.4,Range=55},
+        Fish={Id=9125701808,Volume=0.4,Range=35},
+        Spray={Id=9117986652,Volume=0.22,Range=30},
+        Footsteps={Path="rbxasset://sounds/action_footsteps_plastic.mp3",Volume=0.22,Range=38,Loop=true},
+    },
+    AutoOpportunities = {Enabled=true, Cash=true, Scenes=true, Disasters=true, Staff=true, MaxCashSites=36},
+    Events = {
+        FirstDelay = 45,
+        MinDelay = 65, MaxDelay = 125,
+        FireDuration = 95, MaxFires = 4, FireRadius = 9, FireDamage = 5,
+        ExtinguishReward = 15,
+        FloodDuration = 42, FloodDamage = 3,
+        EarthquakeDuration = 13, EarthquakeImpulse = 16,
+    },
+    Staff = {
+        CheckInterval = 0.5,
+        RepathSeconds = 2.5, SightDistance = 65, LoseDistance = 95,
+        AttackDistance = 5, AttackDamage = 9, AttackCooldown = 1.5,
+        MisconductDuration = 35, WalkSpeed = 11, ChaseSpeed = 19,
+        MaxStaff = 16,
+    },
+}
+
+-- The edit-mode kit importer writes a static catalog with stable keys.
+-- Never load a Creator Store model or yield on a network request at startup.
+local ok,kit=pcall(function() return require(script.Parent:WaitForChild("HatKitCatalog",5)) end)
+if ok and type(kit)=="table" then
+    for id,name in pairs(kit) do
+        if type(id)=="string" and id:match("^kit_hat_%d+_%d+$") and type(name)=="string" and #name>0 and #name<=120 and not C.Items[id] then
+            C.Items[id]={Name=name,Category="Hat",WearSlot="Hat",Permit="garments",Template=id,
+                AssetId=4919187225,HatKit=true,SellPrice=40,ShopPrice=40,DisplayLimit=2}
+            C.HatKitActive=true
+        end
+    end
+end
+-- Per-rig stock Roblox sword animations; a dedicated firearm animation
+-- is intentionally not invented. Set Gun.R6/R15 (numeric asset IDs) after authoring.
+C.WeaponAnimations={
+    Sword={R6=129967390,R15=522635514},
+    Polearm={R6=129967478,R15=522638767},
+    Gun={},
+}
+local weaponOK,weaponKit=pcall(function() return require(script.Parent:WaitForChild("WeaponKitCatalog",5)) end)
+local prices={Sword=80,Polearm=105,Gun=140}
+if weaponOK and type(weaponKit)=="table" then
+    for id,entry in pairs(weaponKit) do
+        if type(id)=="string" and id:match("^kit_weapon_%d+_%d+$") and type(entry)=="table"
+            and type(entry.Name)=="string" and #entry.Name>0 and #entry.Name<=120 and prices[entry.Kind] and not C.Items[id] then
+            C.Items[id]={Name=entry.Name,Category="Weapon",Permit="medieval_weapons",GearKind=entry.Kind,
+                WeaponKit=true,AssetId=927060151,Template=id,ShopPrice=prices[entry.Kind],SellPrice=prices[entry.Kind],
+                DisplayLimit=1,LongDisplay=true}
+        end
+    end
+end
+return C

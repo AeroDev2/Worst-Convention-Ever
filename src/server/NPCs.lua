@@ -1,0 +1,428 @@
+-- Merchandise shoppers, wardrobes, crowd movement and angry attendees | v1.1.6
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local Nav=require(script.Parent.CrowdNavigation)
+local T=require(script.Parent.CrowdTuning)
+local Anim=require(script.Parent.CrowdAnimation)
+local U=require(script.Parent.Util)
+local C=require(script.Parent.ClassicClothing)
+local NPCs={}
+NPCs.__index=NPCs
+function NPCs.new(ctx)
+    local self=setmetatable({ctx=ctx,records={},byModel={},rng=Random.new(),nextShop=0,nav=Nav.get(ctx)},NPCs)
+    for _,folder in ipairs({ctx.map.NPCShoppers,ctx.map.PanelAttendees,ctx.map.DealerBuyers}) do
+        for _,model in ipairs(U.children(folder)) do
+            if #self.records>=ctx.config.Booth.MaxNPCs then U.warn("Shopper cap reached.") break end
+            local r=self:register(model,folder==ctx.map.DealerBuyers and model:GetAttribute("MobileShopper")~=true,folder==ctx.map.DealerBuyers and "Dealer" or "Attendee")
+            if not r and folder~=ctx.map.DealerBuyers then U.warn("Shopper rig missing Humanoid or HumanoidRootPart: "..model.Name) end
+        end
+    end
+    task.spawn(function()
+        while not ctx.profiles.closing do task.wait(T.MoveTick) self:tick() end
+    end)
+    return self
+end
+function NPCs:register(model,fixed,role)
+    if not model:IsA("Model") or self.byModel[model] or #self.records>=self.ctx.config.Booth.MaxNPCs then return nil end
+    local hum=model:FindFirstChildOfClass("Humanoid")
+    local root=U.part(model,"HumanoidRootPart")
+    if not hum or not root then return nil end
+    if root.Anchored then U.warn("Anchored shopper HumanoidRootPart: "..model.Name.." (unanchor the rig to enable walking).") end
+    pcall(function() root:SetNetworkOwner(nil) end)
+    local r={Model=model,Hum=hum,Root=root,Home=root.Position,Fixed=fixed,
+        Budget=self.ctx.config.Booth.NPCBudget,RechargeAt=os.clock()+self.ctx.config.Booth.RechargeSeconds,
+        BuyAt=0,Wardrobe={},Owned={},LastPurchase={},LastBudgetAt=os.clock()}
+    self.byModel[model]=r table.insert(self.records,r)
+    if self.ctx.identity then self.ctx.identity:markNPC(model,role or "Attendee") end
+    Anim.start(r)
+    return r
+end
+function NPCs:unregister(r)
+    if r.Panel or r.Rage or r.Booth or r.Machine then return false end
+    if self.ctx.gear then self.ctx.gear:removeNPC(r) end
+    self:restoreSeatState(r)
+    self.nav:forget(r) Anim.destroy(r)
+    self.byModel[r.Model]=nil
+    for i,x in ipairs(self.records) do if x==r then table.remove(self.records,i) break end end
+    return true
+end
+function NPCs:alive(r)
+    return r.Model:IsDescendantOf(workspace) and r.Root:IsDescendantOf(workspace) and r.Hum.Health>0
+end
+function NPCs:afford(r,id,price,quantity)
+    quantity=quantity or 1
+    local c=self.ctx.config
+    local item=c.Items[id]
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
+        and ((r.Owned and r.Owned[id]) or 0)+quantity<=100
+        and price<=item.SellPrice*c.Booth.NPCPriceMultiplier
+        and os.clock()-((r.LastPurchase and r.LastPurchase[id]) or -math.huge)>=T.RepeatPurchaseSeconds
+end
+function NPCs:machineAfford(r,id,price)
+    local item=self.ctx.config.Items[id]
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and self:alive(r) and not U.isDown(r.Model) and not r.Panel and not r.Rage and r.BuyAt<=os.clock() and r.Budget>=price
+        and self.ctx.config.Items[id]~=nil
+        and (r.Owned[id] or 0)<100
+end
+function NPCs:buyer(model,part,id,price)
+    local direct=self.byModel[model]
+    if direct then return not direct.Panel and not direct.Rage and not direct.Booth and self:afford(direct,id,price) and direct or nil end
+    local best,dist=nil,20
+    for _,r in ipairs(self.records) do
+        local d=(r.Root.Position-part.Position).Magnitude
+        if d<dist and not r.Panel and not r.Rage and not r.Booth and self:afford(r,id,price) then best,dist=r,d end
+    end
+    return best
+end
+local function sanitize(instance)
+    for _,x in ipairs(instance:GetDescendants()) do
+        if x:IsA("LuaSourceContainer") or x:IsA("ProximityPrompt") then x:Destroy()
+        elseif x:IsA("BasePart") then x.Anchored=false x.CanCollide=false x.CanTouch=false x.CanQuery=false x.Massless=true end
+    end
+end
+function NPCs:wear(r,id)
+    local item=self.ctx.config.Items[id]
+    local slot=item.WearSlot
+    if not slot then return end
+    if C.isClassic(item) then return self.ctx.clothing and self.ctx.clothing:wear(r.Model,item) end
+    local assets=ReplicatedStorage.WCE:FindFirstChild("Assets")
+    local wearables=assets and assets:FindFirstChild("Wearables")
+    local template=wearables and wearables:FindFirstChild(item.Template)
+    if slot=="Hat" then
+        if self.ctx.assetReady and not self.ctx.assetReady(item) then return false end
+        local previous=r.Model:FindFirstChild("WCE_WornHat")
+        local attached=false
+        if template and template.Archivable and template:IsA("Accessory") then
+            local clone=template:Clone() clone.Name="WCE_WornHat" sanitize(clone)
+            for _,name in ipairs({"AccessoryWeld","AccessoryRigidConstraint"}) do
+                local stale=clone:FindFirstChild(name,true)
+                if stale then stale:Destroy() end
+            end
+            local ok=pcall(function() r.Hum:AddAccessory(clone) end)
+            local handle=clone:FindFirstChild("Handle")
+            attached=ok and handle and (handle:FindFirstChild("AccessoryWeld")~=nil or clone:FindFirstChild("AccessoryRigidConstraint",true)~=nil)
+            if not attached and handle and handle:IsA("BasePart") then
+                -- Support historic R6 rigs missing standard head attachments.
+                local head=U.part(r.Model,"Head")
+                local attachment=handle:FindFirstChild("HatAttachment") or handle:FindFirstChild("HairAttachment")
+                if head and attachment and attachment:IsA("Attachment") then
+                    local target=head:FindFirstChild(attachment.Name)
+                    local at=target and target:IsA("Attachment") and target.CFrame or CFrame.new(0,head.Size.Y/2,0)
+                    clone.Parent=r.Model
+                    handle.CFrame=head.CFrame*at*attachment.CFrame:Inverse()
+                    local joint=Instance.new("Weld") joint.Name="AccessoryWeld"
+                    joint.Part0=head joint.Part1=handle joint.C0=at joint.C1=attachment.CFrame joint.Parent=handle
+                    attached=true
+                end
+            end
+            if not attached then clone:Destroy() end
+        end
+        if attached and previous then previous:Destroy() end
+        return attached
+    end
+end
+function NPCs:purchase(r,id,price,quantity)
+    quantity=quantity or 1
+    if not U.integer(quantity,1,T.MaxDealerBatch) or not U.integer(price,1,self.ctx.config.MaxMoney)
+        or r.Budget<price*quantity or ((r.Owned and r.Owned[id]) or 0)+quantity>100 then return false end
+    -- A classic clothing purchase must fit successfully before any money changes hands.
+    local item=self.ctx.config.Items[id]
+    if not item or self.ctx.assetReady and not self.ctx.assetReady(item) then return false end
+    if item.GearKind then
+        if not self.ctx.gear or not self.ctx.gear:ready(r,id) then return false end
+        local ok,equipped=pcall(function() return self.ctx.gear:npcEquip(r,id) end)
+        if not ok or not equipped then return false end
+    end
+    if C.isClassic(item) or item.WearSlot=="Hat" then
+        local ok,worn=pcall(function() return self:wear(r,id) end)
+        if not ok or not worn then
+            if not ok then U.warn("Wardrobe visual failed: "..tostring(worn)) end
+            return false
+        end
+    end
+    r.Budget-=price*quantity
+    r.BuyAt=os.clock()+(r.Fixed and 4 or T.PurchaseCooldown)
+    r.LastPurchase=r.LastPurchase or {}
+    r.LastPurchase[id]=os.clock()
+    r.Wardrobe[item.WearSlot or id]=id
+    r.Owned[id]=math.min(100,(r.Owned[id] or 0)+quantity) -- session inventory for future equipment/consumables.
+    r.Model:SetAttribute("WCE_LastPurchase",id)
+    r.Model:SetAttribute("WCE_LastPurchaseQuantity",quantity)
+    if item.WearSlot then r.Model:SetAttribute("WCE_Wearing_"..item.WearSlot,id) end
+    if not C.isClassic(item) and item.WearSlot~="Hat" and not item.GearKind then
+        local ok,err=pcall(function()
+            self:wear(r,id)
+        end)
+        if not ok then U.warn("Wardrobe visual failed: "..tostring(err)) end
+    end
+    return true
+end
+function NPCs:walk(r,goal,exclude,arrival)
+    return self.nav:walk(r,goal,exclude~=nil and exclude:IsA("Model"),arrival,exclude)
+end
+function NPCs:stop(r)
+    self.nav:stop(r)
+end
+function NPCs:releaseShop(r,failed,reason)
+    local stand=r.Booth
+    if stand and failed then
+        r.FailedStands=r.FailedStands or {}
+        r.FailedStands[stand]=os.clock()+T.FailedStandSeconds
+        stand.LastFailure=os.clock() stand.LastFailureReason=reason or "Approach or route blocked"
+    end
+    r.Booth=nil r.Machine=nil r.ShopGoal=nil r.ShopAlternatives=nil r.ShopIndex=nil r.ShopStarted=nil
+    r.BrowseUntil=nil r.Wander=nil r.TryAt=os.clock()+2
+    self.nav:stop(r)
+    if stand and r.Ambient and self.ctx.soloCrowd and self.ctx.soloCrowd.afterStand then
+        self.ctx.soloCrowd:afterStand(r,os.clock())
+    end
+end
+function NPCs:invite(panel)
+    local c=self.ctx.config.Panel
+    local candidates,used={},{}
+    local count,idle=0,0
+    panel.Rejected=panel.Rejected or {}
+    for r in pairs(panel.NPCs) do
+        if r.Panel==panel and self:alive(r) and not U.isDown(r.Model) then
+            count+=1 if r.PanelSeat then used[r.PanelSeat]=true end
+        else
+            panel.NPCs[r]=nil
+            if r.Panel==panel then r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil self:stop(r) end
+            panel.Rejected[r]=true
+        end
+    end
+    for _,r in ipairs(self.records) do
+        if not r.Fixed and not r.Panel and not r.Rage and not r.Booth and not r.Machine and self:alive(r) and not U.isDown(r.Model) then
+            idle+=1
+            if not panel.Rejected[r] and (r.Root.Position-panel.Stage.Audience.Position).Magnitude<=(c.InviteRadius or 100)
+                and self.nav:allows(r,panel.Stage.Audience.Position) then table.insert(candidates,r) end
+        end
+    end
+    table.sort(candidates,function(a,b) return (a.Root.Position-panel.Stage.Audience.Position).Magnitude<(b.Root.Position-panel.Stage.Audience.Position).Magnitude end)
+    local budget=math.min(c.AudienceCap-count,math.max(count==0 and idle>0 and 1 or 0,idle-(c.IdleReserve or 5)))
+    for _,r in ipairs(candidates) do
+        if budget<=0 then break end
+        for index=1,c.AudienceCap do
+            local seat=panel.Stage.Seats[index]
+            local position=seat and seat.Position
+            -- Explicit bounded rooms never use invented positions across a wall.
+            if not position and not panel.Stage.Room then
+                position=panel.Stage.Audience.Position+Vector3.new(((index-1)%4-1.5)*3,0,math.floor((index-1)/4)*3)
+            end
+            if position and not used[index] and self.nav:allows(r,position) then
+                if not panel.Stage.Room or U.inside(panel.Stage.Room,position) then
+                    used[index]=true budget-=1
+                    self:releaseShop(r,false)
+                    r.Panel=panel r.Seat=position r.PanelSeat=index r.PanelArrived=false r.PanelAssigned=os.clock()
+                    panel.NPCs[r]=true
+                    r.Model:SetAttribute("WCE_CrowdGoal","Panel: "..panel.Stage.Model.Name)
+                    break
+                end
+            end
+        end
+    end
+end
+function NPCs:endPanel(panel,angry)
+    for r in pairs(panel.NPCs) do
+        if r.Panel==panel then
+            local arrived=r.PanelArrived and r.Seat and (r.Root.Position-r.Seat).Magnitude<=5 and (not panel.Stage.Room or U.inside(panel.Stage.Room,r.Root.Position))
+            r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil self:stop(r)
+            if angry and arrived and self:alive(r) and (r.Root.Position-panel.Stage.Audience.Position).Magnitude<=self.ctx.config.Panel.AudienceRadius then
+                r.Rage={Player=panel.Host,Character=panel.Character,Until=os.clock()+self.ctx.config.Panel.RageSeconds,AttackAt=0}
+            end
+        end
+    end
+end
+-- A short rest is fine, but never let a Seat trap a shopper. Suppress the
+-- seated state only on this Humanoid; do not disable real couches for players.
+local SEAT_MIN,SEAT_MAX,SEAT_COOLDOWN=5,10,12
+function NPCs:seatCooldown(r,now)
+    if not r.SeatUntil or now>=r.SeatUntil then
+        r.SeatUntil=now+SEAT_COOLDOWN
+        local ok,enabled=pcall(function() return r.Hum:GetStateEnabled(Enum.HumanoidStateType.Seated) end)
+        r.SeatStateBefore=ok and enabled==true
+        pcall(function() r.Hum:SetStateEnabled(Enum.HumanoidStateType.Seated,false) end)
+    end
+end
+function NPCs:restoreSeatState(r)
+    if r.SeatUntil then
+        if r.SeatStateBefore then pcall(function() r.Hum:SetStateEnabled(Enum.HumanoidStateType.Seated,true) end) end
+        r.SeatUntil=nil r.SeatStateBefore=nil
+    end
+end
+function NPCs:leaveSeat(r,now)
+    local hum,seat=r.Hum,r.Hum.SeatPart
+    r.RestingSeat=nil r.RestUntil=nil
+    self:seatCooldown(r,now)
+    -- Remove only a standard SeatWeld whose character end belongs to THIS NPC.
+    -- SeatPart is read-only and seats themselves remain usable by players.
+    if seat and seat.Occupant==hum then
+        local weld=seat:FindFirstChild("SeatWeld")
+        if weld and weld:IsA("Weld") and weld.Part0==seat and weld.Part1 and weld.Part1:IsDescendantOf(r.Model) then
+            weld:Destroy()
+        end
+    end
+    hum.Sit=false
+    if not U.isDown(r.Model) then pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
+    self.nav:forget(r)
+end
+function NPCs:seatStep(r,now)
+    local hum,seat=r.Hum,r.Hum.SeatPart
+    if r.SeatUntil and now>=r.SeatUntil then self:restoreSeatState(r) end
+    if not seat or not hum.Sit then
+        if r.RestingSeat then
+            r.RestingSeat=nil r.RestUntil=nil
+            self:seatCooldown(r,now) self.nav:forget(r)
+        end
+        return false
+    end
+    if r.SeatUntil or r.Fixed or r.Panel or r.Rage or r.Booth or r.Machine or not seat:IsA("Seat") then
+        self:leaveSeat(r,now)
+        return false
+    end
+    if r.RestingSeat~=seat then
+        r.RestingSeat=seat r.RestUntil=now+math.random(SEAT_MIN,SEAT_MAX)
+        self.nav:forget(r)
+    end
+    if now>=r.RestUntil then self:leaveSeat(r,now) return false end
+    return true
+end
+function NPCs:step(r,now,think)
+    local ctx,c=self.ctx,self.ctx.config
+    if not self:alive(r) then
+        if self.ctx.gear then self.ctx.gear:removeNPC(r) end
+        self:restoreSeatState(r)
+        self.nav:forget(r) Anim.destroy(r)
+        r.Booth=nil r.Machine=nil
+        if r.Panel then r.Panel.NPCs[r]=nil r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil end
+        return
+    end
+    if U.isDown(r.Model) then
+        if not r.Down then
+            if r.Hum.SeatPart then self:leaveSeat(r,now) end
+            self:releaseShop(r,false)
+            self.nav:forget(r) r.Down=true
+        end
+        Anim.update(r,true,now)
+        return
+    end
+    r.Down=nil
+    if not r.Anim then Anim.start(r) end
+    local resting=self:seatStep(r,now)
+    Anim.update(r,false,now)
+    local elapsed=math.max(0,now-(r.LastBudgetAt or now))
+    r.LastBudgetAt=now
+    r.Budget=math.min(c.Booth.NPCBudget,r.Budget+elapsed*math.max(c.Booth.BudgetRecharge,T.MinimumRecharge)/math.max(1,c.Booth.RechargeSeconds))
+    if r.Fixed or resting then return end
+    if r.Rage then
+        local target=r.Rage.Player
+        local root,hum=U.root(target)
+        if not root or target.Character~=r.Rage.Character or now>=r.Rage.Until or not self.nav:allows(r,root.Position) or ctx.hotel:safe(target,root.Position) then
+            r.Rage=nil self:stop(r)
+        else
+            r.Hum.WalkSpeed=c.Panel.NPCChaseSpeed
+            local attackRange=ctx.gear and ctx.gear:attackRange(r) or 5
+            if (r.Root.Position-root.Position).Magnitude<=attackRange and U.isClear(r.Root.Position,root.Position,{r.Model,target.Character}) then
+                self:stop(r)
+                if now>=r.Rage.AttackAt then
+                    r.Rage.AttackAt=now+c.Panel.RageAttackCooldown
+                    if not (ctx.npcUse and ctx.npcUse(r,target,hum)) and (r.Root.Position-root.Position).Magnitude<=5 then hum:TakeDamage(c.Panel.RageDamage) end
+                end
+            elseif self:walk(r,root.Position,target.Character)=="Failed" then self:stop(r) end
+            return
+        end
+    end
+    if r.Hum.WalkSpeed~=c.Panel.NPCWalkSpeed then r.Hum.WalkSpeed=c.Panel.NPCWalkSpeed end
+    if r.Panel then
+        local panel=r.Panel
+        local result=self.nav:allows(r,r.Seat) and self.nav:walk(r,r.Seat,false,2.6) or "Failed"
+        if result=="Arrived" then r.PanelArrived=true
+        elseif result=="Failed" or not r.PanelArrived and now-(r.PanelAssigned or now)>25 then
+            panel.NPCs[r]=nil panel.Rejected=panel.Rejected or {} panel.Rejected[r]=true
+            r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil self:stop(r)
+        end
+        return
+    end
+    if not ctx.booths then return end
+    if r.Booth then
+        local s=r.Booth
+        if not s.Owner or not s.Part:IsDescendantOf(workspace) or now>r.ShopUntil
+            or (think and #ctx.booths:options(r,s)==0) then
+            self:releaseShop(r,now>r.ShopUntil)
+        else
+            if r.Model:GetAttribute("WCE_CrowdGoal")~="Stand: "..s.Name then r.Model:SetAttribute("WCE_CrowdGoal","Stand: "..s.Name) end
+            -- A genuine nearby customer needn't make an unnecessary trip to a
+            -- precise point while already standing in front of the counter.
+            local result
+            if ctx.booths:walkUp(r,s) then self:stop(r) result="Arrived"
+            else result=self.nav:walk(r,r.ShopGoal,false,T.ApproachArrival) end
+            if result=="Arrived" then
+                -- The booth marker may be within a counter. The customer must
+                -- reach the walkable approach, not walk into the furniture.
+                local sold,reason=ctx.booths:npcBuy(r,s)
+                if reason~="Wait" then
+                    self:releaseShop(r,not sold,reason or "Purchase failed (check clothing fit, route, stock or Commerce)")
+                end
+            elseif result=="Failed" then
+                r.ShopIndex+=1
+                local alternative=r.ShopAlternatives[r.ShopIndex]
+                self:stop(r)
+                if alternative then r.ShopGoal=alternative
+                else self:releaseShop(r,true) end
+            end
+            return
+        end
+    end
+    if r.Machine then
+        if r.Machine.Site.Current~=r.Machine or now>r.ShopUntil or not ctx.machines or not self.nav:allows(r,r.Machine.Site.Part.Position)
+            or (think and #ctx.machines:npcOptions(r.Machine,r)==0) then
+            self:releaseShop(r,false)
+        else
+            local part=r.Machine.Site.Part
+            if (r.Root.Position-part.Position).Magnitude<=8 and U.isClear(r.Root.Position,part.Position,{r.Model,part}) then
+                ctx.machines:npcBuy(r.Machine,r) self:releaseShop(r,false)
+            elseif self:walk(r,part.Position,part)=="Failed" then self:releaseShop(r,false) end
+            return
+        end
+    end
+    if think and now>=r.BuyAt and now>=(r.TryAt or 0)
+        and (not r.Ambient or not ctx.soloCrowd or not ctx.soloCrowd.canShop or ctx.soloCrowd:canShop(r,now)) then
+        r.TryAt=now+c.Booth.Tick
+        if ctx.machines then r.Machine=ctx.machines:findFor(r) end
+        if r.Machine and not self.nav:allows(r,r.Machine.Site.Part.Position) then r.Machine=nil end
+        if r.Machine then
+            r.ShopUntil=now+T.TripMinSeconds
+            r.Model:SetAttribute("WCE_CrowdGoal","Machine")
+            return
+        end
+    end
+    if r.Ambient and ctx.soloCrowd then
+        if r.Model:GetAttribute("WCE_CrowdGoal")~="Roaming" then r.Model:SetAttribute("WCE_CrowdGoal","Roaming") end
+        ctx.soloCrowd:wander(r,now)
+    elseif self.nav:walk(r,r.Home,false,3)=="Failed" then
+        self:stop(r)
+    end
+end
+function NPCs:tick()
+    local now=os.clock()
+    local think=now>=self.nextShop
+    if think then
+        self.nextShop=now+T.ThinkTick
+        if self.ctx.soloCrowd and self.ctx.soloCrowd.updateCirculation then
+            local ok,err=pcall(function() self.ctx.soloCrowd:updateCirculation(self.records,now) end)
+            if not ok and now>=(self.CirculationWarnAt or 0) then self.CirculationWarnAt=now+20 U.warn("Crowd circulation: "..tostring(err)) end
+        end
+        if self.ctx.booths then
+            local ok,err=pcall(function() self.ctx.booths:dispatch(self.records,now) end)
+            if not ok and now>=(self.DispatchWarnAt or 0) then
+                self.DispatchWarnAt=now+20 U.warn("Crowd dispatch: "..tostring(err))
+            end
+        end
+    end
+    for _,r in ipairs(self.records) do
+        local ok,err=pcall(function() self:step(r,now,think) end)
+        if not ok and now>=(r.WarnAt or 0) then
+            r.WarnAt=now+20 U.warn("NPC "..r.Model.Name..": "..tostring(err))
+        end
+    end
+end
+return NPCs

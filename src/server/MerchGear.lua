@@ -1,0 +1,507 @@
+-- WCE v1.1.6 | server-owned merchandise equipment, consumables and cats.
+local Players=game:GetService("Players")
+local SS=game:GetService("ServerStorage")
+local Debris=game:GetService("Debris")
+local Pathfinding=game:GetService("PathfindingService")
+local U=require(script.Parent.Util)
+local Art=require(script.Parent.MerchantArt)
+local Audio=require(script.Parent.EventAudio)
+local WeaponAnim=require(script.Parent.WeaponAnimations)
+local G={}
+G.__index=G
+local V=Vector3.new
+local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Spray=true,Pet=true,Soda=true}
+local function living(model)
+    local hum=model and model:FindFirstChildOfClass("Humanoid")
+    local root=model and U.part(model,"HumanoidRootPart")
+    return hum and root and model:IsDescendantOf(workspace) and hum.Health>0 and not U.isDown(model) and hum,root
+end
+local function cast(origin,delta,exclude)
+    local p=RaycastParams.new() p.FilterType=Enum.RaycastFilterType.Exclude
+    p.FilterDescendantsInstances=exclude p.IgnoreWater=true
+    return workspace:Raycast(origin,delta,p)
+end
+local function targetModel(part)
+    local p=part
+    while p and p~=workspace do
+        if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return p end
+        p=p.Parent
+    end
+end
+local function visual(parent,cf,size,color,life)
+    local p=Instance.new("Part") p.Name="WCE_MerchEffect"
+    p.Size=size p.CFrame=cf p.Color=color p.Material=Enum.Material.Neon
+    p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false p.Parent=parent
+    Debris:AddItem(p,life) return p
+end
+function G.new(ctx)
+    local self=setmetatable({ctx=ctx,players={},npcs={},pets={},paint={},fish={},petJobs=0},G)
+    task.spawn(function()
+        while not ctx.profiles.closing do
+            task.wait(.25)
+            local ok,err=pcall(function() self:tick(os.clock()) end)
+            if not ok then U.warn("Merchandise gear recovered: "..tostring(err)) task.wait(1) end
+        end
+        for _,r in pairs(self.players) do self:clear(r,"Tool") self:clear(r,"Pet") end
+        for _,r in pairs(self.npcs) do self:clear(r,"Tool") self:clear(r,"Pet") end
+    end)
+    task.spawn(function()
+        while not ctx.profiles.closing do
+            task.wait(.045)
+            local ok,why=pcall(self.fishTick,self,os.clock())
+            if not ok then U.warn("Fish simulation recovered: "..tostring(why)) task.wait(.5) end
+        end
+        for model in pairs(self.fish) do model:Destroy() end
+    end)
+    return self
+end
+function G:clear(r,slot)
+    local e=r[slot] if not e then return end
+    r[slot]=nil
+    if slot=="Tool" then WeaponAnim.clear(e) end
+    if e.Conn then e.Conn:Disconnect() end
+    if slot=="Pet" then self.pets[e]=nil end
+    if e.Model then e.Model:Destroy() end
+end
+function G:join(p)
+    if self.players[p] then return end
+    local r={Player=p}
+    self.players[p]=r
+    r.Conn=p.CharacterRemoving:Connect(function() self:clear(r,"Tool") self:clear(r,"Pet") end)
+end
+function G:remove(p)
+    local r=self.players[p] if not r then return end
+    self:clear(r,"Tool") self:clear(r,"Pet")
+    if r.Conn then r.Conn:Disconnect() end
+    self.players[p]=nil
+end
+function G:removeNPC(npc)
+    local r=self.npcs[npc] if not r then return end
+    self:clear(r,"Tool") self:clear(r,"Pet") self.npcs[npc]=nil
+end
+function G:sync(p,data)
+    local r=self.players[p] if not r then return end
+    for _,slot in ipairs({"Tool","Pet"}) do
+        local e=r[slot]
+        if e and ((data.Inventory[e.Id] or 0)<=0 or e.Character~=p.Character or not e.Model.Parent) then self:clear(r,slot) end
+    end
+end
+function G:state(p)
+    local r=self.players[p] or {}
+    return {Tool=r.Tool and r.Tool.Id,Pet=r.Pet and r.Pet.Id}
+end
+function G:petCount(npcOnly)
+    local n=0 for e in pairs(self.pets) do if not npcOnly or e.NPC then n+=1 end end return n
+end
+local function source(name,folder)
+    return Art.template(name)
+end
+function G:ready(npc,id)
+    local item=self.ctx.config.Items[id]
+    if not item or not kinds[item.GearKind] then return false end
+    if item.GearKind=="Pet" then
+        local s=source(item.Template,"Pets")
+        return s and s:IsA("Model") and s.Archivable and (self.npcs[npc] and self.npcs[npc].Pet~=nil or (self:petCount()<self.ctx.config.Gear.MaxPets and self:petCount(true)<(self.ctx.config.Gear.MaxNPCPets or 4)))
+    end
+    local s=source(item.Template,"Tools")
+    return s and s:IsA("Tool") and s.Archivable and U.part(s,"Handle")~=nil
+end
+function G:makePet(r,item,id,character,root)
+    if not r.Pet and (self:petCount()>=self.ctx.config.Gear.MaxPets or r.NPC and self:petCount(true)>=(self.ctx.config.Gear.MaxNPCPets or 4)) then return false,"The convention has reached maximum cat capacity." end
+    local template=source(item.Template,"Pets")
+    if not template or not template:IsA("Model") or not template.Archivable then return false,"Cat unavailable." end
+    local m=template:Clone()
+    local n=Art.sanitize(m,"Pet")
+    if n<1 or n>128 then m:Destroy() return false,"Cat model invalid." end
+    local _,size=m:GetBoundingBox()
+    local from=root.Position+root.CFrame.RightVector*2.5
+    local hit=cast(from+V(0,1,0),V(0,-7,0),{character,self.ctx.runtime})
+    local center=hit and hit.Position+V(0,size.Y/2+.06,0)
+    if not center or hit.Normal.Y<.65 or cast(root.Position,center-root.Position,{character,self.ctx.runtime}) then m:Destroy() return false,"Find some space for your cat." end
+    self:clear(r,"Pet")
+    m.Name="WCE_ConventionCat" m:PivotTo(CFrame.new(center)) m.Parent=self.ctx.runtime
+    local e={Model=m,Id=id,Character=character,Height=size.Y/2+.06,NextPath=0,NPC=r.NPC~=nil}
+    r.Pet=e self.pets[e]=true
+    return true
+end
+-- NPCs need visible original geometry, not a Roblox Tool inserted into a
+-- Humanoid's equip state. Mount the pre-sanitized assembly once to the hand.
+-- No Humanoid:EquipTool, automatic Tool right-grip, or high-priority carry loop.
+local function passiveTool(tool,hand,root)
+    local handle=U.part(tool,"Handle")
+    if not hand or not handle then return nil end
+    local grip=tool.Grip
+    local model=Instance.new("Model")
+    model.Name=tool.Name
+    for name,value in pairs(tool:GetAttributes()) do model:SetAttribute(name,value) end
+    for _,child in ipairs(tool:GetChildren()) do child.Parent=model end
+    tool:Destroy()
+    local attachment=hand:FindFirstChild("RightGripAttachment")
+    local c0=attachment and attachment:IsA("Attachment") and attachment.CFrame or CFrame.new(0,-hand.Size.Y/2,0)
+    local goal=hand.CFrame*c0*grip:Inverse()
+    -- Transform the unparented assembly as a whole, then attach once.
+    model:PivotTo(goal*handle.CFrame:Inverse()*model:GetPivot())
+    for _,part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.Anchored=false part.CanCollide=false part.CanTouch=false part.CanQuery=false part.Massless=true
+        end
+    end
+    local joint=Instance.new("Weld") joint.Name="WCE_NPCGrip"
+    joint.Part0=hand joint.Part1=handle joint.C0=c0 joint.C1=grip joint.Parent=handle
+    -- Do not parent to the live rig until the complete passive assembly exists.
+    return model
+end
+function G:equip(r,id,character)
+    local item=self.ctx.config.Items[id]
+    local hum,root=living(character)
+    if not hum or not item or not kinds[item.GearKind] then return false,"Item or character unavailable." end
+    if item.GearKind=="Pet" then return self:makePet(r,item,id,character,root) end
+    local tool=Art.tool(item.Template)
+    if not tool then return false,"Equipment model unavailable." end
+    tool.Name=item.Name
+    local p=r.Player
+    -- All NPC hand-held merchandise is a passive assembly, including fish and soda.
+    local passive=not p
+    if passive then
+        local hand=U.part(character,"RightHand") or U.part(character,"Right Arm")
+        local m=passiveTool(tool,hand,root)
+        if not m then tool:Destroy() return false,"NPC has no compatible hand." end
+        tool=m
+    end
+    self:clear(r,"Tool")
+    local e={Model=tool,Id=id,Character=character,NPC=r.NPC~=nil,Next=0,
+        AmbientAt=os.clock()+(item.GearKind=="Soda" and math.random(5,13) or math.random(18,40))}
+    r.Tool=e
+    if p then
+        tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and "Click to drink one soda" or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
+        local backpack=p:FindFirstChildOfClass("Backpack")
+        if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end
+        tool.Parent=backpack hum:EquipTool(tool)
+        e.Conn=tool.Activated:Connect(function()
+            local ok,err=pcall(function() self:use(r) end)
+            if not ok then U.warn("Merchandise action recovered: "..tostring(err)) end
+        end)
+    elseif passive then
+        tool.Parent=character
+        -- Adding a welded assembly must not switch ownership to a nearby client.
+        pcall(function() root:SetNetworkOwner(nil) end)
+    end
+    WeaponAnim.load(self.ctx,e,item,hum)
+    return true
+end
+function G:take(p,id)
+    local d=self.ctx.profiles:get(p)
+    if not d or not U.str(id) or (d.Inventory[id] or 0)<=0 then return false end
+    local item=self.ctx.config.Items[id]
+    if not item or not kinds[item.GearKind] then return false end
+    self:join(p)
+    local r=self.players[p]
+    local slot=item.GearKind=="Pet" and "Pet" or "Tool"
+    local current=r[slot]
+    if current and current.Id==id and current.Character==p.Character and current.Model.Parent then
+        if slot=="Tool" and current.Model.Parent~=p.Character then
+            local hum=living(p.Character)
+            if not hum then return false end
+            hum:EquipTool(current.Model)
+        end
+        self.ctx:state(p)
+        return true
+    end
+    local ok,why=self:equip(r,id,p.Character)
+    if not ok then self.ctx:notice(p,why) return false end
+    self.ctx:state(p)
+    return true
+end
+function G:toggle(p,id)
+    local d=self.ctx.profiles:get(p)
+    if not d or not U.str(id) or (d.Inventory[id] or 0)<=0 then return end
+    local item=self.ctx.config.Items[id]
+    if not item or not kinds[item.GearKind] then return end
+    self:join(p)
+    local r=self.players[p] local slot=item.GearKind=="Pet" and "Pet" or "Tool"
+    if r[slot] and r[slot].Id==id then self:clear(r,slot)
+    else
+        local ok,reason=self:equip(r,id,p.Character)
+        if not ok then self.ctx:notice(p,reason) end
+    end
+    self.ctx:state(p)
+end
+function G:npcEquip(npc,id)
+    local r=self.npcs[npc] or {NPC=npc} self.npcs[npc]=r
+    local previous=r.Tool and r.Tool.Id
+    if previous==id and r.Tool.Model.Parent==npc.Model then return true end
+    local isSoda=self.ctx.config.Items[id].GearKind=="Soda"
+    local ok,why=self:equip(r,id,npc.Model)
+    if ok and isSoda and previous and self.ctx.config.Items[previous].GearKind~="Soda" then r.ReturnTool=previous
+    elseif ok and not isSoda then r.ReturnTool=nil end
+    return ok,why
+end
+function G:restoreNPCGear(r)
+    local id=r.ReturnTool r.ReturnTool=nil
+    if r.NPC and id and (r.NPC.Owned[id] or 0)>0 then self:equip(r,id,r.NPC.Model) end
+end
+function G:paintMark(hit)
+    local c=self.ctx.config.Gear
+    if not hit or not hit.Instance:IsA("BasePart") or not hit.Instance.Anchored
+        or hit.Instance.Transparency>=.9 or hit.Instance:IsDescendantOf(self.ctx.runtime) or targetModel(hit.Instance) then return end
+    while #self.paint>=c.MaxPaintMarks do local old=table.remove(self.paint,1) old:Destroy() end
+    local normal=hit.Normal
+    local cf=CFrame.lookAt(hit.Position+normal*.025,hit.Position+normal,math.abs(normal.Y)>.95 and V(0,0,1) or V(0,1,0))
+    local p=visual(self.ctx.runtime,cf,V(1.1,.8,.035),Color3.fromHSV(math.random(),.75,.95),c.PaintLifetime)
+    p.Material=Enum.Material.SmoothPlastic p.Transparency=.18
+    table.insert(self.paint,p)
+end
+function G:effect(kind,root,finish,hit,e)
+    if kind=="Gun" then
+        local id=e.Model:GetAttribute("WCE_ShotSoundId")
+        if type(id)=="string" and id:match("^rbxassetid://%d+$") then
+            local snd=Instance.new("Sound") snd.SoundId=id snd.Volume=.55 snd.RollOffMaxDistance=65
+            snd.Parent=root snd:Play() Debris:AddItem(snd,4)
+        end
+    else Audio.play(self.ctx,kind=="Polearm" and "Sword" or kind,root,4) end
+    local from=root.Position+root.CFrame.LookVector*1.4+V(0,.3,0)
+    if kind=="Gun" then
+        local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
+        if muzzle and muzzle:IsA("Attachment") and (muzzle.WorldPosition-root.Position).Magnitude<8 then
+            from=muzzle.WorldPosition
+        end
+    end
+    local length=(finish-from).Magnitude
+    if kind=="Gun" and length>.1 then
+        -- Brief stylized in-game indicator distinct from the laser. No fake pose.
+        visual(self.ctx.runtime,CFrame.lookAt(from:Lerp(finish,.5),finish),V(.045,.045,length),Color3.fromRGB(255,210,130),.08)
+    elseif kind=="Laser" and length>.1 then
+        visual(self.ctx.runtime,CFrame.lookAt(from:Lerp(finish,.5),finish),V(.08,.08,length),Color3.fromRGB(52,242,220),.15)
+    elseif kind=="Spray" then self:paintMark(hit) end
+end
+function G.fishPosition(f,alpha)
+    return f.Start+f.Aim*(f.Range*alpha)+V(0,4*f.Arc*alpha*(1-alpha),0)
+end
+function G:launchFish(r,e,root,aim,target,ambient)
+    self.fish=self.fish or {}
+    local count=0 for _ in pairs(self.fish) do count+=1 end
+    local cfg=self.ctx.config.Gear
+    if count>=(cfg.MaxFlyingFish or 20) then return false end
+    -- Reuse the exact equipped assembly (all original meshes), no synthesized
+    -- fish geometry. It is a noncolliding, server-controlled visual projectile.
+    local clone=e.Model:Clone()
+    if not clone then return false end
+    local m=Instance.new("Model") m.Name="WCE_ThrownFish"
+    for _,child in ipairs(clone:GetChildren()) do child.Parent=m end
+    clone:Destroy()
+    local n=Art.sanitize(m,"Visual")
+    if n<1 or n>64 then m:Destroy() return false end
+    local start=root.Position+aim*1.4+V(0,.25,0)
+    local distance=cfg.FishRange or 22
+    if target then
+        local _,targetRoot=living(target)
+        if targetRoot then
+            local delta=targetRoot.Position-start
+            if delta.Magnitude>.1 then aim=delta.Unit distance=math.min(distance,delta.Magnitude) end
+        end
+    end
+    local f={Start=start,Aim=aim,Range=distance,Arc=cfg.FishArcHeight or 1.7,
+        Duration=cfg.FishFlightSeconds or .65,At=os.clock(),Last=root.Position+V(0,.25,0),
+        Character=e.Character,Player=r.Player,Target=target,Ambient=ambient==true}
+    local box,size=m:GetBoundingBox()
+    f.PivotOffset=box:ToObjectSpace(m:GetPivot())
+    m:PivotTo(CFrame.lookAt(start,start+aim)*f.PivotOffset)
+    m.Parent=self.ctx.runtime
+    self.fish[m]=f
+    Audio.play(self.ctx,"Fish",root,2)
+    return true
+end
+function G:fishTick(now)
+    for m,f in pairs(self.fish or {}) do
+        if not m.Parent then self.fish[m]=nil
+        else
+            local alpha=math.clamp((now-f.At)/f.Duration,0,1)
+            local nextPos=G.fishPosition(f,alpha)
+            local delta=nextPos-f.Last
+            local hit=delta.Magnitude>.001 and cast(f.Last,delta,{f.Character,m}) or nil
+            if hit then
+                local target=targetModel(hit.Instance)
+                local th,tr=living(target)
+                if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
+                    and (f.Target and target==f.Target or f.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
+                    th:TakeDamage(self.ctx.config.Gear.FishDamage or 2)
+                    if f.Player and self.ctx.staff then self.ctx.staff:report(f.Player,"Misuse of merchandise") end
+                end
+                m:PivotTo(CFrame.new(hit.Position)*f.PivotOffset)
+                if hit.Instance:IsA("BasePart") then Audio.play(self.ctx,"Fish",hit.Instance,1.5) end
+                self.fish[m]=nil Debris:AddItem(m,1.2)
+            elseif alpha>=1 then
+                m:PivotTo(CFrame.new(nextPos)*f.PivotOffset)
+                self.fish[m]=nil Debris:AddItem(m,.35)
+            else
+                if delta.Magnitude>.001 then m:PivotTo(CFrame.lookAt(nextPos,nextPos+delta.Unit)*f.PivotOffset) end
+                f.Last=nextPos
+            end
+        end
+    end
+end
+function G:use(r,npcTarget,ambient)
+    local e=r.Tool if not e then return false end
+    local character=e.Character
+    local hum,root=living(character)
+    if not hum or e.Model.Parent~=character or os.clock()<e.Next then return false end
+    local item=self.ctx.config.Items[e.Id] local kind=item.GearKind
+    local inventory=r.Player and self.ctx.profiles:get(r.Player)
+    local owned=r.Player and inventory and inventory.Inventory or r.NPC and r.NPC.Owned
+    if not owned or (owned[e.Id] or 0)<1 then self:clear(r,"Tool") return false end
+    if kind=="Soda" then
+        if npcTarget then return false end -- drinking is not an attack
+        local t=os.clock()
+        e.Next=t+(self.ctx.config.Gear.SodaDrinkSeconds or 1.2)+1
+        local tool=e.Model local grip=r.Player and tool.Grip
+        -- Native player tool grip; NPC passive assembly does not manipulate the rig.
+        if grip then tool.Grip=grip*CFrame.Angles(-math.rad(70),0,0) end
+        task.delay(self.ctx.config.Gear.SodaDrinkSeconds or 1.2,function()
+            if r.Tool~=e or not tool.Parent then return end
+            if grip then tool.Grip=grip end
+            local h=living(character)
+            if not h or tool.Parent~=character or r.Player and r.Player.Character~=character then return end
+            local d=r.Player and self.ctx.profiles:get(r.Player)
+            local stock=r.Player and d and d.Inventory or r.NPC and r.NPC.Owned
+            if not stock or (stock[e.Id] or 0)<1 then self:clear(r,"Tool") return end
+            -- Consume only after completed animation. Re-read current account
+            -- inventory; never mutate a stale transactional profile snapshot.
+            stock[e.Id]-=1
+            if stock[e.Id]<=0 then stock[e.Id]=nil self:clear(r,"Tool") if r.NPC then self:restoreNPCGear(r) end end
+            h.Health=math.min(h.MaxHealth,h.Health+(self.ctx.config.Gear.SodaHeal or 10))
+            Audio.play(self.ctx,"Drink",root,2)
+            if r.Player then self.ctx:state(r.Player) self.ctx:notice(r.Player,"Refreshed! One soda consumed.") end
+        end)
+        return true
+    end
+    if self.ctx.hotel:anyRoomAt(root.Position) then return false end
+    local distances={Sword=6,Polearm=9,Gun=32,Laser=36,Fish=22,Spray=9}
+    local limit=distances[kind] if not limit then return false end
+    local from=root.Position+V(0,.25,0)
+    local aim=root.CFrame.LookVector
+    if npcTarget then
+        local th,tr=living(npcTarget)
+        if not th or (tr.Position-from).Magnitude>limit or self.ctx.hotel:anyRoomAt(tr.Position) then return false end
+        aim=(tr.Position-from).Unit
+    end
+    if kind=="Fish" then
+        if not self:launchFish(r,e,root,aim,npcTarget,ambient) then return false end
+        e.Next=os.clock()+1.1
+        owned[e.Id]-=1
+        if owned[e.Id]<=0 then owned[e.Id]=nil self:clear(r,"Tool") end
+        if r.Player then self.ctx:state(r.Player) end
+        return true
+    end
+    local hit=cast(from,aim*limit,{character})
+    local target=hit and targetModel(hit.Instance)
+    local finish=hit and hit.Position or from+aim*limit
+    e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
+    if kind=="Sword" or kind=="Polearm" or kind=="Gun" then WeaponAnim.play(e) end
+    self:effect(kind,root,finish,hit,e)
+    local th,tr=living(target)
+    if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
+        (npcTarget and target==npcTarget or r.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
+        local c=self.ctx.config.Gear
+        local damage=kind=="Gun" and 18 or kind=="Polearm" and 15 or kind=="Sword" and c.SwordDamage or kind=="Laser" and c.LaserDamage or kind=="Fish" and c.FishDamage or 0
+        if damage>0 then th:TakeDamage(damage) end
+    end
+    if r.Player and self.ctx.staff and (kind=="Spray" or target and kind~="Spray") then self.ctx.staff:report(r.Player,"Misuse of merchandise") end
+    return true
+end
+function G:attackRange(npc)
+    local r=self.npcs[npc]
+    local e=r and r.Tool
+    local item=e and self.ctx.config.Items[e.Id]
+    if item and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then
+        return ({Sword=5.5,Polearm=8,Gun=28,Laser=30,Fish=18})[item.GearKind] or 5
+    end
+    return 5
+end
+function G:npcAttack(npc,target,hum)
+    local r=self.npcs[npc]
+    if not r or not r.Tool or not target.Character then return false end
+    if self.ctx.config.Items[r.Tool.Id].GearKind=="Soda" and r.ReturnTool then self:restoreNPCGear(r) end
+    local e=r.Tool
+    if not e then return false end
+    local kind=self.ctx.config.Items[e.Id].GearKind
+    if kind=="Sword" or kind=="Polearm" or kind=="Gun" or kind=="Laser" or kind=="Fish" then
+        -- A loaded/equipped weapon owns this combat turn, even during cooldown.
+        -- Never replace a waiting gun shot or missed thrust with free punch damage.
+        if e.Model.Parent~=npc.Model or (npc.Owned[e.Id] or 0)<1 then return false end
+        local root=U.part(npc.Model,"HumanoidRootPart")
+        local tr=U.root(target)
+        if os.clock()<(e.Next or 0) then return true end
+        if root and tr then
+            local flat=V(tr.Position.X,root.Position.Y,tr.Position.Z)
+            if (flat-root.Position).Magnitude>.1 then root.CFrame=CFrame.lookAt(root.Position,flat) end
+        end
+        self:use(r,target.Character)
+        return true
+    end
+    return self:use(r,target.Character)
+end
+function G:petStep(e,t)
+    local hum,root=living(e.Character)
+    if not hum or not e.Model.Parent then return end
+    local pos=e.Model:GetPivot().Position
+    local goal=root.Position-root.CFrame.LookVector*3+root.CFrame.RightVector*1.4
+    local d=V(goal.X-pos.X,0,goal.Z-pos.Z)
+    if d.Magnitude<2.3 then e.Route=nil return end
+    local step=d.Unit*math.min(2.2,d.Magnitude)
+    local function walk(delta)
+        if delta.Magnitude<.05 then return false end
+        local dest=pos+delta
+        local floor=cast(dest+V(0,1.1,0),V(0,-3.3,0),{e.Character,e.Model})
+        if not floor or floor.Normal.Y<.65 then return false end
+        dest=floor.Position+V(0,e.Height,0)
+        if math.abs(dest.Y-pos.Y)>.65 or cast(pos,dest-pos,{e.Character,e.Model}) then return false end
+        e.Model:PivotTo(CFrame.lookAt(dest,dest+V(delta.X,0,delta.Z))) return true
+    end
+    if walk(step) then e.Route=nil return end
+    if e.Route then
+        local wp=e.Route[e.Index]
+        if wp then
+            local delta=V(wp.Position.X-pos.X,0,wp.Position.Z-pos.Z)
+            if delta.Magnitude<1 then e.Index+=1 return end
+            if walk(delta.Unit*math.min(2.2,delta.Magnitude)) then return end
+        end
+        e.Route=nil
+    end
+    if e.Pending or t<e.NextPath or self.petJobs>=1 then return end
+    e.Pending=true e.NextPath=t+3 self.petJobs+=1
+    task.spawn(function()
+        local path
+        local ok,points=pcall(function()
+            path=Pathfinding:CreatePath({AgentRadius=.8,AgentHeight=1.6,AgentCanJump=false,WaypointSpacing=3})
+            path:ComputeAsync(pos,goal)
+            if path.Status==Enum.PathStatus.Success then return path:GetWaypoints() end
+        end)
+        if path then path:Destroy() end
+        e.Pending=false self.petJobs-=1
+        if ok and points and self.pets[e] then e.Route=points e.Index=2 end
+    end)
+end
+function G:tick(t)
+    for p,r in pairs(self.players) do
+        local d=self.ctx.profiles:get(p)
+        if d then self:sync(p,d) else self:remove(p) end
+    end
+    for npc,r in pairs(self.npcs) do
+        if r.Tool then WeaponAnim.update(r.Tool,U.isDown(npc.Model)) end
+        if not npc.Model.Parent or npc.Hum.Health<=0 then self:removeNPC(npc)
+        elseif r.Tool and t>=r.Tool.AmbientAt and t>=(self.NextAmbient or 0)
+            and not (npc.Booth or npc.Panel or npc.Rage or npc.Machine or npc.RestingSeat or npc.Hum.SeatPart)
+            and npc.Root.AssemblyLinearVelocity.Magnitude<1 and npc.NavState~="Moving" then
+            r.Tool.AmbientAt=t+math.random(22,55)
+            for _,p in ipairs(Players:GetPlayers()) do
+                local root=U.root(p)
+                if root and (root.Position-npc.Root.Position).Magnitude<55 then
+                    self.NextAmbient=t+1.5 self:use(r,nil,true) break
+                end
+            end
+        end
+    end
+    for e in pairs(self.pets) do self:petStep(e,t) end
+    for i=#self.paint,1,-1 do if not self.paint[i].Parent then table.remove(self.paint,i) end end
+end
+return G

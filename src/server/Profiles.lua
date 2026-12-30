@@ -1,0 +1,433 @@
+-- Persistent player profiles | v0.10.0
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+
+local MachineData=require(script.Parent.MachineData)
+local A=require(script.Parent.AchievementData)
+local D=require(script.Parent.ArrivalData)
+local M=require(script.Parent.MonetizationData)
+local Profiles = {}
+Profiles.__index = Profiles
+
+function Profiles.new(config)
+    local self = setmetatable({}, Profiles)
+    self.config = config
+    self.persistent = not RunService:IsStudio() or config.SaveInStudio
+    self.store = self.persistent and DataStoreService:GetDataStore(config.DataStoreName) or nil
+    self.journal = self.persistent and DataStoreService:GetDataStore(config.TradeJournalName) or nil
+    self.records = {}
+    self.loading = {}
+    self.closing = false
+    return self
+end
+
+-- One-time migration; cleaning/saving/trading cannot replenish sold stock.
+local function grantStarterStock(data,c,value)
+    local prior=type(value)=="table" and value or {}
+    local function grant(id,quantity)
+        local item=c.Items[id]
+        if item and not item.Permit and not item.EarlyReward and not item.AttendanceReward and not item.AvatarReplica then
+            data.Inventory[id]=math.min(c.MaxItemCount,(data.Inventory[id] or 0)+quantity)
+        end
+    end
+    if prior.WCEStarterStockV1~=true then
+        grant("normal_shirt",4) grant("absurd_pants",2)
+    end
+    if prior.WCEVarietyStockV1~=true then
+        grant("questionable_shirt",2) grant("denim_jacket",2) grant("skater_pants",2)
+        grant("teal_shirt",2) grant("starburst_jacket",2)
+    end
+    data.WCEStarterStockV1=true
+    data.WCEVarietyStockV1=true
+end
+
+function Profiles:clean(value)
+    local c = self.config
+    local data = {Money = c.StartingMoney, OwnsHotel = false, Inventory = {}, Permits = {}, HotelGuests={}, Furnishings={}, Appearance={Wearing={},BodyColor="Native"}, Machines={}}
+    if type(value) ~= "table" then grantStarterStock(data,c,value) A.clean(data,nil) D.clean(data,nil) M.clean(data,nil) return data end
+    if type(value.Money) == "number" and value.Money == value.Money then
+        data.Money = math.clamp(math.floor(value.Money), 0, c.MaxMoney)
+    end
+    data.OwnsHotel = value.OwnsHotel == true
+    if type(value.Inventory) == "table" then
+        -- Retain unknown item IDs for future catalogue revisions; never expose invalid entries for sale.
+        for id, count in pairs(value.Inventory) do
+            if type(id) == "string" and #id <= 80 and type(count) == "number" and count == count then
+                local n = math.clamp(math.floor(count), 0, c.MaxItemCount)
+                if n > 0 then data.Inventory[id] = n end
+            end
+        end
+    end
+    if type(value.Permits) == "table" then
+        for id, status in pairs(value.Permits) do
+            if type(id) == "string" and #id <= 80 and (status == "Pending" or status == "Granted") then
+                data.Permits[id] = status
+            end
+        end
+    end
+    if type(value.HotelGuests)=="table" then
+        local n=0
+        for key,name in pairs(value.HotelGuests) do
+            local id=type(key)=="string" and tonumber(key)
+            if type(id)=="number" and id==id and id~=0 and id%1==0 and math.abs(id)<=9007199254740991
+                and type(name)=="string" and #name<=80 and n<c.HotelAccess.MaxTrusted then
+                data.HotelGuests[tostring(id)]=name n+=1
+            end
+        end
+    end
+    if type(value.Furnishings)=="table" then
+        local n=0
+        for id,p in pairs(value.Furnishings) do
+            if type(id)=="string" and #id<=80 and type(p)=="table" and type(p.Item)=="string" and #p.Item<=80
+                and type(p.Surface)=="string" and #p.Surface<=80
+                and type(p.X)=="number" and p.X%1==0 and math.abs(p.X)<=c.Decor.MaxIndex
+                and type(p.Z)=="number" and p.Z%1==0 and math.abs(p.Z)<=c.Decor.MaxIndex
+                and type(p.Rotation)=="number" and p.Rotation%1==0 and p.Rotation>=0 and p.Rotation<=3
+                and n<c.Decor.MaxPlaced then
+                data.Furnishings[id]={Item=p.Item,Surface=p.Surface,X=p.X,Z=p.Z,Rotation=p.Rotation}
+                n+=1
+            end
+        end
+    end
+    if type(value.Appearance)=="table" then
+        local a=value.Appearance
+        if type(a.Wearing)=="table" then
+            for _,slot in ipairs(c.Avatar.Slots) do
+                local item=a.Wearing[slot]
+                if type(item)=="string" and #item>0 and #item<=80 then data.Appearance.Wearing[slot]=item end
+            end
+        end
+        if type(a.BodyColor)=="string" and c.Avatar.BodyColors[a.BodyColor] then data.Appearance.BodyColor=a.BodyColor end
+    end
+    grantStarterStock(data,c,value)
+    data.Machines=MachineData.clean(c,value.Machines)
+    A.clean(data,value)
+    D.clean(data,value)
+    M.clean(data,value)
+    return data
+end
+
+-- Durable two-account transaction protocol. A PREPARING journal becomes exactly
+-- one immutable decision. Profiles are frozen until the decision is applied.
+function Profiles:owns(value, token)
+    return type(value) == "table" and type(value.Lock) == "table" and value.Lock.Token == token
+end
+function Profiles:decision(id, want)
+    local ok, result = pcall(function()
+        return self.journal:UpdateAsync("trade_" .. id, function(old)
+            if type(old) ~= "table" then return nil end
+            if old.State == "PREPARING" then
+                if want == "ABORT" or os.time() >= old.Expires then old.State = "ABORT"
+                elseif want == "COMMIT" then old.State = "COMMIT" end
+            end
+            return old
+        end)
+    end)
+    if ok and type(result) == "table" and (result.State == "COMMIT" or result.State == "ABORT") then
+        return result.State
+    end
+    return nil
+end
+function Profiles:prepare(record, id, after)
+    local before = self:clean(record.Data)
+    local ok, result = pcall(function()
+        return self.store:UpdateAsync(record.Key, function(old)
+            if not self:owns(old,record.Token) then return nil end
+            if old.Pending then
+                if old.Pending.Id == id then old.Lock.Expires=os.time()+self.config.LeaseSeconds return old end
+                return nil
+            end
+            return {Schema=2,Data=before,Pending={Id=id,After=after},
+                Lock={Token=record.Token,Expires=os.time()+self.config.LeaseSeconds}, LastTrade=old.LastTrade}
+        end)
+    end)
+    if ok and self:owns(result,record.Token) and result.Pending and result.Pending.Id==id then
+        record.LastSave=os.time()
+        return true
+    end
+    return false
+end
+function Profiles:finalize(record,id,decision)
+    local ok,result=pcall(function()
+        return self.store:UpdateAsync(record.Key,function(old)
+            if not self:owns(old,record.Token) then return nil end
+            if old.Pending then
+                if old.Pending.Id~=id then return nil end
+                local data=decision=="COMMIT" and old.Pending.After or old.Data
+                return {Schema=2,Data=self:clean(data),LastTrade={Id=id,Decision=decision},
+                    Lock={Token=record.Token,Expires=os.time()+self.config.LeaseSeconds}}
+            end
+            if decision=="ABORT" or (old.LastTrade and old.LastTrade.Id==id and old.LastTrade.Decision==decision) then
+                old.Lock.Expires=os.time()+self.config.LeaseSeconds
+                return old
+            end
+            return nil
+        end)
+    end)
+    if ok and self:owns(result,record.Token) and not result.Pending then
+        record.LastSave=os.time()
+        return result
+    end
+    return nil
+end
+function Profiles:abandon(record)
+    -- Never replace an uncertain account's data with an in-memory snapshot.
+    -- Clear only our lease, retaining any prepared transaction for recovery.
+    if not self.persistent then return end
+    pcall(function()
+        self.store:UpdateAsync(record.Key,function(old)
+            if not self:owns(old,record.Token) then return nil end
+            old.Lock=nil
+            return old
+        end)
+    end)
+end
+function Profiles:transaction(a,b,afterA,afterB)
+    local ra,rb=self.records[a],self.records[b]
+    if not ra or not rb or ra==rb or not self:get(a) or not self:get(b) or ra.Busy or rb.Busy then
+        return false,"Account busy; please try again."
+    end
+    if self.canPeer and (not self.canPeer(a) or not self.canPeer(b)) then return false,"Player transfers are unavailable for one participant." end
+    if not self.persistent then
+        ra.Data=self:clean(afterA) rb.Data=self:clean(afterB)
+        return true
+    end
+    if not self.config.AllowPersistentPeerSales then return false,"Persistent trading is disabled." end
+    ra.Busy=true rb.Busy=true ra.Frozen=true rb.Frozen=true
+    local id=HttpService:GenerateGUID(false)
+    local known=false
+    local attemptedPrepare=false
+    local committed=false
+    local success,err=pcall(function()
+        local created=self.journal:UpdateAsync("trade_"..id,function(old)
+            if old then return nil end
+            return {State="PREPARING",Expires=os.time()+self.config.TradeDecisionSeconds,A=a.UserId,B=b.UserId}
+        end)
+        if not created or created.State~="PREPARING" then
+            known=true return -- no account was prepared
+        end
+        attemptedPrepare=true
+        local first=self:prepare(ra,id,self:clean(afterA))
+        local second=first and self:prepare(rb,id,self:clean(afterB))
+        local decision=self:decision(id,first and second and "COMMIT" or "ABORT")
+        if not decision then return end
+        local fa=self:finalize(ra,id,decision)
+        local fb=self:finalize(rb,id,decision)
+        if not fa or not fb then return end
+        if decision=="COMMIT" then
+            ra.Data=self:clean(fa.Data) rb.Data=self:clean(fb.Data) committed=true
+        end
+        known=true
+    end)
+    if not success then warn("[WCE] Transfer interrupted:",err) end
+    if not attemptedPrepare then known=true end
+    ra.Busy=false rb.Busy=false
+    if known then
+        ra.Frozen=false rb.Frozen=false
+        return committed,committed and nil or "Transfer cancelled; no exchange occurred."
+    end
+    -- A request may have committed even if it timed out. Fail closed and recover
+    -- from the journal on next login; normal autosaves must never overwrite Pending.
+    ra.Uncertain=true rb.Uncertain=true ra.Closing=true rb.Closing=true
+    if a.Parent==Players then a:Kick("Transfer interrupted. Rejoin to recover your saved account.") end
+    if b.Parent==Players then b:Kick("Transfer interrupted. Rejoin to recover your saved account.") end
+    return false,"Transfer requires account recovery."
+end
+
+-- Atomic profile grant: receipt ID and the dollars share one UpdateAsync.
+-- Existing locks and trade freeze exclude competing purchase/save/transfer writes.
+function Profiles:creditReceipt(player,id,product,amount)
+    local r=self.records[player]
+    local d=self:get(player)
+    if not self.persistent or not r or not d or r.Busy then return false end
+    if d.Monetization.Invalid then return false end
+    if d.Monetization.Receipts[id] then return d.Monetization.Receipts[id]==product,false end
+    local snapshot=self:clean(d)
+    local valid,new=M.credit(snapshot,self.config,id,product,amount)
+    if not valid or not new then return false end
+    r.Busy=true r.Frozen=true
+    local ok,result=pcall(function()
+        return self.store:UpdateAsync(r.Key,function(old)
+            if not self:owns(old,r.Token) or old.Pending then return nil end
+            local saved=self:clean(old.Data)
+            if saved.Monetization.Invalid then return nil end
+            -- The same receipt is never applied again, even if delivery is retried.
+            if saved.Monetization.Receipts[id] then
+                if saved.Monetization.Receipts[id]~=product then return nil end
+                old.Lock.Expires=os.time()+self.config.LeaseSeconds
+                return old
+            end
+            -- Reject any unexpected divergent durable receipt history.
+            for key,pid in pairs(saved.Monetization.Receipts) do
+                if snapshot.Monetization.Receipts[key]~=pid then return nil end
+            end
+            return {Schema=2,Data=snapshot,LastTrade=old.LastTrade,
+                Lock={Token=r.Token,Expires=os.time()+self.config.LeaseSeconds}}
+        end)
+    end)
+    if ok and self:owns(result,r.Token) and not result.Pending
+        and type(result.Data)=="table" and type(result.Data.Monetization)=="table"
+        and type(result.Data.Monetization.Receipts)=="table" and result.Data.Monetization.Receipts[id]==product then
+        local cleaned,confirmed=pcall(self.clean,self,result.Data)
+        if cleaned and not confirmed.Monetization.Invalid and confirmed.Monetization.Receipts[id]==product then
+            r.Data=confirmed r.LastSave=os.time() r.Frozen=false r.Busy=false
+            if self.onSaved then pcall(self.onSaved,player,r.Data) end
+            return true,true
+        end
+    end
+    -- No normal autosave may overwrite an uncertain payment. Release only lease.
+    r.Uncertain=true r.Closing=true r.Busy=false
+    warn("[WCE] Cash receipt unresolved:",player.UserId,product,id)
+    if player.Parent==Players then player:Kick("Your purchase is pending. Rejoin to recover your account; do not buy it again.") end
+    return false
+end
+
+function Profiles:load(player)
+    if self.closing or self.loading[player] or self.records[player] then return false end
+    self.loading[player] = true
+    local token = HttpService:GenerateGUID(false)
+    local key = "player_" .. player.UserId
+    local data
+    local acquired
+    if not self.persistent then
+        data = self:clean(nil)
+    else
+        for attempt = 1, 6 do
+            if self.closing or player.Parent ~= Players then break end
+            local ok, result = pcall(function()
+                return self.store:UpdateAsync(key, function(old)
+                    local value = type(old) == "table" and old or {}
+                    local lock = value.Lock
+                    if type(lock) == "table" and lock.Token ~= token
+                        and type(lock.Expires) == "number" and lock.Expires > os.time() then
+                        return nil
+                    end
+                    return {Schema = 2, Data = self:clean(value.Data), Pending=value.Pending, LastTrade=value.LastTrade, Lock = {
+                        Token = token, Expires = os.time() + self.config.LeaseSeconds,
+                    }}
+                end)
+            end)
+            if ok and type(result) == "table" and result.Lock and result.Lock.Token == token then
+                acquired={Key=key,Token=token}
+                if result.Pending then
+                    local record={Key=key,Token=token,LastSave=os.time()}
+                    local id=result.Pending.Id
+                    local decision=type(id)=="string" and self:decision(id,nil)
+                    if decision then
+                        local resolved=self:finalize(record,id,decision)
+                        if resolved then data=self:clean(resolved.Data) break end
+                    end
+                else
+                    data = self:clean(result.Data)
+                    break
+                end
+            end
+            if not ok then warn("[WCE] Profile load failed:", player.UserId, result) end
+            task.wait(math.min(attempt * 2, 8))
+        end
+    end
+    self.loading[player] = nil
+    if not data then
+        if acquired then self:abandon(acquired) end
+        if player.Parent == Players then player:Kick("Your convention account could not be loaded safely. Please rejoin shortly.") end
+        return false
+    end
+    local record = {Data = data, Key = key, Token = token, LastSave = os.time(), Busy = false, Closing = false}
+    self.records[player] = record
+    if self.closing or player.Parent ~= Players then
+        self:release(player)
+        return false
+    end
+    return true
+end
+
+function Profiles:get(player)
+    local record = self.records[player]
+    if record and not record.Closing and not record.Frozen and not self.closing then
+        if not self.persistent or os.time() - record.LastSave < self.config.LeaseSeconds - 15 then
+            return record.Data
+        end
+    end
+    return nil
+end
+
+function Profiles:write(player, record, release)
+    if not self.persistent then return true end
+    local data = self:clean(record.Data) -- snapshot before yielding
+    local ok, result = pcall(function()
+        return self.store:UpdateAsync(record.Key, function(old)
+            if not self:owns(old,record.Token) or old.Pending then
+                return nil -- a stale server must never overwrite another server's profile
+            end
+            local value = {Schema = 2, Data = data, LastTrade=old.LastTrade}
+            if not release then
+                value.Lock = {Token = record.Token, Expires = os.time() + self.config.LeaseSeconds}
+            end
+            return value
+        end)
+    end)
+    if ok and type(result) == "table" and ((release and result.Lock == nil)
+        or (not release and type(result.Lock) == "table" and result.Lock.Token == record.Token)) then
+        record.LastSave = os.time()
+        -- Derived board entries only follow a confirmed profile write.
+        if self.onSaved then
+            local ok,err=pcall(self.onSaved,player,data)
+            if not ok then warn("[WCE] Board enqueue failed:",err) end
+        end
+        return true
+    end
+    if ok then
+        record.Closing = true
+        if player.Parent == Players then player:Kick("Your account session changed. Please rejoin.") end
+        return false, "lock lost"
+    end
+    warn("[WCE] Profile save failed:", player.UserId, result)
+    return false, "request failed"
+end
+
+function Profiles:autosave()
+    for player, record in pairs(self.records) do
+        if not record.Busy and not record.Closing then
+            if os.time() - record.LastSave >= self.config.LeaseSeconds - 15 and self.persistent then
+                record.Closing = true
+                if player.Parent == Players then player:Kick("Account saving is unavailable. Please rejoin shortly.") end
+            else
+                record.Busy = true
+                task.spawn(function()
+                    self:write(player, record, false)
+                    record.Busy = false
+                end)
+            end
+        end
+    end
+end
+
+function Profiles:release(player)
+    local record = self.records[player]
+    if not record or record.Releasing then return end
+    record.Releasing = true
+    record.Closing = true
+    while record.Busy do task.wait(0.15) end
+    if record.Uncertain then
+        self:abandon(record)
+    else
+        for attempt = 1, 3 do
+            local ok, reason = self:write(player, record, true)
+            if ok or reason == "lock lost" then break end
+            task.wait(attempt)
+        end
+    end
+    if self.records[player] == record then self.records[player] = nil end
+end
+
+function Profiles:shutdown()
+    self.closing = true
+    for player in pairs(self.records) do task.spawn(function() self:release(player) end) end
+    local deadline = os.clock() + 25
+    while (next(self.records) or next(self.loading)) and os.clock() < deadline do
+        task.wait(0.15)
+    end
+end
+return Profiles

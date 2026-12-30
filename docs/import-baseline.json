@@ -1,0 +1,496 @@
+{
+  "source": "WorstConventionEver.rbxl",
+  "placeFileSha256": "ab84a98fef131aae4c2cf5bd1c882f19582ecc2693eacaf020115ee3230cb48a",
+  "gameVersion": "v1.1.6",
+  "scripts": [
+    {
+      "studioPath": "ReplicatedStorage/WCE/Config",
+      "className": "ModuleScript",
+      "file": "src/shared/Config.lua",
+      "sourceBytes": 20356,
+      "sha256": "19c74af92c4e5eb2ffda6f63651f19c576fa477c396de22663cdb27594c65d56"
+    },
+    {
+      "studioPath": "ReplicatedStorage/WCE/HatKitCatalog",
+      "className": "ModuleScript",
+      "file": "src/shared/HatKitCatalog.lua",
+      "sourceBytes": 2886,
+      "sha256": "b61d0efd4fcd7d8b47b8992e0e21ff3afe280315b9502a9e0972a07a0b2b6871"
+    },
+    {
+      "studioPath": "ReplicatedStorage/WCE/JobMenus",
+      "className": "ModuleScript",
+      "file": "src/shared/JobMenus.lua",
+      "sourceBytes": 4260,
+      "sha256": "a821f48992288338f78b7697c73aa62d138fd862c165cb51d1cb3487d0d578d1"
+    },
+    {
+      "studioPath": "ReplicatedStorage/WCE/WeaponKitCatalog",
+      "className": "ModuleScript",
+      "file": "src/shared/WeaponKitCatalog.lua",
+      "sourceBytes": 686,
+      "sha256": "05d9ac6595066ef359aecf9477c6c829514f040857b731f826cad55b53d3be4e"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/AchievementData",
+      "className": "ModuleScript",
+      "file": "src/server/AchievementData.lua",
+      "sourceBytes": 4506,
+      "sha256": "da16e80fa6d4063b14dabc2a6d8b010e0095d5b9e0070d9737c2cbbc23289ead"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Actors",
+      "className": "ModuleScript",
+      "file": "src/server/Actors.lua",
+      "sourceBytes": 6396,
+      "sha256": "fb34a649ff4a934599243d244167adea8fa3d350b235758acc0f05a0c54d14a7"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/ArrivalData",
+      "className": "ModuleScript",
+      "file": "src/server/ArrivalData.lua",
+      "sourceBytes": 5480,
+      "sha256": "a5fc0f3e09d5b8191ab0f319d785e7f02bfc110586bf0e18e7b39e6d87e104fd"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Attendance",
+      "className": "ModuleScript",
+      "file": "src/server/Attendance.lua",
+      "sourceBytes": 13531,
+      "sha256": "38c32a2b1c0ed94d6b3c2ec8b156fbc28b50ba50cb93908b08ee856160043111"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Avatar",
+      "className": "ModuleScript",
+      "file": "src/server/Avatar.lua",
+      "sourceBytes": 10530,
+      "sha256": "71ea5993e5d9a61bc425bd97bbddd6457c9317eb7c7a535404a1ed69a5bd71f0"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/BadgeCatalog",
+      "className": "ModuleScript",
+      "file": "src/server/BadgeCatalog.lua",
+      "sourceBytes": 4495,
+      "sha256": "b2dbb4d06d9eaf2c801cc4036c693788ff8b45661767300499d153a22d39d82d"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Badges",
+      "className": "ModuleScript",
+      "file": "src/server/Badges.lua",
+      "sourceBytes": 7312,
+      "sha256": "55f7f95f363149caf33cd77490df12dd76b80ba5d229057648846ccb7f98a252"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/BoothPresentation",
+      "className": "ModuleScript",
+      "file": "src/server/BoothPresentation.lua",
+      "sourceBytes": 25715,
+      "sha256": "9b2fe32f4c83bdfcc0bc2ac11830455dcd384f5ce22a5e7990ade6ab90f31a83"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Booths",
+      "className": "ModuleScript",
+      "file": "src/server/Booths.lua",
+      "sourceBytes": 37887,
+      "sha256": "5251a377772d88740ca536d87a6261c2f70a90806c464dab7545f9175b79fa9f"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Chaos",
+      "className": "ModuleScript",
+      "file": "src/server/Chaos.lua",
+      "sourceBytes": 10701,
+      "sha256": "a7080e35a07f366edd58ee0ab56f0124db156cb66771e948b9411b7c8252769f"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/ClassicClothing",
+      "className": "ModuleScript",
+      "file": "src/server/ClassicClothing.lua",
+      "sourceBytes": 6758,
+      "sha256": "9c78ca7ce35f46f55c381ce1d7c20407d91069cba3c441183c52c2037ed27040"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Commerce",
+      "className": "ModuleScript",
+      "file": "src/server/Commerce.lua",
+      "sourceBytes": 15191,
+      "sha256": "c6c667ded0ae063a1bd5718474ab03a683402394502db5c8d18c65998acc6afd"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CounterAccess",
+      "className": "ModuleScript",
+      "file": "src/server/CounterAccess.lua",
+      "sourceBytes": 1299,
+      "sha256": "a1e35b859d0761ce557b55349555271c0acd17b8915708fa82d7d394ed4561b2"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdAnimation",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdAnimation.lua",
+      "sourceBytes": 7308,
+      "sha256": "94e95c8e37b40d331787452157c66a216db27e98466d6884ab9833b79f6fbcb5"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdFloorPolicy",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdFloorPolicy.lua",
+      "sourceBytes": 4679,
+      "sha256": "90a020cb6b2656752006a7e190df7acc27acded401d3157482f6613d915f116a"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdGround",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdGround.lua",
+      "sourceBytes": 7533,
+      "sha256": "1abd88effc5fb48015ab2c9a55b6e64405c98eefeeb3418ec1fb6f0b3501f71a"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdNavigation",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdNavigation.lua",
+      "sourceBytes": 9849,
+      "sha256": "dcdbfc086a32c76747ba5b60a9cf81a4497439fd5762e3c2f70cdcd35df846e8"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdTraffic",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdTraffic.lua",
+      "sourceBytes": 6557,
+      "sha256": "380be2842c4344fb3a6b8ad8724208dcd125701c3d84d277bbd19e0e8e440c81"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/CrowdTuning",
+      "className": "ModuleScript",
+      "file": "src/server/CrowdTuning.lua",
+      "sourceBytes": 2553,
+      "sha256": "ec216936809a134d3773219ab28989f18a2964ceaf5aba6fbb43f17722854cbf"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/EarlyRoster",
+      "className": "ModuleScript",
+      "file": "src/server/EarlyRoster.lua",
+      "sourceBytes": 2399,
+      "sha256": "cc225b118725c9faf4346cbd46d21b4868d1a8af2094a1c5788f6714cbc7062d"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/ElevatorQueue",
+      "className": "ModuleScript",
+      "file": "src/server/ElevatorQueue.lua",
+      "sourceBytes": 1003,
+      "sha256": "023992109b734cbc6ff6210d1a05cba2ea431644665e2e71780db5fca708f49e"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Elevators",
+      "className": "ModuleScript",
+      "file": "src/server/Elevators.lua",
+      "sourceBytes": 19890,
+      "sha256": "fbd3a98a1b477d8df78d885035cb5fd17c23f67ab0b77905634f44cd9bac1f74"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/EventAudio",
+      "className": "ModuleScript",
+      "file": "src/server/EventAudio.lua",
+      "sourceBytes": 1163,
+      "sha256": "b1a0183b838b267bf9f98bfa41a03e1d9930016d30e49cd6a245f14db6f8da6c"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/EventMobiles",
+      "className": "ModuleScript",
+      "file": "src/server/EventMobiles.lua",
+      "sourceBytes": 11024,
+      "sha256": "0b7fd6cdb6d6b2ff2f11c3f3c13b3531046bc46d2666cd421f4ac7384ea36a12"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/EventPursuit",
+      "className": "ModuleScript",
+      "file": "src/server/EventPursuit.lua",
+      "sourceBytes": 2929,
+      "sha256": "76ca4cfdcd6add547ac16eae81ec4fb7f46599e6646d0f40766ef369490462a9"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/ExactAssets",
+      "className": "ModuleScript",
+      "file": "src/server/ExactAssets.lua",
+      "sourceBytes": 45230,
+      "sha256": "4ae3f8fe30f169168b24f5a9b45bdfd403ed6fb9e26704868a2c646d213fbeef"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/FireProps",
+      "className": "ModuleScript",
+      "file": "src/server/FireProps.lua",
+      "sourceBytes": 4318,
+      "sha256": "948fe41f2d8a5d146829ef8009645c1838039723ddfbb66c3d0f5ef2411604a6"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Furniture",
+      "className": "ModuleScript",
+      "file": "src/server/Furniture.lua",
+      "sourceBytes": 11953,
+      "sha256": "182fc05a1d28933b02890ae69b3e2ef4d450dd3b617de11d0a8c4e9802032ba5"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/HatKitSetup",
+      "className": "ModuleScript",
+      "file": "src/server/HatKitSetup.lua",
+      "sourceBytes": 8594,
+      "sha256": "e71be45ece016e65f28de16c0c442fae15bec4c5ab58eff50bac87cfb4f4f7cf"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Hotel",
+      "className": "ModuleScript",
+      "file": "src/server/Hotel.lua",
+      "sourceBytes": 12358,
+      "sha256": "32901cab20b12c75c90290d08a03ceb739c8e9a2a88e6d91cc53e383da840c6d"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Identity",
+      "className": "ModuleScript",
+      "file": "src/server/Identity.lua",
+      "sourceBytes": 6201,
+      "sha256": "4712e877ddef80cc3c8993fd102444cab07895efeaede312e91e3a4a1fd08332"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Jobs",
+      "className": "ModuleScript",
+      "file": "src/server/Jobs.lua",
+      "sourceBytes": 16602,
+      "sha256": "469ed929db406ed71d6971b97dceeebb423b33c118f8979fd65f1295c6374281"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MachineData",
+      "className": "ModuleScript",
+      "file": "src/server/MachineData.lua",
+      "sourceBytes": 4020,
+      "sha256": "0c9392ab9b58aa0e74b3494759c1cb895105f18b96faa14483d43ee0868c8553"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Machines",
+      "className": "ModuleScript",
+      "file": "src/server/Machines.lua",
+      "sourceBytes": 32201,
+      "sha256": "f9ebac41212a70f8668e2e0a85c01223e3f49fcaf9c1c1623b13c5e74bba34ef"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Main",
+      "className": "Script",
+      "file": "src/server/Main.server.lua",
+      "sourceBytes": 22620,
+      "sha256": "1da5f41a819ddcea5cd3189c47b7e6a8f2816496c01b060bf1a4a519519b505c",
+      "disabled": false,
+      "runContext": "Legacy"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MapOpportunities",
+      "className": "ModuleScript",
+      "file": "src/server/MapOpportunities.lua",
+      "sourceBytes": 16792,
+      "sha256": "dc97bb65d615cd83e049c358931a3f71163decdf662b461401bf262bc24a165f"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MerchGear",
+      "className": "ModuleScript",
+      "file": "src/server/MerchGear.lua",
+      "sourceBytes": 24927,
+      "sha256": "39e743754d6bdd6ec67798fe726a8aecc9707a852f786741e05efacd78f6a8fd"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MerchantArt",
+      "className": "ModuleScript",
+      "file": "src/server/MerchantArt.lua",
+      "sourceBytes": 130,
+      "sha256": "705f5121f5f52aa59fd099ab4eff5147f27b85b813a9918d57748872a545690f"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MiniEvents",
+      "className": "ModuleScript",
+      "file": "src/server/MiniEvents.lua",
+      "sourceBytes": 13630,
+      "sha256": "79fdd25d9ef1431b8ba8a74f1caea1564a532d65f8306065ee4331a97f7528a0"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Monetization",
+      "className": "ModuleScript",
+      "file": "src/server/Monetization.lua",
+      "sourceBytes": 14327,
+      "sha256": "27bfca3689991d22425e9493a98c2cedff5d343dfe90460daf8fda588f88681c"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MonetizationCatalog",
+      "className": "ModuleScript",
+      "file": "src/server/MonetizationCatalog.lua",
+      "sourceBytes": 1271,
+      "sha256": "580d3d52beecf78e50ef56de075f670e7c2aef1a2ac93b798895700aa14b8478"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/MonetizationData",
+      "className": "ModuleScript",
+      "file": "src/server/MonetizationData.lua",
+      "sourceBytes": 2831,
+      "sha256": "db300068a06def3732979e8062514063ee8e70a155ceb224a4ad92cfc68b7935"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/NPCUse",
+      "className": "ModuleScript",
+      "file": "src/server/NPCUse.lua",
+      "sourceBytes": 485,
+      "sha256": "9ab7099e4b75debbc61d1097c2419b628cc20801a92478f49d6f3ddd6dfa2313"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/NPCs",
+      "className": "ModuleScript",
+      "file": "src/server/NPCs.lua",
+      "sourceBytes": 21774,
+      "sha256": "80c5277f37017b6332bb932c843dea55fe1b31cc02d183f7688eeefcb74d9a6a"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Panels",
+      "className": "ModuleScript",
+      "file": "src/server/Panels.lua",
+      "sourceBytes": 18636,
+      "sha256": "d85321d8500fd9ced01954a664cb6b029c2e1a202c7b1706e22c8fa429affc5e"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Permits",
+      "className": "ModuleScript",
+      "file": "src/server/Permits.lua",
+      "sourceBytes": 3430,
+      "sha256": "13dbf2797ad9ae075a6f90d15fbd942b867c7ab0b377b57ab32374633e70bb57"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Profiles",
+      "className": "ModuleScript",
+      "file": "src/server/Profiles.lua",
+      "sourceBytes": 19481,
+      "sha256": "c95ad3a7401a86f69d010dcf25df97c5bde09664d375c9312231b5dbfba766f9"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/RagdollRules",
+      "className": "ModuleScript",
+      "file": "src/server/RagdollRules.lua",
+      "sourceBytes": 2356,
+      "sha256": "a7e96c8d37e29da1f6033f205dd2a91623ae0dc1e12353ba3cd9c472836d8941"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Ragdolls",
+      "className": "ModuleScript",
+      "file": "src/server/Ragdolls.lua",
+      "sourceBytes": 17766,
+      "sha256": "22155bf090cd2dd40a9e9003b448a67505e3bb2fe66961d317b47c3daf76b3bc"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/RigChoice",
+      "className": "ModuleScript",
+      "file": "src/server/RigChoice.lua",
+      "sourceBytes": 5311,
+      "sha256": "af6ad75363da816621efe6cc44d0e3977df63b2dab3b019756e77090aa71d72f"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Shops",
+      "className": "ModuleScript",
+      "file": "src/server/Shops.lua",
+      "sourceBytes": 11673,
+      "sha256": "9abe2282db4c84b5b24759c5cbc44295eda9ad2ec159341363d9742ca1535bdc"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/SiteSetup",
+      "className": "ModuleScript",
+      "file": "src/server/SiteSetup.lua",
+      "sourceBytes": 21333,
+      "sha256": "eaaf17ae3492e9e259e0a3a23e7819c2c046fdc994bd630e9e5898252ec37e70"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/SoloCrowd",
+      "className": "ModuleScript",
+      "file": "src/server/SoloCrowd.lua",
+      "sourceBytes": 17949,
+      "sha256": "c8e3582e969f9da67114c4cd4f96ae4b4c1a5e04aaabce0bc2fe3d6846bfe88e"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Staff",
+      "className": "ModuleScript",
+      "file": "src/server/Staff.lua",
+      "sourceBytes": 8457,
+      "sha256": "5e7279c6199a9972af9e2c71464154a286efdddd35bbf01b5ed034890b45ebc7"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/StaffAccess",
+      "className": "ModuleScript",
+      "file": "src/server/StaffAccess.lua",
+      "sourceBytes": 2865,
+      "sha256": "49e5559dde9b2ddf7c37a6825eb00f4ebc8debd1f1e552a70cc03e9d5b120840"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/StandRestock",
+      "className": "ModuleScript",
+      "file": "src/server/StandRestock.lua",
+      "sourceBytes": 13116,
+      "sha256": "d15774178a767266696a28f034dc0b37d2ec5a32e187095f5be46114bd508b69"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/StandRules",
+      "className": "ModuleScript",
+      "file": "src/server/StandRules.lua",
+      "sourceBytes": 1526,
+      "sha256": "f07f1345ab9b5922c099c62bfd5937be7115e6a3f68ef4891a9148b3d531e7e4"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/StandSetup",
+      "className": "ModuleScript",
+      "file": "src/server/StandSetup.lua",
+      "sourceBytes": 8490,
+      "sha256": "90f4ecf12e21005788c94b3ed78b61db9bfc88b7cf77c88ef48dc68b72dcf31e"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Trades",
+      "className": "ModuleScript",
+      "file": "src/server/Trades.lua",
+      "sourceBytes": 6470,
+      "sha256": "4e1afb0eb3171e7902d0ebbaf95aba2d477587819e8193e532db1d0b3759fbb2"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Util",
+      "className": "ModuleScript",
+      "file": "src/server/Util.lua",
+      "sourceBytes": 3787,
+      "sha256": "2f056f06b121eab42fef518c159be09def0ba8ee3c81468ae5f50ca009bc0031"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/WeaponAnimations",
+      "className": "ModuleScript",
+      "file": "src/server/WeaponAnimations.lua",
+      "sourceBytes": 2292,
+      "sha256": "ff4f97356430b055d830d2bab96a3923fcbde7ded43d8489ac8a96da33c28e9b"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/WeaponKitSetup",
+      "className": "ModuleScript",
+      "file": "src/server/WeaponKitSetup.lua",
+      "sourceBytes": 9299,
+      "sha256": "6bb41f9052484d38f505771d2f1d6a0ff71e1369d22a40de67ee78bb3f14e2e2"
+    },
+    {
+      "studioPath": "ServerScriptService/WCE/Welcome",
+      "className": "ModuleScript",
+      "file": "src/server/Welcome.lua",
+      "sourceBytes": 11290,
+      "sha256": "a2ae64d20ef0ab8e2d9396e757f1c6d45f3018bd32ddf99cfb53c5bf67f142b0"
+    },
+    {
+      "studioPath": "StarterPlayer/StarterPlayerScripts/WCE_Client",
+      "className": "LocalScript",
+      "file": "src/client/WCE_Client.client.lua",
+      "sourceBytes": 132835,
+      "sha256": "6dcf544252eb1e36fa1fa8093d0a0ecb9fb83388e23e4d00f8a2a3436ad5bbbe",
+      "disabled": false,
+      "runContext": "Legacy"
+    },
+    {
+      "studioPath": "StarterPlayer/StarterPlayerScripts/WCE_InteractionSFX",
+      "className": "LocalScript",
+      "file": "src/client/WCE_InteractionSFX.client.lua",
+      "sourceBytes": 3982,
+      "sha256": "10800905660b33f446d0e0768b00569bc7cb6855bb40dd2696a1c343c92e56b3",
+      "disabled": false,
+      "runContext": "Legacy"
+    }
+  ]
+}

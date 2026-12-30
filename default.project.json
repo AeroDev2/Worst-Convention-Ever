@@ -1,0 +1,310 @@
+{
+  "name": "Worst Convention Ever",
+  "servePort": 34872,
+  "serveAddress": "127.0.0.1",
+  "emitLegacyScripts": true,
+  "tree": {
+    "$className": "DataModel",
+    "$ignoreUnknownInstances": true,
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "WCE": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Config": {
+          "$path": "src/shared/Config.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "HatKitCatalog": {
+          "$path": "src/shared/HatKitCatalog.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "JobMenus": {
+          "$path": "src/shared/JobMenus.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WeaponKitCatalog": {
+          "$path": "src/shared/WeaponKitCatalog.lua",
+          "$ignoreUnknownInstances": true
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "WCE": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "AchievementData": {
+          "$path": "src/server/AchievementData.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Actors": {
+          "$path": "src/server/Actors.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ArrivalData": {
+          "$path": "src/server/ArrivalData.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Attendance": {
+          "$path": "src/server/Attendance.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Avatar": {
+          "$path": "src/server/Avatar.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "BadgeCatalog": {
+          "$path": "src/server/BadgeCatalog.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Badges": {
+          "$path": "src/server/Badges.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "BoothPresentation": {
+          "$path": "src/server/BoothPresentation.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Booths": {
+          "$path": "src/server/Booths.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Chaos": {
+          "$path": "src/server/Chaos.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ClassicClothing": {
+          "$path": "src/server/ClassicClothing.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Commerce": {
+          "$path": "src/server/Commerce.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CounterAccess": {
+          "$path": "src/server/CounterAccess.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdAnimation": {
+          "$path": "src/server/CrowdAnimation.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdFloorPolicy": {
+          "$path": "src/server/CrowdFloorPolicy.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdGround": {
+          "$path": "src/server/CrowdGround.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdNavigation": {
+          "$path": "src/server/CrowdNavigation.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdTraffic": {
+          "$path": "src/server/CrowdTraffic.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CrowdTuning": {
+          "$path": "src/server/CrowdTuning.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "EarlyRoster": {
+          "$path": "src/server/EarlyRoster.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ElevatorQueue": {
+          "$path": "src/server/ElevatorQueue.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Elevators": {
+          "$path": "src/server/Elevators.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "EventAudio": {
+          "$path": "src/server/EventAudio.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "EventMobiles": {
+          "$path": "src/server/EventMobiles.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "EventPursuit": {
+          "$path": "src/server/EventPursuit.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ExactAssets": {
+          "$path": "src/server/ExactAssets.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "FireProps": {
+          "$path": "src/server/FireProps.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Furniture": {
+          "$path": "src/server/Furniture.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "HatKitSetup": {
+          "$path": "src/server/HatKitSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Hotel": {
+          "$path": "src/server/Hotel.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Identity": {
+          "$path": "src/server/Identity.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Jobs": {
+          "$path": "src/server/Jobs.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MachineData": {
+          "$path": "src/server/MachineData.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Machines": {
+          "$path": "src/server/Machines.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Main": {
+          "$path": "src/server/Main.server.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MapOpportunities": {
+          "$path": "src/server/MapOpportunities.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MerchGear": {
+          "$path": "src/server/MerchGear.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MerchantArt": {
+          "$path": "src/server/MerchantArt.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MiniEvents": {
+          "$path": "src/server/MiniEvents.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Monetization": {
+          "$path": "src/server/Monetization.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MonetizationCatalog": {
+          "$path": "src/server/MonetizationCatalog.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MonetizationData": {
+          "$path": "src/server/MonetizationData.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "NPCUse": {
+          "$path": "src/server/NPCUse.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "NPCs": {
+          "$path": "src/server/NPCs.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Panels": {
+          "$path": "src/server/Panels.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Permits": {
+          "$path": "src/server/Permits.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Profiles": {
+          "$path": "src/server/Profiles.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "RagdollRules": {
+          "$path": "src/server/RagdollRules.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Ragdolls": {
+          "$path": "src/server/Ragdolls.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "RigChoice": {
+          "$path": "src/server/RigChoice.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Shops": {
+          "$path": "src/server/Shops.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "SiteSetup": {
+          "$path": "src/server/SiteSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "SoloCrowd": {
+          "$path": "src/server/SoloCrowd.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Staff": {
+          "$path": "src/server/Staff.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "StaffAccess": {
+          "$path": "src/server/StaffAccess.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "StandRestock": {
+          "$path": "src/server/StandRestock.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "StandRules": {
+          "$path": "src/server/StandRules.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "StandSetup": {
+          "$path": "src/server/StandSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Trades": {
+          "$path": "src/server/Trades.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Util": {
+          "$path": "src/server/Util.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WeaponAnimations": {
+          "$path": "src/server/WeaponAnimations.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WeaponKitSetup": {
+          "$path": "src/server/WeaponKitSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Welcome": {
+          "$path": "src/server/Welcome.lua",
+          "$ignoreUnknownInstances": true
+        }
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
+        "WCE_Client": {
+          "$path": "src/client/WCE_Client.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_InteractionSFX": {
+          "$path": "src/client/WCE_InteractionSFX.client.lua",
+          "$ignoreUnknownInstances": true
+        }
+      }
+    }
+  }
+}

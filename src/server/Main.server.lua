@@ -1,0 +1,419 @@
+-- Worst Convention Ever | bootstrap v1.1.6
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
+local Config = require(ReplicatedStorage:WaitForChild("WCE"):WaitForChild("Config"))
+local U = require(script.Parent.Util)
+local Profiles = require(script.Parent.Profiles)
+local Hotel = require(script.Parent.Hotel)
+local Commerce = require(script.Parent.Commerce)
+local Chaos = require(script.Parent.Chaos)
+local Staff = require(script.Parent.Staff)
+local Permits = require(script.Parent.Permits)
+local Trades = require(script.Parent.Trades)
+local NPCs = require(script.Parent.NPCs)
+local Booths = require(script.Parent.Booths)
+local Panels = require(script.Parent.Panels)
+local useHandlers = require(script.Parent.NPCUse)
+local Furniture=require(script.Parent.Furniture)
+local Avatar=require(script.Parent.Avatar)
+local Shops=require(script.Parent.Shops)
+local Jobs=require(script.Parent.Jobs)
+local Machines=require(script.Parent.Machines)
+local Badges=require(script.Parent.Badges)
+local BadgeCatalog=require(script.Parent.BadgeCatalog)
+local A=require(script.Parent.AchievementData)
+local Attendance=require(script.Parent.Attendance)
+local Welcome=require(script.Parent.Welcome)
+local MiniEvents=require(script.Parent.MiniEvents)
+local Opportunities=require(script.Parent.MapOpportunities)
+local MerchantArt=require(script.Parent.MerchantArt)
+local Gear=require(script.Parent.MerchGear)
+local SoloCrowd=require(script.Parent.SoloCrowd)
+local Monetization=require(script.Parent.Monetization)
+local MonetizationCatalog=require(script.Parent.MonetizationCatalog)
+local StaffAccess=require(script.Parent.StaffAccess)
+local Ragdolls=require(script.Parent.Ragdolls)
+local Elevators=require(script.Parent.Elevators)
+local ClassicClothing=require(script.Parent.ClassicClothing)
+local Identity=require(script.Parent.Identity)
+local JobMenus=require(ReplicatedStorage.WCE:WaitForChild("JobMenus"))
+Players.CharacterAutoLoads=true
+Players.RespawnTime=0
+local function ensure(parent, name, class)
+    local obj = parent:FindFirstChild(name)
+    if obj then assert(obj:IsA(class),name .. " must be a " .. class) return obj end
+    obj = Instance.new(class)
+    obj.Name = name obj.Parent = parent
+    return obj
+end
+local shared = ReplicatedStorage.WCE
+local remote = ensure(shared,"Gameplay","RemoteEvent")
+local base = ensure(workspace,"WCEMap","Folder")
+local map = {}
+for _, name in ipairs({"ReceptionDesks","HotelRooms","MoneySpawns","HatSpawns","DealerBuyers","DealerZones",
+    "FireTargets","FloodZones","Staff","StaffPatrols","ExtinguisherStations","MisconductTriggers",
+    "MerchandiseSpawns","PermitDesks","DealerStands","NPCShoppers","PanelAttendees","PanelStages","MerchandiseShops","JobSites","Machines","MachineSpots","WelcomeDesks","WelcomeBuyers","TimeBoards","MiniEvents","SoloNPCSpawns","SoloWalkPoints","StaffAreas","Elevators"}) do
+    map[name] = ensure(base,name,"Folder")
+    -- Runtime opportunity setup reports its own availability after geometry checks.
+    local auto={MoneySpawns=true,FireTargets=true,FloodZones=true,ExtinguisherStations=true,MiniEvents=true,Staff=true,StaffPatrols=true}
+    if #map[name]:GetChildren() == 0 and not auto[name] then U.warn("No assets yet in WCEMap/" .. name) end
+end
+
+local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,
+    runtime=ensure(workspace,"WCE_Runtime","Folder")}
+function ctx:send(player, kind, payload)
+    if player and player.Parent == Players then remote:FireClient(player,kind,payload) end
+end
+function ctx:notice(player,message) self:send(player,"Notice",message) end
+function ctx:broadcast(kind,payload) remote:FireAllClients(kind,payload) end
+function ctx:announce(message) self:broadcast("Announcement",message) end
+function ctx:state(player)
+    local data = self.profiles:get(player)
+    if not data then return end
+    if self.gear then self.gear:sync(player,data) end
+    A.peak(data)
+    local room = self.hotel and self.hotel.assignments[player]
+    local inventory = {}
+    for id,count in pairs(data.Inventory) do
+        if Config.Items[id] then inventory[id]=count end
+    end
+    local placedCount=0 for _ in pairs(data.Furnishings) do placedCount+=1 end
+    self:send(player,"State",{Money=data.Money,OwnsHotel=data.OwnsHotel,Room=room and room.Id or nil,
+        Inventory=inventory,ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
+end
+
+ctx.clothing=ClassicClothing.new(ctx)
+ctx.hasArt=MerchantArt.ready
+ctx.assetReady=MerchantArt.itemReady
+ctx.assetId=MerchantArt.idFor
+local artOK,artErr=pcall(MerchantArt.prepare,ctx)
+if not artOK then U.warn("Merch art preparation recovered: "..tostring(artErr)) end
+-- Restocking is optional, never a prerequisite for player profiles,
+-- circulation, hotel, events, or the rest of the gameplay server.
+local restockOK,restockResult=pcall(function()
+    return require(script.Parent.StandRestock).new(ctx)
+end)
+if restockOK then
+    ctx.restock=restockResult
+else
+    U.warn("StandRestock initialization failed; continuing without personal restock: "..tostring(restockResult))
+end
+-- Install optional visual templates on PUBLIC pickup markers. Keep all prompts separate from artwork.
+local visualRoot = shared:FindFirstChild("Assets")
+local hats = visualRoot and visualRoot:FindFirstChild("Hats")
+local merchandise=visualRoot and visualRoot:FindFirstChild("Merchandise")
+local pickupNodes=map.HatSpawns:GetChildren()
+for _,node in ipairs(map.MerchandiseSpawns:GetChildren()) do table.insert(pickupNodes,node) end
+for _, node in ipairs(pickupNodes) do
+    local item = Config.Items[node:GetAttribute("ItemId")]
+    local template = item and ((merchandise and merchandise:FindFirstChild(item.Template)) or (hats and hats:FindFirstChild(item.Template)))
+    local exactId=MerchantArt.idFor(item)
+    if exactId then
+        local displays=visualRoot and visualRoot:FindFirstChild("StandDisplays")
+        template=displays and displays:FindFirstChild(node:GetAttribute("ItemId"))
+        if not template or template:GetAttribute("WCE_SourceAssetId")~=exactId or template:GetAttribute("WCE_AssetRevision")~=2 then template=nil end
+    end
+    if node:IsA("BasePart") and item and ctx.assetReady(item) and not (item.EarlyReward or item.AttendanceReward or item.AvatarReplica) and template and template.Archivable and (template:IsA("Model") or template:IsA("BasePart")) then
+        local visual = template:Clone()
+        if not visual then continue end
+        visual.Name = "WCE_HatVisual"
+        for _, desc in ipairs(visual:GetDescendants()) do
+            if desc:IsA("LuaSourceContainer") or desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then desc:Destroy() end
+            if desc:IsA("BasePart") then desc.Anchored=true desc.CanCollide=false desc.CanTouch=false desc.CanQuery=false end
+        end
+        if visual:IsA("BasePart") then visual.Anchored=true visual.CanCollide=false visual.CanTouch=false visual.CanQuery=false end
+        visual:PivotTo(node.CFrame)
+        visual.Parent=node
+    end
+end
+ctx.identity=Identity.new(ctx)
+ctx.ragdolls=Ragdolls.new(ctx)
+ctx.hotel=Hotel.new(ctx)
+ctx.furniture=Furniture.new(ctx)
+ctx.avatar=Avatar.new(ctx)
+local rigOK,rigModule=pcall(function() return require(script.Parent.RigChoice).new(ctx) end)
+if rigOK then ctx.rigs=rigModule else U.warn("Optional rig switching disabled: "..tostring(rigModule)) end
+-- Use registered room volumes if available. Keep all other startup systems
+-- independent of this optional edit/runtime map integration.
+local siteOK,siteResult=pcall(function()
+    local sites=require(script.Parent.SiteSetup)
+    ctx.siteSetup=sites
+    sites.hidePreviews(base)
+end)
+if not siteOK then U.warn("Panel room registration recovered: "..tostring(siteResult)) end
+-- Add only runtime fallback markers before services snapshot the map.
+local opportunityOK,opportunityPoints=pcall(Opportunities.setup,ctx)
+if not opportunityOK then U.warn("Opportunity setup recovered: "..tostring(opportunityPoints)) end
+-- Static art and layouts must already exist in the saved Edit-mode map.
+if ctx.siteSetup then
+    local ok,err=pcall(ctx.siteSetup.reportServices,base)
+    if not ok then U.warn("Service verification: "..tostring(err)) end
+end
+ctx.commerce=Commerce.new(ctx)
+ctx.shops=Shops.new(ctx)
+ctx.chaos=Chaos.new(ctx)
+ctx.staff=Staff.new(ctx)
+if opportunityOK then Opportunities.staffFallback(ctx,opportunityPoints) end
+ctx.permits=Permits.new(ctx)
+ctx.trades=Trades.new(ctx)
+ctx.npcs=NPCs.new(ctx)
+ctx.gear=Gear.new(ctx)
+local namedOK,namedCount=pcall(function() return require(script.Parent.StandSetup).registerNamedLarge() end)
+if not namedOK then U.warn("Named large stand registration recovered: "..tostring(namedCount))
+elseif namedCount>0 then print("[WCE Stand] "..namedCount.." named large tables ready.") end
+ctx.booths=Booths.new(ctx)
+ctx.panels=Panels.new(ctx)
+ctx.jobs=Jobs.new(ctx,JobMenus)
+ctx.machines=Machines.new(ctx)
+ctx.badges=Badges.new(ctx,BadgeCatalog)
+ctx.attendance=Attendance.new(ctx)
+ctx.welcome=Welcome.new(ctx)
+ctx.miniEvents=MiniEvents.new(ctx)
+ctx.soloCrowd=SoloCrowd.new(ctx)
+ctx.monetization=Monetization.new(ctx,MonetizationCatalog)
+ctx.staffAccess=StaffAccess.new(ctx)
+ctx.elevators=Elevators.new(ctx)
+function ctx.npcUse(rig,target,humanoid)
+    if ctx.gear and ctx.gear:npcAttack(rig,target,humanoid) then return true end
+    for id,count in pairs(rig.Owned) do
+        local handler=count>0 and useHandlers[id]
+        if handler then
+            local ok,used=pcall(handler,rig,target,humanoid)
+            if ok and used==true then return true end
+        end
+    end
+    return false
+end
+
+-- Server-only extension point. Other server scripts may award cash, grant items or report misconduct.
+local api = ensure(ServerStorage,"WCE_API","Folder")
+local economy = ensure(api,"Economy","BindableFunction")
+economy.OnInvoke = function(operation,player,value,amount)
+    if typeof(player)~="Instance" or not player:IsA("Player") then return false end
+    local data=ctx.profiles:get(player)
+    if not data then return false end
+    if operation=="AwardMoney" or operation=="SpendMoney" then
+        if not U.integer(value,1,Config.MaxMoney) then return false end
+        local nextMoney=data.Money+(operation=="AwardMoney" and value or -value)
+        if nextMoney<0 or nextMoney>Config.MaxMoney then return false end
+        data.Money=nextMoney
+    elseif operation=="GrantItem" then
+        if not U.str(value) or not Config.Items[value] or (Config.Items[value].EarlyReward or Config.Items[value].AttendanceReward or Config.Items[value].AvatarReplica) or not U.integer(amount,1,Config.MaxItemCount) then return false end
+        local count=(data.Inventory[value] or 0)+amount
+        if count>Config.MaxItemCount then return false end
+        data.Inventory[value]=count
+    elseif operation=="ReportMisconduct" then
+        if not U.str(value) then return false end
+        ctx.staff:report(player,value) return true
+    elseif operation=="CompletePermitMission" then
+        if not U.str(value) then return false end
+        return ctx.permits:complete(player,value)
+    elseif operation=="GetMoney" then return data.Money
+    else return false end
+    ctx:state(player)
+    return true
+end
+
+-- Studio-only diagnostics. No network remote and no production grant path.
+if game:GetService("RunService"):IsStudio() then
+    -- Studio server command bar only. No RemoteEvent, no published grant,
+    -- and no modifications to persistent profiles.
+    local debugMerch=ensure(api,"DebugMerch","BindableFunction")
+    debugMerch.OnInvoke=function(operation,player)
+        if operation=="Status" then
+            local counts={Hat=0,Weapon=0}
+            for id,item in pairs(Config.Items) do
+                if counts[item.Category]~=nil then
+                    local valid=MerchantArt.itemReady(item)
+                    if valid then counts[item.Category]+=1 end
+                    print("[WCE DebugMerch] "..item.Category.." "..id.." "..(valid and "READY" or "MISSING").." | "..item.Name)
+                end
+            end
+            print("[WCE DebugMerch] Hats="..counts.Hat.." Weapons="..counts.Weapon)
+            return counts
+        elseif operation=="TestLicense" then
+            if Config.SaveInStudio or ctx.profiles.persistent then return false,"Test grants disabled on persistent profiles." end
+            if typeof(player)~="Instance" or not player:IsA("Player") or player.Parent~=Players then return false,"Select connected player." end
+            local data=ctx.profiles:get(player)
+            if not data then return false,"Account not ready." end
+            for _,id in ipairs({"garments","medieval_armor","medieval_weapons"}) do data.Permits[id]="Granted" end
+            data.Money=math.max(data.Money,2000)
+            ctx:state(player)
+            return true,"Disposable profile only: test permits and at least $2000. Buy from actual wholesale counter."
+        end
+        return false,"Unknown debug merchandise operation."
+    end
+    local debugEvents=ensure(api,"DebugEvents","BindableFunction")
+    debugEvents.OnInvoke=function(kind)
+        if kind=="AssetStatus" then return MerchantArt.status() end
+        if kind=="Fire" then
+            if not MerchantArt.ready("Extinguisher") then return false,"Exact extinguisher asset 62077247 missing." end
+            for _,part in ipairs(ctx.chaos.targets) do
+                if ctx.chaos:fire(part) then return true,part:GetFullName() end
+            end
+            return false,"No available real fire prop."
+        elseif kind=="Flood" then
+            for _,part in ipairs(ctx.chaos.floodZones) do
+                if ctx.chaos:flood(part) then return true,part:GetFullName() end
+            end
+            return false,"No available flood zone."
+        elseif kind=="Outfit" or kind=="Chase" or kind=="Spill" then
+            if kind=="Chase" and not (MerchantArt.ready("Wizard") and MerchantArt.ready("Knight") and MerchantArt.ready("ClassicSword")) then return false,"Exact wizard, knight or sword asset missing; check AssetStatus." end
+            for _,p in ipairs(Players:GetPlayers()) do
+                local site=ctx.miniEvents:siteFor(p,kind,os.clock())
+                if site and ctx.miniEvents:start(site,os.clock()) then return true,site.Model.Name end
+            end
+            return false,"No site ready (or no hidden, physically clear NPC entrance)."
+        elseif kind=="CashCount" then
+            local count=0 for _,drops in pairs(ctx.commerce.cash) do for _,drop in pairs(drops) do
+                if drop.Expires>os.clock() then count+=1 end
+            end end
+            return count,Config.Money.GlobalCap
+        end
+        return false,"Unknown event."
+    end
+end
+
+-- Trusted server-only character physics API.
+local physicsAPI=ensure(api,"Ragdoll","BindableFunction")
+physicsAPI.OnInvoke=function(operation,model,seconds)
+    if typeof(model)~="Instance" or not model:IsA("Model") then return false end
+    if operation=="Knockdown" then return ctx.ragdolls:knockdown(model,seconds) end
+    if operation=="ResetFall" then ctx.ragdolls:resetFall(model) return true end
+    return false
+end
+-- Trusted server scripts can extend the achievement catalog without new remotes.
+local achievementAPI=ensure(api,"Achievements","BindableFunction")
+achievementAPI.OnInvoke=function(operation,player,event,amount)
+    if operation~="Record" or typeof(player)~="Instance" or not player:IsA("Player") or not U.str(event)
+        or not U.integer(amount,1,10000) then return false end
+    local known=false
+    for _,def in pairs(BadgeCatalog.Definitions) do
+        if type(def)=="table" and def.Kind~="Early" and def.Event==event then known=true break end
+    end
+    if not known or event=="Join" then return false end
+    return A.add(ctx.profiles:get(player),event,amount)
+end
+
+local rate = {}
+remote.OnServerEvent:Connect(function(player,action,a,b,d)
+    if not U.str(action) then return end
+    local now=os.clock()
+    local r=rate[player] or {Time=now,Tokens=12}
+    rate[player]=r
+    r.Tokens=math.min(12,r.Tokens+(now-r.Time)*5)
+    r.Time=now
+    if r.Tokens<1 then return end
+    r.Tokens-=1
+    if action=="Ready" then
+        ctx:state(player)
+        ctx:send(player,"Clock",ctx.hour)
+        ctx.hotel:status(player,true)
+        if ctx.profiles:get(player) then
+            ctx.commerce:syncCash(player)
+            local panelOK,panelErr=pcall(ctx.panels.syncPlayer,ctx.panels,player)
+            if not panelOK then U.warn("Panel room sync recovered: "..tostring(panelErr)) end
+            ctx.welcome:send(player) ctx.attendance:send(player)
+        end
+        return
+    end
+    if not ctx.profiles:get(player) then ctx:notice(player,"Your account is still loading.") return end
+    if U.isDown(player.Character) then
+        -- Always permit explicit cleanup/cancel on a downed player; never allow
+        -- another paid or item transaction while the character is incapacitated.
+        if action=="JobAction" and type(a)=="table" and a.Action=="Leave shift" then ctx.jobs:act(player,a)
+        elseif action=="MachineAction" and type(a)=="table" and a.Action=="Close" then ctx.machines:act(player,a)
+        elseif action=="PanelCancel" then ctx.panels:cancel(player,a) end
+        return
+    end
+    if action=="ElevatorRequest" then ctx.elevators:act(player,a,b)
+    elseif action=="Monetization" then ctx.monetization:act(player,a,b)
+    elseif action=="GuideAction" then ctx.welcome:act(player,a,b)
+    elseif action=="ClaimRoom" then ctx.hotel:claim(player,a)
+    elseif action=="CollectCash" then ctx.commerce:collect(player,a)
+    elseif action=="SellItem" then ctx.commerce:sell(player,a)
+    elseif action=="TradeOffer" then ctx.trades:offer(player,a,b,d)
+    elseif action=="ReplyOffer" then ctx.trades:reply(player,a,b)
+    elseif action=="ApplyPermit" then ctx.permits:apply(player,a)
+    elseif action=="ApplyOnlinePermit" then ctx.permits:apply(player,a,true)
+    elseif action=="OpenWholesale" then ctx.shops:openOnline(player)
+    elseif action=="BuyCategory" then ctx.shops:buyCategory(player,a,b,d)
+    elseif action=="OpenOwnedStand" then ctx.booths:openOwned(player)
+    elseif action=="StockBoothCategory" then ctx.booths:stockCategory(player,a,b)
+    elseif action=="ClaimBooth" then ctx.booths:claim(player,a)
+    elseif action=="RestockBooth" then ctx.booths:restock(player,a)
+    elseif action=="RestockBoothCategory" then ctx.booths:restockCategory(player,a)
+    elseif action=="ListBoothCategory" then ctx.booths:listCategory(player,a)
+    elseif action=="ClearBoothCategory" then ctx.booths:clearCategory(player,a)
+    elseif action=="ListBooth" then ctx.booths:list(player,a,b)
+    elseif action=="CloseBooth" then ctx.booths:close(player)
+    elseif action=="BuyBooth" then ctx.booths:buy(player,a,b)
+    elseif action=="PanelDirectory" then ctx.panels:directory(player,a,b=="Refresh")
+    elseif action=="StartPanel" then ctx.panels:start(player,a,b,d)
+    elseif action=="AttendPanel" then ctx.panels:attend(player,a)
+    elseif action=="PanelCancel" then ctx.panels:cancel(player,a)
+    elseif action=="PanelAnswer" then ctx.panels:answer(player,a,b,d)
+    elseif action=="PanelReact" then ctx.panels:react(player,a,b)
+    elseif action=="HotelGuest" then ctx.hotel:guest(player,a,b)
+    elseif action=="RoomManage" then local r=ctx.hotel:control(player) if r then ctx.hotel:showControl(player,r) end
+    elseif action=="OpenDecor" then ctx.furniture:open(player)
+    elseif action=="DecorPlace" then ctx.furniture:place(player,a)
+    elseif action=="DecorStore" then ctx.furniture:store(player,a)
+    elseif action=="ShopBuy" then ctx.shops:buy(player,a,b)
+    elseif action=="RigToggle" then
+        if ctx.rigs then ctx.rigs:request(player,a) else ctx:send(player,"RigStatus",{Busy=false}) ctx:notice(player,"Rig switching unavailable.") end
+    elseif action=="GearToggle" then ctx.gear:toggle(player,a)
+    elseif action=="GearEquip" then ctx.gear:take(player,a)
+    elseif action=="StandPickup" then ctx.booths:pickupDisplay(player,a)
+    elseif action=="AvatarWear" then ctx.avatar:wear(player,a,b)
+    elseif action=="AvatarColor" then ctx.avatar:setColor(player,a)
+    elseif action=="JobAction" then ctx.jobs:act(player,a)
+    elseif action=="MachineAction" then ctx.machines:act(player,a)
+    end
+end)
+
+local function playerAdded(player)
+    if ctx.profiles:load(player) then
+        ctx.monetization:join(player)
+        ctx.badges:join(player)
+        ctx.attendance:join(player)
+        ctx.welcome:join(player)
+        ctx.miniEvents:join(player)
+        ctx.avatar:watch(player)
+        if ctx.rigs then ctx.rigs:watch(player) end
+        ctx.gear:join(player)
+        ctx:state(player)
+        ctx.hotel:status(player,true)
+        ctx:send(player,"Clock",ctx.hour)
+        ctx:notice(player,"Welcome to a convention of unspecified purpose.")
+    end
+end
+Players.PlayerRemoving:Connect(function(player)
+    -- A malformed asset or one failing teardown must not stop other cleanup
+    -- or keep a profile lease held. Each cleanup is independent.
+    for _,name in ipairs({"gear","elevators","monetization","attendance","miniEvents","welcome","badges","machines","jobs","panels","booths","trades","permits","avatar","furniture","shops","hotel","commerce","chaos","staff"}) do
+        local ok,err=pcall(function() ctx[name]:remove(player) end)
+        if not ok then U.warn("Cleanup "..name.." failed: "..tostring(err)) end
+    end
+    if ctx.rigs then ctx.rigs:remove(player) end
+    rate[player]=nil
+    ctx.profiles:release(player)
+end)
+Players.PlayerAdded:Connect(playerAdded)
+for _, player in ipairs(Players:GetPlayers()) do task.spawn(playerAdded,player) end
+task.spawn(function()
+    while true do task.wait(Config.SaveInterval) ctx.profiles:autosave() end
+end)
+game:BindToClose(function() ctx.profiles:shutdown() end)
+task.spawn(function()
+    local start=os.clock()
+    while true do
+        ctx.hour=(Config.InitialHour+(os.clock()-start)*24/(Config.DayMinutes*60))%24
+        Lighting.ClockTime=ctx.hour
+        ctx:broadcast("Clock",ctx.hour)
+        task.wait(1)
+    end
+end)
+print("[WCE] " .. Config.Version .. " started. Persistent profiles: " .. tostring(ctx.profiles.persistent))

@@ -1,0 +1,339 @@
+-- WCE v1.1.6 | Room context and automatic audience membership.
+local U=require(script.Parent.Util)
+local A=require(script.Parent.AchievementData)
+local HttpService=game:GetService("HttpService")
+local Players=game:GetService("Players")
+local Panels={}
+Panels.__index=Panels
+local function present(p,stage,part,radius,checkLOS)
+    if U.isDown(p.Character) then return false end
+    local root=U.root(p)
+    if not root then return false end
+    -- Explicit room boundaries are authoritative. A host can stand anywhere
+    -- inside the real room; no invisible-marker hunt or counter-side check.
+    if stage.Room then return U.inside(stage.Room,root.Position) end
+    return U.near(p,part,radius) and (not checkLOS or U.canInteract(p,part,radius))
+end
+local function roomName(stage)
+    return (stage.Model.Name:gsub("PanelRoom%s*(%d+)","Panel Room %1"))
+end
+local function attendance(panel)
+    local npc,players=0,0
+    for r in pairs(panel.NPCs) do
+        if r.Panel==panel and r.PanelArrived and r.Root and r.Seat and (r.Root.Position-r.Seat).Magnitude<=5
+            and (not panel.Stage.Room or U.inside(panel.Stage.Room,r.Root.Position)) then npc+=1 end
+    end
+    for p in pairs(panel.Attendees) do
+        if present(p,panel.Stage,panel.Stage.Audience,panel.AudienceRadius or 35,false) then players+=1 end
+    end
+    return npc,players
+end
+function Panels.new(ctx)
+    local self=setmetatable({ctx=ctx,stages={},sessions={},hosts={},cooldowns={},roomContext={},rng=Random.new()},Panels)
+    local models=U.children(ctx.map.PanelStages)
+    table.sort(models,function(a,b) return a.Name<b.Name end)
+    for _,model in ipairs(models) do
+        local host,audience=U.part(model,"Host"),U.part(model,"Audience")
+        if model:IsA("Model") and host and audience then
+            local ref=model:FindFirstChild("Room")
+            local room=ref and ref:IsA("ObjectValue") and U.part(ref.Value)
+            local stage={Id=#self.stages+1,Model=model,Host=host,Audience=audience,Room=room,Seats={}}
+            local seats=model:FindFirstChild("Seats")
+            for _,part in ipairs(U.children(seats)) do if part:IsA("BasePart") then table.insert(stage.Seats,part) end end
+            table.sort(stage.Seats,function(a,b) return a.Name<b.Name end)
+            table.insert(self.stages,stage)
+            -- Real room volume drives both attendance and the screen action.
+            -- Remove only legacy WCE panel prompts on our own stage markers.
+            for _,marker in ipairs({host,audience}) do
+                for _,child in ipairs(marker:GetChildren()) do
+                    if child:IsA("ProximityPrompt") and child.Name=="WCEPrompt"
+                        and (child.ActionText=="Host a panel" or child.ActionText=="Attend panel") then child:Destroy() end
+                end
+            end
+        else U.warn("Panel stage needs Host and Audience parts: "..model.Name) end
+    end
+    task.spawn(function()
+        while not ctx.profiles.closing do
+            task.wait(.25)
+            local ok,err=pcall(function() self:tick() end)
+            if not ok and os.clock()>=(self.WarnAt or 0) then self.WarnAt=os.clock()+10 U.warn("Panel tick recovered: "..tostring(err)) end
+        end
+    end)
+    return self
+end
+function Panels:block(p)
+    if not self.ctx.profiles:get(p) then return "Your account is still loading." end
+    if not U.root(p) or U.isDown(p.Character) then return "Stand up before hosting a panel." end
+    if self.hosts[p] then return "You already have a panel in progress." end
+    if self.ctx.jobs and self.ctx.jobs.shifts[p] then return "End your work shift before hosting." end
+    if self.ctx.machines and self.ctx.machines.attempts[p] then return "Finish or cancel the claw attempt first." end
+    local wait=math.ceil((self.cooldowns[p] or 0)-os.clock())
+    if wait>0 then return "Host again in "..wait.."s.",wait end
+end
+function Panels:directory(p,preferred,refresh)
+    if not self.ctx.profiles:get(p) then return end
+    local root=U.root(p)
+    local rooms={}
+    local best,bestScore=nil,math.huge
+    local blocked,wait=self:block(p)
+    for i,stage in ipairs(self.stages) do
+        local active=stage.Active
+        local here=present(p,stage,stage.Host,self.ctx.config.InteractionDistance+2,true)
+        local dist=root and math.floor((root.Position-stage.Host.Position).Magnitude+.5) or nil
+        local npc,players=0,0
+        if active then npc,players=attendance(active) end
+        local record={Id=i,Name=roomName(stage),Here=here,Busy=active~=nil,Distance=dist,
+            Position=stage.Host.Position,RoomCFrame=stage.Room and stage.Room.CFrame,RoomSize=stage.Room and stage.Room.Size,
+            Host=active and active.Host.DisplayName,Topic=active and active.Topic.Name,
+            Gathering=active and active.Gathering==true,NPCs=npc,Players=players,
+            CanHost=here and not active and not blocked,CanAttend=active~=nil and active.Host~=p
+                and present(p,stage,stage.Audience,self.ctx.config.Panel.AudienceRadius,false)}
+        table.insert(rooms,record)
+        local score=(here and -200000 or 0)+(active and 100000 or 0)+(dist or 99999)
+        if score<bestScore then best,bestScore=i,score end
+    end
+    if not U.integer(preferred,1,#rooms) then preferred=best or (#rooms>0 and 1 or nil) end
+    self.ctx:send(p,refresh and "PanelDirectoryUpdate" or "Panel",{Kind="PanelHost",Rooms=rooms,Preferred=preferred,Blocked=blocked,Cooldown=wait or 0})
+end
+function Panels:showAudience(panel,p)
+    local npc,players=attendance(panel)
+    self.ctx:send(p,"PanelAttending",{Kind="PanelAudience",Id=panel.Id,Topic=panel.Topic.Name,Host=panel.Host.DisplayName,
+        Room=roomName(panel.Stage),Round=panel.Round,Failures=panel.Failures,Cheer=panel.Cheer,Boo=panel.Boo,
+        Gathering=panel.Gathering==true,NPCs=npc,Players=players,Reacted=panel.Reacted[tostring(p.UserId)]~=nil})
+end
+function Panels:attend(p,stageId)
+    if not self.ctx.profiles:get(p) or not U.integer(stageId,1,#self.stages) then return end
+    local stage=self.stages[stageId]
+    local active=stage.Active
+    if not active then self.ctx:notice(p,"No panel is taking place in "..roomName(stage)..".") return end
+    if active.Host==p or self.hosts[p] then return end
+    if not present(p,stage,stage.Audience,self.ctx.config.Panel.AudienceRadius,false) then
+        self.ctx:notice(p,"Enter "..roomName(stage).." to attend.") return
+    end
+    -- One spectator membership at a time. Votes remain one per UserId.
+    for _,s in ipairs(self.stages) do if s.Active and s~=stage and s.Active.Attendees[p] then
+        s.Active.Attendees[p]=nil self.ctx:send(p,"PanelEnded",s.Active.Id)
+    end end
+    if not active.Attendees[p] then active.Attendees[p]=true self:showAudience(active,p) end
+end
+-- Only server-observed occupancy grants membership. An active panel starts
+-- counting players already in its room as well as later arrivals.
+function Panels:updateRooms(only,force)
+    self.roomContext=self.roomContext or {}
+    for _,p in ipairs(only and {only} or Players:GetPlayers()) do
+        local chosen,dist=nil,math.huge
+        local root=U.root(p)
+        if root and self.ctx.profiles:get(p) and not U.isDown(p.Character) then
+            for _,stage in ipairs(self.stages) do
+                -- Legacy stages without a room volume use their nearby visible
+                -- approach, not the whole audience radius through a wall.
+                if present(p,stage,stage.Host,self.ctx.config.InteractionDistance+2,true) then
+                    local d=(root.Position-stage.Host.Position).Magnitude
+                    if d<dist then chosen,dist=stage,d end
+                end
+            end
+        end
+        local active=chosen and chosen.Active
+        for _,stage in ipairs(self.stages) do
+            local panel=stage.Active
+            if panel and panel.Attendees[p] and (panel~=active or self.hosts[p] or panel.Host==p) then
+                panel.Attendees[p]=nil self.ctx:send(p,"PanelEnded",panel.Id)
+            end
+        end
+        if active and active.Host~=p and not self.hosts[p] and (force or not active.Attendees[p]) then
+            active.Attendees[p]=true self:showAudience(active,p)
+        end
+        local available=chosen~=nil and active==nil and not self.hosts[p]
+        local key=chosen and (tostring(chosen.Id)..":"..tostring(available)) or ""
+        if self.roomContext[p]~=key then
+            self.roomContext[p]=key
+            self.ctx:send(p,"PanelRoomContext",chosen and {Id=chosen.Id,Name=roomName(chosen),Available=available} or {Available=false})
+        end
+    end
+end
+function Panels:syncPlayer(p)
+    self.roomContext=self.roomContext or {}
+    self.roomContext[p]=nil
+    self:updateRooms(p,true)
+end
+function Panels:refresh(panel)
+    local npc,players=attendance(panel)
+    for p in pairs(panel.Attendees) do
+        if present(p,panel.Stage,panel.Stage.Audience,self.ctx.config.Panel.AudienceRadius,false) then
+            self.ctx:send(p,"AudienceUpdate",{Id=panel.Id,Round=panel.Round,Failures=panel.Failures,
+                Cheer=panel.Cheer,Boo=panel.Boo,Gathering=panel.Gathering==true,NPCs=npc,Players=players,
+                Reacted=panel.Reacted[tostring(p.UserId)]~=nil})
+        else panel.Attendees[p]=nil self.ctx:send(p,"PanelEnded",panel.Id) end
+    end
+    self.ctx:send(panel.Host,"PanelAttendance",{Id=panel.Id,NPCs=npc,Players=players})
+end
+function Panels:invite(panel)
+    local ok,err=pcall(function() self.ctx.npcs:invite(panel) end)
+    if not ok then U.warn("Panel audience invitation recovered: "..tostring(err)) end
+end
+function Panels:start(p,index,permitId,stageId)
+    local ctx,c=self.ctx,self.ctx.config
+    local data=ctx.profiles:get(p)
+    if not data then return end
+    local stage
+    if stageId~=nil then
+        if not U.integer(stageId,1,#self.stages) then ctx:notice(p,"Choose a valid panel room.") return end
+        stage=self.stages[stageId]
+    else
+        -- Legacy physical prompt callers remain supported. GUI uses explicit
+        -- server-issued room index, never an arbitrary client Instance.
+        local session=self.sessions[p]
+        if session and session.Expires>=os.clock() then stage=session.Stage end
+    end
+    if not stage then ctx:notice(p,"Open Panels and choose a room.") return end
+    if not U.integer(index,1,#c.Panel.Topics) then ctx:notice(p,"Choose a panel topic.") return end
+    if not present(p,stage,stage.Host,c.InteractionDistance+2,true) then
+        ctx:notice(p,"Enter "..roomName(stage).." before starting your panel.") return
+    end
+    if stage.Active then ctx:notice(p,roomName(stage).." is already occupied. Choose another room.") return end
+    local blocked=self:block(p)
+    if blocked then ctx:notice(p,blocked) return end
+    local topic=c.Panel.Topics[index]
+    if permitId~=nil then
+        local permit=U.str(permitId) and c.Permits[permitId]
+        if not permit or data.Permits[permitId]~="Pending" or permit.MissionKind~="PanelSuccess" or not permit.Topic then
+            ctx:notice(p,"Apply for that permit at the permit office before hosting its certification panel.") return
+        end
+        topic=permit.Topic
+    end
+    if type(topic.Cues)~="table" or #topic.Cues==0 then ctx:notice(p,"This topic is not configured.") return end
+    local gather=math.max(0,c.Panel.GatherSeconds or 0)
+    local panel={Id=HttpService:GenerateGUID(false),Stage=stage,Host=p,Character=p.Character,Topic=topic,PermitId=permitId,
+        Rejected={},NextInvite=os.clock()+(c.Panel.InviteRetry or 5),NextRefresh=0,AudienceRadius=c.Panel.AudienceRadius,
+        Round=0,Failures=0,NPCs={},Attendees={},Reacted={},Cheer=0,Boo=0,Gathering=gather>0,
+        StartAt=workspace:GetServerTimeNow()+gather}
+    -- No yield before claiming the room. Multiple clients cannot start the
+    -- same room or duplicate a permit/reward.
+    stage.Active=panel self.hosts[p]=panel self.sessions[p]=nil
+    ctx:announce(p.DisplayName.." is hosting "..panel.Topic.Name.." at "..roomName(stage)..".")
+    self:invite(panel)
+    self:updateRooms()
+    if panel.Gathering then
+        local npc,players=attendance(panel)
+        ctx:send(p,"PanelGather",{Id=panel.Id,Topic=topic.Name,Room=roomName(stage),EndsAt=panel.StartAt,
+            Rounds=c.Panel.Rounds,Steps=c.Panel.Steps,MaxFailures=c.Panel.MaxFailures,Reward=c.Panel.Reward,
+            Permit=permitId and c.Permits[permitId].Name,NPCs=npc,Players=players})
+    else self:round(panel) end
+end
+function Panels:round(panel)
+    if panel.Stage.Active~=panel then return end
+    local c=self.ctx.config.Panel
+    panel.Gathering=false panel.Round+=1
+    local sequence={}
+    for _=1,c.Steps do table.insert(sequence,self.rng:NextInteger(1,#panel.Topic.Cues)) end
+    panel.Sequence=sequence
+    panel.RevealAt=workspace:GetServerTimeNow()+c.RevealSeconds
+    panel.Deadline=panel.RevealAt+c.AnswerSeconds
+    panel.Waiting=true
+    local npc,players=attendance(panel)
+    self.ctx:send(panel.Host,"PanelRound",{Id=panel.Id,Topic=panel.Topic.Name,Room=roomName(panel.Stage),Round=panel.Round,
+        Rounds=c.Rounds,Failures=panel.Failures,MaxFailures=c.MaxFailures,Sequence=sequence,Cues=panel.Topic.Cues,
+        RevealAt=panel.RevealAt,Deadline=panel.Deadline,NPCs=npc,Players=players})
+    self:refresh(panel)
+end
+function Panels:result(panel,correct)
+    if not panel.Waiting or panel.Stage.Active~=panel then return end
+    panel.Waiting=false
+    if not correct then panel.Failures+=1 end
+    local c=self.ctx.config.Panel
+    self:refresh(panel)
+    if panel.Failures>c.MaxFailures then self:finish(panel,false,"The audience lost patience.")
+    elseif panel.Round>=c.Rounds then self:finish(panel,true)
+    else
+        local delay=c.FeedbackSeconds or 1.25
+        self.ctx:send(panel.Host,"PanelFeedback",{Id=panel.Id,Round=panel.Round,Correct=correct,Failures=panel.Failures,
+            EndsAt=workspace:GetServerTimeNow()+delay})
+        task.delay(delay,function() self:round(panel) end)
+    end
+end
+function Panels:answer(p,id,round,answer)
+    local panel=self.hosts[p]
+    local c=self.ctx.config.Panel
+    if not panel or panel.Id~=id or panel.Round~=round or not panel.Waiting or workspace:GetServerTimeNow()<panel.RevealAt
+        or workspace:GetServerTimeNow()>panel.Deadline+(c.AnswerGrace or 0)
+        or not present(p,panel.Stage,panel.Stage.Host,c.StageRadius,false) or p.Character~=panel.Character then return end
+    if type(answer)~="table" or #answer~=#panel.Sequence then return end
+    local correct=true
+    for i,expected in ipairs(panel.Sequence) do
+        if not U.integer(answer[i],1,#panel.Topic.Cues) or answer[i]~=expected then correct=false end
+    end
+    if self.ctx.attendance then self.ctx.attendance:touch(p) end
+    self:result(panel,correct)
+end
+function Panels:react(p,id,positive)
+    if type(positive)~="boolean" then return end
+    for _,stage in ipairs(self.stages) do
+        local panel=stage.Active
+        if panel and panel.Id==id and panel.Attendees[p] and not panel.Reacted[tostring(p.UserId)]
+            and present(p,stage,stage.Audience,self.ctx.config.Panel.AudienceRadius,false) then
+            panel.Reacted[tostring(p.UserId)]=true
+            if positive then panel.Cheer+=1 else panel.Boo+=1 end
+            self:refresh(panel) return
+        end
+    end
+end
+function Panels:finish(panel,success,reason,quiet)
+    if panel.Stage.Active~=panel then return end
+    local cancelled=not success and panel.Gathering==true
+    local ctx,c=self.ctx,self.ctx.config
+    panel.Stage.Active=nil self.hosts[panel.Host]=nil
+    self.cooldowns[panel.Host]=os.clock()+c.Panel.HostCooldown
+    panel.Waiting=false panel.Gathering=false
+    local ok,err=pcall(function() ctx.npcs:endPanel(panel,not success and not cancelled) end)
+    if not ok then U.warn("Panel cleanup recovered: "..tostring(err)) end
+    ctx:send(panel.Host,"PanelEnded",panel.Id)
+    for p in pairs(panel.Attendees) do
+        ctx:send(p,"PanelEnded",panel.Id)
+        ctx:notice(p,success and "The panel ended without incident. Disturbing." or cancelled and "The panel was cancelled." or "The audience has filed a physical complaint.")
+    end
+    local data=ctx.profiles:get(panel.Host)
+    local reward,approved=0,nil
+    if success and data then
+        reward=math.min(c.Panel.Reward,c.MaxMoney-data.Money)
+        data.Money+=reward A.add(data,"PanelSuccess",1)
+        -- Only the explicitly chosen certification qualifies its permit.
+        if panel.PermitId and ctx.permits:panelSuccess(panel.Host,panel.PermitId) then approved=c.Permits[panel.PermitId].Name end
+        ctx:state(panel.Host)
+    elseif not success and not cancelled and data then A.add(data,"PanelFailure",1) end
+    if not quiet then
+        local headline=success and ("Successful panel! +$"..reward..(approved and " • Permit approved!" or ""))
+            or cancelled and "Panel cancelled before the demonstration. No reward." or "Panel failed. The audience demands a refund in violence."
+        ctx:send(panel.Host,"PanelResult",{Id=panel.Id,Success=success,Cancelled=cancelled,Topic=panel.Topic.Name,Reward=reward,
+            Approved=approved,Reason=reason,Headline=headline,Failures=panel.Failures,Round=panel.Round})
+    end
+end
+function Panels:cancel(p,id)
+    local panel=self.hosts[p]
+    if panel and panel.Id==id then self:finish(panel,false,"You abandoned the panel.") end
+end
+function Panels:tick()
+    local t,now=workspace:GetServerTimeNow(),os.clock()
+    self:updateRooms()
+    for _,stage in ipairs(self.stages) do
+        local p=stage.Active
+        if p then
+            if not present(p.Host,stage,stage.Host,self.ctx.config.Panel.StageRadius,false) or p.Host.Character~=p.Character then
+                self:finish(p,false,"You left the panel room or were incapacitated.")
+            elseif p.Gathering and t>=p.StartAt then self:round(p)
+            elseif p.Waiting and t>p.Deadline+(self.ctx.config.Panel.AnswerGrace or 0) then self:result(p,false) end
+            if stage.Active==p then
+                if now>=p.NextInvite and p.Round<=2 then
+                    p.NextInvite=now+(self.ctx.config.Panel.InviteRetry or 5) self:invite(p)
+                end
+                if now>=p.NextRefresh then p.NextRefresh=now+1.5 self:refresh(p) end
+            end
+        end
+    end
+end
+function Panels:remove(p)
+    if self.hosts[p] then self:finish(self.hosts[p],false,"The host left the server.",true) end
+    self.sessions[p]=nil self.cooldowns[p]=nil
+    if self.roomContext then self.roomContext[p]=nil end
+    for _,s in ipairs(self.stages) do if s.Active then s.Active.Attendees[p]=nil end end
+end
+return Panels

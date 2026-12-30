@@ -1,2 +1,44 @@
 # Worst-Convention-Ever
 This is a game on Roblox that is connected to GitHub via Rojo
+
+Roblox Studio + GitHub + Rojo 7.8.1. The repository contains the convention's game scripts, imported from the actual v1.1.6 place snapshot. It is deliberately **not a complete Roblox place**. Keep the original .rbxl place (and your map backups) in Studio.
+
+## Initial connection
+
+1. Disconnect the old RojoConnectionTest project and stop that server (Ctrl+C in its terminal).
+2. Clone this private repository on your host Linux system:
+   ```sh
+   mkdir -p ~/Projects
+   cd ~/Projects
+   git clone https://github.com/AeroDev2/Worst-Convention-Ever.git
+   cd Worst-Convention-Ever
+   ~/.local/bin/rojo serve
+   ```
+   GitHub authentication on your local computer is separate from the ChatGPT connection. Use your existing Git credentials, SSH, or an appropriately scoped token if Git prompts. Never share credentials in chat.
+3. Open a separate **local copy of the existing convention place** in Studio, outside Play mode. Do not start with a blank baseplate: the map, templates, and other Studio-authored instances are required.
+4. Connect through the Rojo plugin to 127.0.0.1, port 34872. The project name must be Worst Convention Ever, not RojoConnectionTest.
+5. Review the initial proposed changes. The 69 managed scripts already exist in the supplied place. No map, asset, remote, or unrelated script should be deleted or renamed. If the preview includes unexpected deletions or duplication, reject the sync and report it. Test the copy before connecting the live place.
+
+## Day-to-day updates
+
+From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving an update. If Rojo is running it can watch the changed files. Disconnect/stop the test server before switching projects. Keep using Studio to build and edit the physical convention. Save and publish the place in Studio yourself after testing; Git pushes don't publish a Roblox place.
+
+## Managed Studio paths
+
+| Repository path | Studio path |
+|---|---|
+| src/server/ | ServerScriptService/WCE (62 ModuleScripts and Main Script) |
+| src/shared/ | ReplicatedStorage/WCE (4 ModuleScripts) |
+| src/client/ | StarterPlayer/StarterPlayerScripts (2 WCE LocalScripts) |
+
+The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
+
+Treat these source files as authoritative once the migration is verified. Avoid editing mapped scripts directly in Studio without carrying the change back to GitHub. This matters for Studio setup tools that generate or modify HatKitCatalog and WeaponKitCatalog: preserve their changes in the repository before the next forward sync. The actual asset models and map markers remain editable in Studio.
+
+## Baseline
+
+- Game version: v1.1.6 (unchanged in migration).
+- 69 game scripts (66 ModuleScripts, 1 enabled Script, 2 enabled LocalScripts), exactly extracted from WorstConventionEver.rbxl.
+- docs/import-baseline.json records paths, classes, source byte counts and SHA-256 hashes from the initial import.
+- Verified scope, unique mappings, source bytes and 162 literal sibling/shared require edges. All 69 passed a Lua-compatible syntax proxy (not a Luau compiler).
+- No Roblox Studio runtime test was performed by the migration tool. Keep map backups and test the local place before publishing.
