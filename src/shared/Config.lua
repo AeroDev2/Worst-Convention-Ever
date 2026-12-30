@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.10
+-- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.10",
+    Version = "v1.1.11",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -144,6 +144,7 @@ local C = {
         medieval_armor = {Name="Permit to Distribute Historically Inaccurate Armor",Fee=65,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Armor inspection certification",Cues={"Inspect","Polish","Clank","Certify"}}, Requires="garments"},
         medieval_weapons = {Name="Permit for Inconvenient Medieval Weaponry",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Sword safety (allegedly) certification",Cues={"Draw","Flourish","Retreat","Bow"}}},
         lasers = {Name="Permit for Completely Unregulated Lasers",Fee=150,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Laser risk assessment certification",Cues={"Aim","Calibrate","Duck","Unplug"}}, Requires="medieval_weapons"},
+        magic = {Name="Permit for Highly Unnecessary Wizardry",Fee=135,MissionKind="PanelSuccess",Mission="Pass a certification panel",Topic={Name="Magical convention liability certification",Cues={"Focus","Cast","Duck","Apologize"}},Requires="medieval_weapons"},
         fish = {Name="Permit to Distribute Aerodynamic Fish",Fee=35,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Aerodynamic fish handling certification",Cues={"Grip","Wiggle","Toss","Retrieve"}}},
         paint = {Name="Permit for Unauthorized Decorative Decisions",Fee=50,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Questionable mural demonstration certification",Cues={"Shake","Spray","Step back","Deny"}}},
         spacegear = {Name="Permit for Unnecessary Space Equipment",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Indoor spaceflight certification",Cues={"Seal","Check oxygen","Salute","Land"}}, Requires="garments"},
@@ -184,6 +185,10 @@ local C = {
         knight_helmet={Name="Historically Inaccurate Knight Helmet",Category="Armor",WearSlot="Hat",SellPrice=45,ShopPrice=62,Template="KnightHelmet",Permit="medieval_armor",AssetId=8252836184},
         space_helmet={Name="Indoor Astronaut Helmet",Category="Space",WearSlot="Hat",SellPrice=55,ShopPrice=76,Template="SpaceHelmet",Permit="spacegear",AssetId=26943926},
         classic_sword={Name="Convention-approved Extremely Unapproved Sword",Category="Weapon",GearKind="Sword",SellPrice=55,ShopPrice=75,Template="ClassicSword",Permit="medieval_weapons",AssetId=47433},
+        meteor_staff={Name="REVAMP Meteor Staff",Category="Magic",GearKind="Magic",Spell="Meteor",SellPrice=120,ShopPrice=150,Template="MeteorStaff",Permit="magic",AssetId=7009496785,DisplayLimit=1},
+        woodland_staff={Name="Staff Of The Woodlands",Category="Magic",GearKind="Magic",Spell="Woodland",SellPrice=100,ShopPrice=125,Template="WoodlandStaff",Permit="magic",AssetId=10452348262,DisplayLimit=1},
+        ice_staff={Name="Staff Of Azure Ever Ice",Category="Magic",GearKind="Magic",Spell="Ice",SellPrice=110,ShopPrice=140,Template="IceStaff",Permit="magic",AssetId=7894228999,DisplayLimit=1},
+        wind_staff={Name="Staff of the Wind",Category="Magic",GearKind="Magic",Spell="Wind",SellPrice=95,ShopPrice=115,Template="WindStaff",Permit="magic",AssetId=2779544337,DisplayLimit=1},
         laser_gun={Name="Laser of Questionable Legality",Category="Laser",GearKind="Laser",SellPrice=78,ShopPrice=105,Template="LaserGun",Permit="lasers",AssetId=10538574949},
         throwable_fish={Name="Aerodynamic Fish",Category="Fish",GearKind="Fish",SellPrice=20,ShopPrice=27,Template="ThrowableFish",Permit="fish",AssetId=70777886126586,DisplayLimit=3},
         spray_can={Name="Department of Bad Decisions Spray Can",Category="Paint",GearKind="Spray",SellPrice=25,ShopPrice=34,Template="SprayCan",Permit="paint",AssetId=24352070},
@@ -203,6 +208,8 @@ local C = {
     Punch={Enabled=true,Range=6,MinDot=.15,VerticalRange=3,Cooldown=.75,Windup=.10,NPCDamage=6,PlayerDamage=0,
         AttackSeconds=.54,HitSeconds=.30},
     AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
+    Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
+    Projectiles={MaxActive=48,MaxRange=55,LaserSpeed=85,LaserRange=45},
     Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
@@ -252,11 +259,13 @@ end
 -- and Fish a lunge provisionally; dedicated asset-specific actions can
 -- be set here or on each merchandise model via WCE_AttackAnimationR6/R15.
 C.WeaponAnimations={
-    Sword={R6=129967390,R15=522635514},
-    Polearm={R6=129967478,R15=522638767},
+    Sword={R6=32659706,R15=13978504790},
+    Polearm={R6=32659703,R15=13978511983},
     Gun={R6=125750867,R15=13842624036},
     Laser={R6=125750867,R15=13842624036},
     Fish={R6=129967478,R15=12521002003},
+    Magic={R6=128853357,R15=12521007694},
+    Carry={R6=182393478,R15=12520996634},
 }
 local weaponOK,weaponKit=pcall(function() return require(script.Parent:WaitForChild("WeaponKitCatalog",5)) end)
 local prices={Sword=80,Polearm=105,Gun=140}

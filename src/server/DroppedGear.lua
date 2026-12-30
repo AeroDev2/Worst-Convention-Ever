@@ -1,0 +1,118 @@
+-- v1.1.11 | One physical, click-only pickup for an NPC's currently held merchandise.
+local Players=game:GetService("Players")
+local PhysicsService=game:GetService("PhysicsService")
+local Art=require(script.Parent.MerchantArt)
+local U=require(script.Parent.Util)
+local D={}
+D.__index=D
+function D.new(ctx)
+    local self=setmetatable({ctx=ctx,records={},hint={},cfg=ctx.config.Drops},D)
+    self.group=pcall(function()
+        if not PhysicsService:IsCollisionGroupRegistered("WCE_DroppedGear") then PhysicsService:RegisterCollisionGroup("WCE_DroppedGear") end
+        PhysicsService:CollisionGroupSetCollidable("WCE_DroppedGear","WCE_DroppedGear",false)
+        if PhysicsService:IsCollisionGroupRegistered("WCE_AmbientCrowd") then
+            PhysicsService:CollisionGroupSetCollidable("WCE_DroppedGear","WCE_AmbientCrowd",false)
+        end
+    end)
+    return self
+end
+function D:discard(rec)
+    self.records[rec.Model]=nil
+    if rec.Click then rec.Click:Disconnect() end
+    if rec.Model.Parent then rec.Model:Destroy() end
+end
+function D:claim(rec,p,now)
+    local ctx=self.ctx
+    local profile=ctx.profiles:get(p)
+    if self.records[rec.Model]~=rec or rec.Taken or now>=rec.Expires or not profile
+        or not U.canInteract(p,rec.Body,self.cfg.ClickRange) then return false end
+    local n=profile.Inventory[rec.Id] or 0
+    if n>=ctx.config.MaxItemCount then ctx:notice(p,"No room for that item.") return false end
+    rec.Taken=true
+    profile.Inventory[rec.Id]=n+1
+    self:discard(rec)
+    ctx:state(p)
+    ctx:notice(p,"Picked up: "..ctx.config.Items[rec.Id].Name)
+    return true
+end
+function D:spawn(npc,e)
+    local item=self.ctx.config.Items[e.Id]
+    if not item or (npc.Owned[e.Id] or 0)<1 then return false end
+    local hand=e.Model and e.Model:FindFirstChild("Handle",true)
+    if not hand or not hand:IsA("BasePart") then return false end
+    local pose=hand.CFrame
+    local tool=Art.tool(item.Template)
+    if not tool then return false end
+    local body=tool:FindFirstChild("Handle")
+    local model=Instance.new("Model")
+    model.Name="WCE_DroppedGear"
+    for _,child in ipairs(tool:GetChildren()) do child.Parent=model end
+    tool:Destroy()
+    if not body then model:Destroy() return false end
+    local ok,err=pcall(function()
+        local count=Art.sanitize(model,"Tool")
+        assert(count>=1 and count<=64,"drop geometry outside budget")
+        model.PrimaryPart=body
+        model:PivotTo(pose*body.CFrame:Inverse()*model:GetPivot())
+        for _,part in ipairs(model:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.Anchored=false part.CanCollide=part==body part.CanTouch=false
+                part.CanQuery=true part.Massless=part~=body
+                if self.group then part.CollisionGroup="WCE_DroppedGear" end
+                if part~=body then
+                    local weld=Instance.new("WeldConstraint") weld.Part0=body weld.Part1=part weld.Parent=body
+                end
+            end
+        end
+        local modifier=Instance.new("PathfindingModifier") modifier.PassThrough=true modifier.Parent=body
+        local click=Instance.new("ClickDetector") click.MaxActivationDistance=self.cfg.ClickRange click.Parent=model
+        model:SetAttribute("WCE_DroppedItem",e.Id)
+        model.Parent=self.ctx.runtime
+        pcall(function() body:SetNetworkOwner(nil) end)
+        body.AssemblyLinearVelocity=Vector3.new(0,-1,0)
+        local now=os.clock()
+        local rec={Model=model,Body=body,Id=e.Id,At=now,Expires=now+self.cfg.Lifetime}
+        rec.Click=click.MouseClick:Connect(function(p)
+            local good,why=pcall(self.claim,self,rec,p,os.clock())
+            if not good then U.warn("Dropped gear interaction: "..tostring(why)) end
+        end)
+        self.records[model]=rec
+    end)
+    if not ok then model:Destroy() U.warn("Dropped gear failed: "..tostring(err)) return false end
+    npc.Owned[e.Id]-=1
+    if npc.Owned[e.Id]<=0 then npc.Owned[e.Id]=nil end
+    local n,oldest=0,nil
+    for _,r in pairs(self.records) do
+        n+=1
+        if r.Model~=model and (not oldest or r.At<oldest.At) then oldest=r end
+    end
+    if n>self.cfg.MaxDrops and oldest then self:discard(oldest) end
+    return true
+end
+function D:tick(now)
+    for _,rec in pairs(self.records) do
+        if not rec.Model.Parent or not rec.Body.Parent or now>=rec.Expires then self:discard(rec) end
+    end
+    local present={}
+    for _,p in ipairs(Players:GetPlayers()) do
+        present[p]=true
+        if now>=(self.hint[p] or 0) then
+            local root=U.root(p)
+            if root and not U.isDown(p.Character) then
+                for _,rec in pairs(self.records) do
+                    if (root.Position-rec.Body.Position).Magnitude<=self.cfg.HintRange
+                        and U.canInteract(p,rec.Body,self.cfg.ClickRange) then
+                        self.hint[p]=now+self.cfg.HintCooldown
+                        self.ctx:notice(p,"Click the "..self.ctx.config.Items[rec.Id].Name.." on the ground to pick it up.")
+                        break
+                    end
+                end
+            end
+        end
+    end
+    for p in pairs(self.hint) do if not present[p] then self.hint[p]=nil end end
+end
+function D:close()
+    for _,rec in pairs(self.records) do self:discard(rec) end
+end
+return D

@@ -73,8 +73,15 @@ function I:refresh(model)
     local p=Players:GetPlayerFromCharacter(model)
     local kind=I.classify(model,p)
     local old=model:FindFirstChild(NAME)
-    if kind==nil or kind=="Corpse" then
+    -- Only actual connected players receive a nameplate. NPC role metadata
+    -- remains available for gameplay, but never creates a billboard.
+    if kind~="Player" then
         if old and old:IsA("BillboardGui") then old:Destroy() end
+        local hum=model:FindFirstChildOfClass("Humanoid")
+        if hum and hum.DisplayDistanceType~=Enum.HumanoidDisplayDistanceType.None then
+            hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.Subject
+            hum.NameDisplayDistance=0
+        end
         model:SetAttribute("WCE_EntityKind",kind)
         model:SetAttribute("WCE_PlayerUserId",nil)
         return
@@ -86,31 +93,22 @@ function I:refresh(model)
     local hum=model:FindFirstChildOfClass("Humanoid")
     local player=kind=="Player"
     local staff=player and p:GetAttribute("WCE_StaffRole")==true
-    local npcRole=roles[model:GetAttribute("WCE_NPCRole")]
-    local title=player and (staff and "PLAYER  •  STAFF" or "PLAYER") or ("NPC"..(npcRole and ("  •  "..npcRole) or ""))
-    local subtitle=player and p.DisplayName or ""
-    local username=player and ("@"..p.Name) or ""
+    local title=p.DisplayName..(staff and "  •  STAFF" or "")
     local gui=old
     if gui and not gui:IsA("BillboardGui") then U.warn(NAME.." is reserved for runtime identity.") return end
-    if gui and (gui.Adornee~=head or gui:GetAttribute("WCE_Kind")~=kind) then gui:Destroy() gui=nil end
+    if gui and (gui.Adornee~=head or gui:GetAttribute("WCE_Kind")~=kind or gui:FindFirstChild("NameLine")) then gui:Destroy() gui=nil end
     if not gui then
         gui=Instance.new("BillboardGui") gui.Name=NAME
         gui.Adornee=head gui.AlwaysOnTop=false gui.LightInfluence=0
-        gui.Size=player and UDim2.fromOffset(180,58) or UDim2.fromOffset(136,23)
+        gui.Size=UDim2.fromOffset(180,24)
         gui:SetAttribute("WCE_Kind",kind)
-        local accent=player and Color3.fromRGB(112,232,255) or Color3.fromRGB(232,232,220)
-        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.new(1,0,0,20),title,accent,14)
-        if player then
-            label(gui,"NameLine",UDim2.fromOffset(0,19),UDim2.new(1,0,0,20),subtitle,Color3.fromRGB(255,255,255),15)
-            label(gui,"Username",UDim2.fromOffset(0,39),UDim2.new(1,0,0,16),username,Color3.fromRGB(210,230,240),12)
-        end
+        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),title,Color3.fromRGB(238,249,255),15)
         gui.Parent=model
     end
     gui.MaxDistance=player and self.cfg.PlayerDistance or self.cfg.NPCDistance
     gui.StudsOffsetWorldSpace=Vector3.new(0,head.Size.Y/2+(player and 1.35 or 0.8),0)
     gui.PlayerToHideFrom=player and p or nil
     gui:FindFirstChild("Type").Text=title
-    if player then gui.NameLine.Text=subtitle gui.Username.Text=username end
     model:SetAttribute("WCE_EntityKind",kind)
     model:SetAttribute("WCE_PlayerUserId",player and p.UserId or nil)
     -- Only suppress the ordinary Roblox name, not the health bar. Existing

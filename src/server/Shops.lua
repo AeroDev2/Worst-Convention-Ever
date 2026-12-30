@@ -49,7 +49,7 @@ function Shops:show(p)
             local category=item.Category
             local wanted=not s.Part or ((not s.Part:GetAttribute("ItemId") or s.Part:GetAttribute("ItemId")==id)
                 and (not s.Part:GetAttribute("Category") or s.Part:GetAttribute("Category")==category))
-            if wanted and (category=="Hat" or category=="Weapon" or category=="Laser") and item.ShopPrice then
+            if wanted and (category=="Hat" or category=="Weapon" or category=="Laser" or category=="Magic") and item.ShopPrice then
                 if self:offered(s.Part,id,item) then ready[category]=(ready[category] or 0)+1
                 else missing[category]=(missing[category] or 0)+1 end
             end

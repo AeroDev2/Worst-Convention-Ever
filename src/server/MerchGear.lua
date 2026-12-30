@@ -1,4 +1,4 @@
--- WCE v1.1.10 | server-owned merchandise equipment, consumables and cats.
+-- WCE v1.1.11 | server-owned merchandise equipment, consumables and cats.
 local Players=game:GetService("Players")
 local SS=game:GetService("ServerStorage")
 local Debris=game:GetService("Debris")
@@ -8,11 +8,13 @@ local U=require(script.Parent.Util)
 local Art=require(script.Parent.MerchantArt)
 local Audio=require(script.Parent.EventAudio)
 local WeaponAnim=require(script.Parent.WeaponAnimations)
+local DroppedGear=require(script.Parent.DroppedGear)
+local Projectiles=require(script.Parent.CombatProjectiles)
 local G={}
 G.__index=G
 local V=Vector3.new
-local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Spray=true,Pet=true,Soda=true}
-local weapons={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true}
+local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true,Spray=true,Pet=true,Soda=true}
+local weapons={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true}
 local function living(model)
     local hum=model and model:FindFirstChildOfClass("Humanoid")
     local root=model and U.part(model,"HumanoidRootPart")
@@ -47,6 +49,10 @@ function G.new(ctx)
             PhysicsService:CollisionGroupSetCollidable("WCE_ThrownFish","WCE_AmbientCrowd",false)
         end
     end)
+    local dropOK,drops=pcall(DroppedGear.new,ctx)
+    if dropOK then self.drops=drops else U.warn("NPC drops unavailable: "..tostring(drops)) end
+    local boltOK,bolts=pcall(Projectiles.new,ctx,self)
+    if boltOK then self.bolts=bolts else U.warn("Combat projectiles unavailable: "..tostring(bolts)) end
     task.spawn(function()
         while not ctx.profiles.closing do
             task.wait(.25)
@@ -55,6 +61,8 @@ function G.new(ctx)
         end
         for _,r in pairs(self.players) do self:clear(r,"Tool") self:clear(r,"Pet") end
         for _,r in pairs(self.npcs) do self:clear(r,"Tool") self:clear(r,"Pet") end
+        if self.drops then self.drops:close() end
+        if self.bolts then self.bolts:close() end
     end)
     task.spawn(function()
         while not ctx.profiles.closing do
@@ -88,7 +96,13 @@ function G:remove(p)
 end
 function G:removeNPC(npc)
     local r=self.npcs[npc] if not r then return end
-    self:clear(r,"Tool") self:clear(r,"Pet") self.npcs[npc]=nil
+    self.npcs[npc]=nil
+    if r.Death then r.Death:Disconnect() r.Death=nil end
+    if npc.Hum.Health<=0 and r.Tool and r.Tool.Model.Parent==npc.Model and self.drops then
+        local ok,err=pcall(self.drops.spawn,self.drops,npc,r.Tool)
+        if not ok then U.warn("NPC equipment drop: "..tostring(err)) end
+    end
+    self:clear(r,"Tool") self:clear(r,"Pet")
 end
 function G:sync(p,data)
     local r=self.players[p] if not r then return end
@@ -187,9 +201,12 @@ function G:equip(r,id,character)
         tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and "Click to drink one soda" or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
         local backpack=p:FindFirstChildOfClass("Backpack")
         if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end
-        if item.GearKind=="Laser" then tool:SetAttribute("WCE_LaserGun",true) tool.ToolTip="Aim and click to fire" end
+        if item.GearKind=="Laser" or item.GearKind=="Magic" then
+            tool:SetAttribute("WCE_LaserGun",true)
+            tool.ToolTip=item.GearKind=="Magic" and "Aim and click to cast" or "Aim and click to fire"
+        end
         tool.Parent=backpack hum:EquipTool(tool)
-        if item.GearKind~="Laser" then e.Conn=tool.Activated:Connect(function()
+        if item.GearKind~="Laser" and item.GearKind~="Magic" then e.Conn=tool.Activated:Connect(function()
             local ok,err=pcall(function() self:use(r) end)
             if not ok then U.warn("Merchandise action recovered: "..tostring(err)) end
         end) end
@@ -239,7 +256,11 @@ function G:toggle(p,id)
     self.ctx:state(p)
 end
 function G:npcEquip(npc,id)
-    local r=self.npcs[npc] or {NPC=npc} self.npcs[npc]=r
+    local r=self.npcs[npc]
+    if not r then
+        r={NPC=npc} self.npcs[npc]=r
+        r.Death=npc.Hum.Died:Connect(function() self:removeNPC(npc) end)
+    end
     local previous=r.Tool and r.Tool.Id
     if previous==id and r.Tool.Model.Parent==npc.Model then return true end
     local isSoda=self.ctx.config.Items[id].GearKind=="Soda"
@@ -282,8 +303,6 @@ function G:effect(kind,root,finish,hit,e,origin)
     if kind=="Gun" and length>.1 then
         -- Brief stylized in-game indicator distinct from the laser. No fake pose.
         visual(self.ctx.runtime,CFrame.lookAt(from:Lerp(finish,.5),finish),V(.045,.045,length),Color3.fromRGB(255,210,130),.08)
-    elseif kind=="Laser" and length>.1 then
-        visual(self.ctx.runtime,CFrame.lookAt(from:Lerp(finish,.5),finish),V(.08,.08,length),Color3.fromRGB(52,242,220),.15)
     elseif kind=="Spray" then self:paintMark(hit) end
 end
 -- Physical launch velocity solves for the desired target at t seconds under
@@ -315,6 +334,14 @@ end
 -- All real weapon hits use the same non-policing retaliation rule. For a
 -- projectile, pass the original firing character so a respawn cannot inherit
 -- the old character's fight. Unrelated NPCs and staff are never alerted.
+function G:canPlayerHurt(target)
+    if not target or Players:GetPlayerFromCharacter(target) or target:GetAttribute("WCE_VisualActor")==true or target:GetAttribute("WCE_Corpse")==true or target:GetAttribute("WCE_NPCRole")=="Tutorial" then return false end
+    if self.ctx.npcs and self.ctx.npcs.byModel[target] then return true end
+    for _,staff in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do
+        if staff.Model==target then return true end
+    end
+    return false
+end
 function G:damage(target,hum,damage,player,character)
     if damage<=0 then return false end
     local before=hum.Health
@@ -340,7 +367,7 @@ function G:fishImpact(model,f,part)
     f.Body.CanTouch=false
     local th,tr=living(target)
     if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
-        and (f.Target and target==f.Target or f.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
+        and (f.Target and target==f.Target or f.Player and self:canPlayerHurt(target)) then
         self:damage(target,th,self.ctx.config.Gear.FishDamage or 2,f.Player,f.Character)
     end
     if f.Body.Parent then Audio.play(self.ctx,"Fish",f.Body,1.5) end
@@ -453,7 +480,7 @@ function G:fireLaser(p,point)
     local r=self.players[p]
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
-    if not item or item.GearKind~="Laser" or e.Character~=p.Character or typeof(point)~="Vector3"
+    if not item or (item.GearKind~="Laser" and item.GearKind~="Magic") or e.Character~=p.Character or typeof(point)~="Vector3"
         or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
     return self:use(r,nil,false,point)
 end
@@ -492,21 +519,37 @@ function G:use(r,npcTarget,ambient,aimPoint)
         return true
     end
     if self.ctx.hotel:anyRoomAt(root.Position) then return false end
-    local distances={Sword=6,Polearm=9,Gun=32,Laser=36,Fish=22,Spray=9}
-    local limit=distances[kind] if not limit then return false end
+    local distances={Sword=6,Polearm=9,Gun=32,Laser=self.ctx.config.Projectiles.LaserRange,Fish=22,Spray=9}
+    local spec=(kind=="Laser" or kind=="Magic") and Projectiles.spec(kind=="Magic" and item.Spell or kind,self.ctx.config.Projectiles,self.ctx.config.Gear.LaserDamage)
+    local limit=spec and spec.Range or distances[kind] if not limit then return false end
     local from=root.Position+V(0,.25,0)
     local aim=root.CFrame.LookVector
-    if kind=="Laser" then
+    if kind=="Laser" or kind=="Magic" then
         local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
         local handle=e.Model:FindFirstChild("Handle",true)
         local barrel=muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle and handle:IsA("BasePart") and handle.Position
+        if kind=="Magic" and not muzzle and handle and handle:IsA("BasePart") then
+            -- Prefer the upward end of the longest staff-handle axis.
+            local axes={{handle.CFrame.RightVector,handle.Size.X},{handle.CFrame.UpVector,handle.Size.Y},{handle.CFrame.LookVector,handle.Size.Z}}
+            table.sort(axes,function(a,b)return a[2]>b[2]end)
+            local axis,length=axes[1][1],axes[1][2]
+            if axis.Y<0 then axis=-axis end
+            barrel=handle.Position+axis*(length*.46)
+        end
         if barrel and (barrel-root.Position).Magnitude<8 and not U.firstBlocker(root.Position,barrel,{character}) then from=barrel end
         if aimPoint then local delta=aimPoint-from if delta.Magnitude<.05 then return false end aim=delta.Unit end
     end
     if npcTarget then
         local th,tr=living(npcTarget)
-        if not th or (tr.Position-from).Magnitude>limit or self.ctx.hotel:anyRoomAt(tr.Position) then return false end
-        aim=(tr.Position-from).Unit
+        if not th or (tr.Position-from).Magnitude>limit or (tr.Position-from).Magnitude<.05 or self.ctx.hotel:anyRoomAt(tr.Position) then return false end
+        aim=(tr.Position-from).Unit aimPoint=tr.Position
+    end
+    if spec then
+        if not self.bolts or not self.bolts:shoot(kind=="Magic" and item.Spell or kind,from,aim,character,r.Player,npcTarget,ambient,aimPoint) then return false end
+        e.Next=os.clock()+spec.Cooldown
+        WeaponAnim.play(e)
+        Audio.play(self.ctx,"Laser",root,2)
+        return true
     end
     if kind=="Fish" then
         if not self:launchFish(r,e,root,aim,npcTarget,ambient) then return false end
@@ -525,7 +568,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     self:effect(kind,root,finish,hit,e,kind=="Laser" and from or nil)
     local th,tr=living(target)
     if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
-        (npcTarget and target==npcTarget or r.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
+        (npcTarget and target==npcTarget or r.Player and self:canPlayerHurt(target)) then
         local c=self.ctx.config.Gear
         local damage=kind=="Gun" and 18 or kind=="Polearm" and 15 or kind=="Sword" and c.SwordDamage or kind=="Laser" and c.LaserDamage or kind=="Fish" and c.FishDamage or 0
         if damage>0 then self:damage(target,th,damage,r.Player,character) end
@@ -563,7 +606,7 @@ function G:attackRange(npc)
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
     if item and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then
-        return ({Sword=5.5,Polearm=8,Gun=28,Laser=30,Fish=18})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
+        return ({Sword=5.5,Polearm=8,Gun=28,Laser=36,Fish=18,Magic=32})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
     end
     return self.ctx.config.AttendeeCombat.PunchRange
 end
@@ -588,6 +631,14 @@ function G:npcAttack(npc,target,hum)
         return true
     end
     return false
+end
+function G:eventAttack(npc,target)
+    local r=self.npcs[npc]
+    local e=r and r.Tool
+    if not e or not target or not target.Model.Parent or target.Hum.Health<=0 then return false end
+    local item=self.ctx.config.Items[e.Id]
+    if not item or not weapons[item.GearKind] or (npc.Owned[e.Id] or 0)<1 then return false end
+    return self:use(r,target.Model,false)
 end
 function G:petStep(e,t)
     local hum,root=living(e.Character)
@@ -631,6 +682,10 @@ function G:petStep(e,t)
     end)
 end
 function G:tick(t)
+    if self.drops then
+        local ok,err=pcall(self.drops.tick,self.drops,t)
+        if not ok and t>=(self.DropWarnAt or 0) then self.DropWarnAt=t+10 U.warn("Dropped gear tick: "..tostring(err)) end
+    end
     for p,r in pairs(self.players) do
         local d=self.ctx.profiles:get(p)
         if d then self:sync(p,d) else self:remove(p) end

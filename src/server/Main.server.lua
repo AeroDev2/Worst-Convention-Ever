@@ -245,7 +245,7 @@ if game:GetService("RunService"):IsStudio() then
     local debugMerch=ensure(api,"DebugMerch","BindableFunction")
     debugMerch.OnInvoke=function(operation,player)
         if operation=="Status" then
-            local counts={Hat=0,Weapon=0}
+            local counts={Hat=0,Weapon=0,Laser=0,Magic=0}
             for id,item in pairs(Config.Items) do
                 if counts[item.Category]~=nil then
                     local valid=MerchantArt.itemReady(item)
@@ -253,14 +253,14 @@ if game:GetService("RunService"):IsStudio() then
                     print("[WCE DebugMerch] "..item.Category.." "..id.." "..(valid and "READY" or "MISSING").." | "..item.Name)
                 end
             end
-            print("[WCE DebugMerch] Hats="..counts.Hat.." Weapons="..counts.Weapon)
+            print("[WCE DebugMerch] Hats="..counts.Hat.." Weapons="..counts.Weapon.." Lasers="..counts.Laser.." Staffs="..counts.Magic)
             return counts
         elseif operation=="TestLicense" then
             if Config.SaveInStudio or ctx.profiles.persistent then return false,"Test grants disabled on persistent profiles." end
             if typeof(player)~="Instance" or not player:IsA("Player") or player.Parent~=Players then return false,"Select connected player." end
             local data=ctx.profiles:get(player)
             if not data then return false,"Account not ready." end
-            for _,id in ipairs({"garments","medieval_armor","medieval_weapons"}) do data.Permits[id]="Granted" end
+            for _,id in ipairs({"garments","medieval_armor","medieval_weapons","lasers","magic"}) do data.Permits[id]="Granted" end
             data.Money=math.max(data.Money,2000)
             ctx:state(player)
             return true,"Disposable profile only: test permits and at least $2000. Buy from actual wholesale counter."

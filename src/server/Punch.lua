@@ -44,7 +44,7 @@ function P:findTarget(player,root,char)
         if not model or model==char or seen[model] or not hum or hum.Health<=0 or not part
             or not model:IsDescendantOf(workspace) or not part:IsDescendantOf(model) or part.Anchored
             or (part.Position-root.Position).Magnitude>self.cfg.Range or U.isDown(model) or model:GetAttribute("WCE_Corpse")==true
-            or model:GetAttribute("WCE_EventActor")==true or model:GetAttribute("WCE_NPCRole")=="Tutorial"
+            or model:GetAttribute("WCE_VisualActor")==true or model:GetAttribute("WCE_NPCRole")=="Tutorial"
             or ctx.hotel:anyRoomAt(part.Position) then return end
         seen[model]=true candidates[#candidates+1]={Model=model,Hum=hum,Root=part,Player=targetPlayer}
     end
@@ -55,6 +55,9 @@ function P:findTarget(player,root,char)
     end
     for _,record in ipairs(ctx.npcs and ctx.npcs.records or {}) do
         if not record.Fixed then add(record.Model,record.Hum,record.Root) end
+    end
+    for _,record in pairs(ctx.npcs and ctx.npcs.events or {}) do
+        add(record.Model,record.Hum,record.Root)
     end
     for _,record in ipairs(ctx.staff and ctx.staff.staff or {}) do
         add(record.Model,record.Hum,record.Root)

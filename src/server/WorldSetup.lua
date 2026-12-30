@@ -33,6 +33,17 @@ function W.useSelectedLasers()
     assertEdit()
     return require(script.Parent.LaserKitSetup).importSelected(require(script.Parent.MerchantArt))
 end
+function W.update1111()
+    assertEdit()
+    local assets=require(script.Parent.ExactAssets)
+    local ready=0
+    for _,key in ipairs({"StaffVisor","MeteorStaff","WoodlandStaff","IceStaff","WindStaff"}) do
+        local ok,result=pcall(assets.importOne,key,false)
+        if ok and result then ready+=1 else warn("[WCE Magic] "..key.." unavailable: "..tostring(result)) end
+    end
+    print("[WCE Setup v1.1.11] Exact staff/visor assets: "..ready.."/5. Save the place.")
+    return ready
+end
 function W.update118()
     assertEdit()
     local ok,gui=pcall(W.hud)

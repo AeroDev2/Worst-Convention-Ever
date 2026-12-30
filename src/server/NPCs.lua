@@ -8,7 +8,7 @@ local C=require(script.Parent.ClassicClothing)
 local NPCs={}
 NPCs.__index=NPCs
 function NPCs.new(ctx)
-    local self=setmetatable({ctx=ctx,records={},byModel={},rng=Random.new(),nextShop=0,nav=Nav.get(ctx)},NPCs)
+    local self=setmetatable({ctx=ctx,records={},byModel={},events={},rng=Random.new(),nextShop=0,nav=Nav.get(ctx)},NPCs)
     for _,folder in ipairs({ctx.map.NPCShoppers,ctx.map.PanelAttendees,ctx.map.DealerBuyers}) do
         for _,model in ipairs(U.children(folder)) do
             if #self.records>=ctx.config.Booth.MaxNPCs then U.warn("Shopper cap reached.") break end
@@ -35,6 +35,21 @@ function NPCs:register(model,fixed,role)
     if self.ctx.identity then self.ctx.identity:markNPC(model,role or "Attendee") end
     Anim.start(r)
     return r
+end
+-- Event actors use the same combat registry without being assigned a
+-- second simultaneous path by the ordinary shopping loop.
+function NPCs:registerEvent(r)
+    if self.byModel[r.Model] then return false end
+    r.Event=true r.Owned=r.Owned or {} r.LastPurchase=r.LastPurchase or {}
+    self.events[r.Model]=r self.byModel[r.Model]=r
+    return true
+end
+function NPCs:unregisterEvent(r)
+    if self.events[r.Model]~=r then return end
+    self.events[r.Model]=nil
+    if self.byModel[r.Model]==r then self.byModel[r.Model]=nil end
+    if self.ctx.gear then self.ctx.gear:removeNPC(r) end
+    self:calm(r)
 end
 function NPCs:unregister(r)
     if r.Panel or r.Rage or r.Booth or r.Machine then return false end
@@ -228,7 +243,7 @@ function NPCs:beginRage(r,player,character,now,seconds,reason)
     local root=player and U.root(player)
     if not root or player.Character~=character or not ctx.profiles:get(player)
         or not self:alive(r) or r.Fixed or r.Root.Anchored
-        or r.Model:GetAttribute("WCE_EventActor")==true or r.Model:GetAttribute("WCE_NPCRole")=="Tutorial"
+        or r.Model:GetAttribute("WCE_NPCRole")=="Tutorial"
         or ctx.hotel:anyRoomAt(root.Position) or ctx.hotel:anyRoomAt(r.Root.Position) then return false end
     local prior=r.Rage
     if not prior or prior.Player~=player or prior.Character~=character then
@@ -239,6 +254,7 @@ function NPCs:beginRage(r,player,character,now,seconds,reason)
         end
         self:releaseShop(r,false)
         r.Explore=nil r.DenReturn=nil r.Wander=nil
+        if r.Event then r.Pursuit=nil r.Goal=nil r.NextGoal=0 end
         if r.Hum.SeatPart then self:leaveSeat(r,now) end
         r.Rage={Player=player,Character=character,Until=now+seconds,
             AttackAt=math.max(now,prior and prior.AttackAt or now),Reason=reason}

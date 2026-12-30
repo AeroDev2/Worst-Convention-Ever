@@ -323,6 +323,14 @@
         "LaserKitSetup": {
           "$path": "src/server/LaserKitSetup.lua",
           "$ignoreUnknownInstances": true
+        },
+        "DroppedGear": {
+          "$path": "src/server/DroppedGear.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CombatProjectiles": {
+          "$path": "src/server/CombatProjectiles.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

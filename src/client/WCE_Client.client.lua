@@ -778,11 +778,11 @@ local function certificationIds()
     return ids
 end
 local function permitName(id)
-    local names={garments="Hats",medieval_armor="Medieval armor",medieval_weapons="Medieval weapons",lasers="Laser guns",fish="Throwable fish",paint="Spray paint",spacegear="Space gear",pets="Pets",furnishings="Furnishings"}
+    local names={garments="Hats",medieval_armor="Medieval armor",medieval_weapons="Medieval weapons",lasers="Laser guns",magic="Magical staffs",fish="Throwable fish",paint="Spray paint",spacegear="Space gear",pets="Pets",furnishings="Furnishings"}
     return names[id] or config.Permits[id].Name
 end
 local function categoryName(cat)
-    local names={Weapon="Medieval weapons",Hat="Hats",Armor="Medieval armor",Laser="Laser guns",Fish="Throwable fish",Paint="Spray paint",Space="Space gear",Pet="Pets",Decor="Furnishings",Snack="Snacks",Prize="Prizes"}
+    local names={Weapon="Medieval weapons",Hat="Hats",Armor="Medieval armor",Laser="Laser guns",Magic="Magical staffs",Fish="Throwable fish",Paint="Spray paint",Space="Space gear",Pet="Pets",Decor="Furnishings",Snack="Snacks",Prize="Prizes"}
     return names[cat] or cat
 end
 local function permitStatus(id)

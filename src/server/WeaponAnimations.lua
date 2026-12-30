@@ -14,15 +14,16 @@ local function track(animator,id,priority,loop)
 end
 function W.load(ctx,e,item,hum)
     local mode=item.GearKind
-    if mode~="Sword" and mode~="Polearm" and mode~="Gun" and mode~="Laser" and mode~="Fish" then return end
-    e.AttackDuration=({Sword=.55,Polearm=.68,Gun=.4,Laser=.35,Fish=.48})[mode]
+    e.AttackDuration=({Sword=.72,Polearm=.70,Gun=.4,Laser=.35,Fish=.48,Magic=.60})[mode]
+    e.AttackWeight=(mode=="Sword" or mode=="Polearm") and .96 or .72
+    if not e.AttackDuration and not e.NPC then return end
     local cfg=ctx.config.WeaponAnimations or {}
     local rig=hum.RigType==Enum.HumanoidRigType.R15 and "R15" or "R6"
     local id=cfg[mode] and cfg[mode][rig]
     local override=e.Model:GetAttribute("WCE_AttackAnimation"..rig)
     if type(override)=="number" and override>0 then id=override end
     if type(id)~="number" or id<=0 then
-        report(mode..rig,mode.." "..rig.." has no configured attack animation. No synthetic motion used.")
+        if e.AttackDuration then report(mode..rig,mode.." "..rig.." has no configured attack animation.") end
         id=nil
     end
     task.spawn(function()
@@ -31,19 +32,38 @@ function W.load(ctx,e,item,hum)
             local animator=hum:FindFirstChildOfClass("Animator")
             if not animator then animator=Instance.new("Animator") animator.Parent=hum end
             if id then
-                local t=track(animator,id,Enum.AnimationPriority.Action,false)
+                local t=track(animator,id,Enum.AnimationPriority.Action2,false)
                 if t then if e.Disposed then t:Destroy() else e.AttackTrack=t end end
             end
-
+            local carry=cfg.Carry and cfg.Carry[rig]
+            local holdOverride=e.Model:GetAttribute("WCE_CarryAnimation"..rig)
+            if type(holdOverride)=="number" and holdOverride>0 then carry=holdOverride end
+            if e.NPC and carry and not e.Disposed then
+                local t=track(animator,carry,Enum.AnimationPriority.Action,true)
+                if t then
+                    if e.Disposed then t:Destroy() else e.CarryTrack=t W.update(e,false) end
+                end
+            end
         end)
         if not success then report(mode..rig.."load",tostring(err)) end
     end)
 end
 function W.update(e,down)
-    -- Never play a full-body tool-idle animation over NPC locomotion.
+    if e.Disposed then return end
     if down and e.AttackTrack and e.AttackTrack.IsPlaying then
         pcall(function() e.AttackTrack:Stop(.12) end)
     end
+    local carry=e.CarryTrack
+    if not carry then return end
+    if down or not e.Model.Parent then
+        if carry.IsPlaying then carry:Stop(.12) end
+        return
+    end
+    local swinging=e.AttackTrack and e.AttackTrack.IsPlaying
+    local weight=swinging and .05 or .9
+    if not carry.IsPlaying then carry:Play(.14,weight,1)
+    elseif e.CarryWeight~=weight then carry:AdjustWeight(weight,.12) end
+    e.CarryWeight=weight
 end
 function W.play(e)
     local t=e.AttackTrack
@@ -54,7 +74,8 @@ function W.play(e)
     pcall(function()
         if t.IsPlaying then t:Stop(.04) end
         local speed=t.Length>0 and math.clamp(t.Length/duration,1,3) or 1
-        t:Play(.06,.62,speed)
+        t:Play(.06,e.AttackWeight or .72,speed)
+        if e.CarryTrack then e.CarryTrack:AdjustWeight(.05,.06) e.CarryWeight=.05 end
     end)
     task.delay(duration,function()
         if e.AttackSerial==serial then pcall(function() t:Stop(.1) end) end

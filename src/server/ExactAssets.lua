@@ -24,6 +24,11 @@ A.Manifest={
     {Name="SuspiciousSoda",Id=38858219,Kind="Tool",Item="suspicious_soda",Size=1.1,MachineProduct=true},
     {Name="StockRedCap",Id=48474313,Kind="Hat",Item="stock_red_cap",Size=1.9},
     {Name="StockVisor",Id=2646473721,Kind="Hat",Item="stock_visor",Size=1.9},
+    {Name="StaffVisor",Id=7643409,Kind="Hat"},
+    {Name="MeteorStaff",Id=7009496785,Kind="Tool",Item="meteor_staff"},
+    {Name="WoodlandStaff",Id=10452348262,Kind="Tool",Item="woodland_staff"},
+    {Name="IceStaff",Id=7894228999,Kind="Tool",Item="ice_staff"},
+    {Name="WindStaff",Id=2779544337,Kind="Tool",Item="wind_staff"},
     {Name="TerribleHat",Id=691531752,Kind="Hat",Item="terrible_hat",Size=2.4},
 }
 local byName,byId={},{}
@@ -230,6 +235,12 @@ function A.itemReady(item)
     end
     if byName[item.Template] then
         if not A.ready(item.Template) then return false end
+        if item.GearKind=="Magic" then
+            local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
+            local f=assets and assets:FindFirstChild("StandDisplays")
+            local m=f and f:FindFirstChild(byName[item.Template].Item)
+            return m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_SourceAssetId")==A.idFor(item) and m:GetAttribute("WCE_AssetRevision")==REV
+        end
         if item.GearKind=="Fish" then
             local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
             local f=assets and assets:FindFirstChild("StandDisplays")
@@ -463,7 +474,7 @@ local function build(def,source)
     if def.Kind=="Rig" then target,why=rootRig(source)
     elseif def.Kind=="Official" then target,why=rootOfficial(source)
     elseif def.Kind=="Tool" then target,why=rootTool(source,def)
-    elseif def.Kind=="Hat" then target,why=rootHat(source,def.Name=="StockRedCap" or def.Name=="StockVisor")
+    elseif def.Kind=="Hat" then target,why=rootHat(source,def.Name=="StockRedCap" or def.Name=="StockVisor" or def.Name=="StaffVisor")
     else
         target,why=geometry(source)
         if target and not fit(target,def.Size,false) then target:Destroy() return nil,"invalid visual size" end
@@ -727,7 +738,7 @@ function A.importOne(key,force)
     -- Marketplace hats may be blocked by model insertion but still load as
     -- their genuine avatar accessory. This is a Roblox asset extraction, not
     -- a hand-designed fallback hat or character.
-    if def.Name=="StockRedCap" or def.Name=="StockVisor" then
+    if def.Name=="StockRedCap" or def.Name=="StockVisor" or def.Name=="StaffVisor" then
         local desc=Instance.new("HumanoidDescription") desc.HatAccessory=tostring(def.Id)
         local made,rig=pcall(function()
             return game:GetService("Players"):CreateHumanoidModelFromDescriptionAsync(desc,Enum.HumanoidRigType.R6)

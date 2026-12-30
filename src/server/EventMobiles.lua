@@ -1,4 +1,4 @@
--- WCE v1.0.7 | physical, first-floor, persistent chase and outfit encounters.
+-- WCE v1.1.11 | physical, first-floor, persistent chase and outfit encounters.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local SS=game:GetService("ServerStorage")
@@ -112,14 +112,26 @@ function M:spawn(scene,kind,choice)
     hum.JumpPower=0 hum.JumpHeight=0
     m.Parent=scene.Folder
     pcall(function() root:SetNetworkOwner(nil) end)
-    local r={Model=m,Root=root,Hum=hum,Ambient=true,Home=pos,Kind=kind,NextGoal=0,Origin=choice.Marker}
+    local r={Model=m,Root=root,Hum=hum,Ambient=true,Home=pos,Kind=kind,NextGoal=0,Origin=choice.Marker,Owned={},LastPurchase={}}
     table.insert(scene.Actors,r)
     self.nav:registerAmbient(r) Anim.start(r)
     if self.ctx.identity then self.ctx.identity:markNPC(m,"Event") end
-    if kind=="Knight" then
-        local sword=Art.tool("ClassicSword")
-        if not sword then return nil end
-        sword.Name="Questionably Appropriate Sword" sword.Parent=m hum:EquipTool(sword)
+    if self.ctx.npcs then self.ctx.npcs:registerEvent(r) end
+    if self.ctx.gear then
+        if kind=="Knight" then
+            r.Owned.classic_sword=1
+            if not self.ctx.gear:npcEquip(r,"classic_sword") then r.Owned.classic_sword=nil return nil end
+        elseif kind=="Wizard" then
+            local available={}
+            for _,id in ipairs({"meteor_staff","woodland_staff","ice_staff","wind_staff"}) do
+                if self.ctx.gear:ready(r,id) then available[#available+1]=id end
+            end
+            if #available>0 then
+                local id=available[self.rng:NextInteger(1,#available)]
+                r.Owned[id]=1
+                if not self.ctx.gear:npcEquip(r,id) then r.Owned[id]=nil end
+            end
+        end
     end
     r.Foot=Audio.play(self.ctx,"Footsteps",root,240,true)
     if r.Foot then r.Foot.Volume=0 end
@@ -185,20 +197,39 @@ function M:roam(r,scene,t,threat,retire)
 end
 function M:tick(scene,t)
     local lead,knight=scene.Actors[1],scene.Actors[2]
-    local retire=t>=scene.Expires
-    for _,r in ipairs(scene.Actors) do
-        if not r.Model:IsDescendantOf(workspace) or r.Hum.Health<=0 then return true end
+    local function alive(r)
+        return r and r.Model:IsDescendantOf(workspace) and r.Hum.Health>0
     end
+    local leadAlive,knightAlive=alive(lead),alive(knight)
+    local livingCount,angry=0,false
+    for _,r in ipairs(scene.Actors) do
+        if alive(r) then livingCount+=1 if r.Rage then angry=true end
+        elseif not r.EventDead then
+            r.EventDead=true
+            if self.ctx.npcs then self.ctx.npcs:unregisterEvent(r) end
+            self.nav:forget(r) Anim.destroy(r) Audio.stop(r.Foot)
+        end
+    end
+    if livingCount==0 then
+        scene.AllDeadAt=scene.AllDeadAt or t
+        return t-scene.AllDeadAt>=7
+    end
+    local retire=t>=scene.Expires and not angry
     if retire then
         local hidden=true
-        for _,r in ipairs(scene.Actors) do if not self:hidden(r.Root.Position) then hidden=false break end end
+        for _,r in ipairs(scene.Actors) do
+            if alive(r) and not self:hidden(r.Root.Position) then hidden=false break end
+        end
         if hidden then return true end
         if not scene.Retiring then
             scene.Retiring=true
-            for _,r in ipairs(scene.Actors) do r.Goal=nil r.NextGoal=0 Pursuit.reset(self.nav,r) end
+            for _,r in ipairs(scene.Actors) do
+                if alive(r) then r.Goal=nil r.NextGoal=0 Pursuit.reset(self.nav,r) end
+            end
         end
-    end
+    else scene.Retiring=false end
     for _,r in ipairs(scene.Actors) do
+        if not alive(r) then continue end
         local down=U.isDown(r.Model) Anim.update(r,down,t)
         if r.Foot and r.Foot.Parent then
             local v=r.Root.AssemblyLinearVelocity
@@ -209,21 +240,21 @@ function M:tick(scene,t)
             if r.Pursuit then Pursuit.reset(self.nav,r) else self.nav:stop(r) end
             continue
         end
-        if r~=knight or retire then
-            self:roam(r,scene,t,r==lead and knight or nil,retire)
+        if r.Rage and self.ctx.npcs and self.ctx.npcs:rageStep(r,t) then continue end
+        r.Hum.WalkSpeed=r.Kind=="Wizard" and 17 or r.Kind=="Knight" and self.cfg.ChaseSpeed or self.cfg.OutfitSpeed
+        if r~=knight or retire or not leadAlive then
+            self:roam(r,scene,t,r==lead and knightAlive and knight or nil,retire)
         else
-            local delta=(lead.Root.Position-r.Root.Position)
+            local delta=lead.Root.Position-r.Root.Position
             if delta.Magnitude<=self.cfg.ChaseCatchRadius and U.isClear(r.Root.Position,lead.Root.Position,{r.Model,lead.Model}) then
                 if t>=(r.SwingAt or 0) then
-                    r.SwingAt=t+2.8 Audio.play(self.ctx,"Sword",r.Root,4)
-                    -- Comical near-miss: wizard runs away; neither actor injures bystanders.
-                    -- Keep the wizard running on its current route.
-                    r.Model:SetAttribute("WCE_SwordSwingAt",t)
-                    local tool=r.Model:FindFirstChildOfClass("Tool")
-                    if tool then
-                        local grip=tool.Grip tool.Grip=grip*CFrame.Angles(0,0,-1.15)
-                        task.delay(.35,function() if tool.Parent then tool.Grip=grip end end)
-                    end
+                    r.SwingAt=t+2.8
+                    local p=r.Root.Position
+                    local face=V(lead.Root.Position.X,p.Y,lead.Root.Position.Z)
+                    if (face-p).Magnitude>.1 then r.Root.CFrame=CFrame.lookAt(p,face) end
+                    -- The same actual sword/animation/health system as a shopper.
+                    -- The scripted chase targets only the wizard, not bystanders.
+                    if self.ctx.gear then self.ctx.gear:eventAttack(r,lead) end
                 end
             end
             Pursuit.step(self.nav,r,lead,t)
@@ -233,6 +264,7 @@ function M:tick(scene,t)
 end
 function M:finish(scene)
     for _,r in ipairs(scene.Actors) do
+        if self.ctx.npcs then self.ctx.npcs:unregisterEvent(r) end
         self.nav:forget(r) Anim.destroy(r) Audio.stop(r.Foot)
     end
 end

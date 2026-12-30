@@ -696,4 +696,166 @@ print("PASS: weapon attacks blend with movement, last fish release keeps its ani
 ''')
 assert 'staff:report' not in (ROOT/"src/server/Punch.lua").read_text()
 assert 'staff:report' not in (ROOT/"src/server/MerchGear.lua").read_text()
+load(r'''
+-- Real impact and travel functions, deterministic engine fakes.
+local mt={}
+local v
+function mt.__add(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
+function mt.__sub(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+function mt.__mul(a,b)return v(a.X*b,a.Y*b,a.Z*b)end
+function mt.__index(a,k)
+    local length=math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z)
+    if k=="Magnitude" then return length elseif k=="Unit" then return v(a.X/length,a.Y/length,a.Z/length)end
+end
+v=function(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end
+Vector3={new=v}
+CFrame={lookAt=function(a,b)return {Position=a}end}
+workspace={}
+local function model(x,player)
+    local m={Parent=workspace,Player=player,Attrs={}}
+    function m:GetAttribute(k)return self.Attrs[k]end
+    function m:IsDescendantOf()return self.Parent~=nil end
+    local root={Position=v(x,0,0),AssemblyMass=2}
+    function root:ApplyImpulse(i)self.Impulse=i end
+    local h={Health=100,MaxHealth=100}
+    m.Root=root m.Hum=h
+    function m:FindFirstChildOfClass()return h end
+    return m
+end
+local caster=model(0,true) caster.Hum.Health=50
+local target,near,far,safe=model(5),model(7),model(20),model(6)
+local player={Character=caster}
+local U={part=function(m)return m.Root end,isDown=function()return false end,isClear=function()return true end}
+local players={GetPlayerFromCharacter=function(_,m)return m.Player and player end}
+game={GetService=function(_,name)return name=="Players" and players or {}end}
+script={Parent={Util="util",EventAudio="audio"}}
+require=function(n)return n=="util" and U or {}end
+local P='''+module("CombatProjectiles")+r'''
+local registry={}
+for _,m in ipairs({target,near,far,safe})do registry[m]={Model=m,Root=m.Root,Hum=m.Hum}end
+local frost,hits=0,0
+local ctx={profiles={get=function()return {}end},npcs={byModel=registry},staff={staff={}},
+    hotel={anyRoomAt=function(_,p)return p==safe.Root.Position end},
+    ragdolls={knockdown=function(_,m,t)assert(m==target and t==2) frost=frost+1 end}}
+local p=setmetatable({ctx=ctx,gear={damage=function(_,m,h,d,source,character)assert(source==player and character==caster) h.Health=h.Health-d hits=hits+1 return true end},
+    records={},count=0,cfg={MaxActive=8}},P)
+function p:burst()end
+local function record(kind)
+    return {Kind=kind,Spec=P.spec(kind,{LaserSpeed=85,LaserRange=45},8),Character=caster,Player=player,Velocity=v(10,0,0)}
+end
+p:hit(record("Meteor"),target,target.Root.Position)
+assert(target.Hum.Health==84 and near.Hum.Health==84 and far.Hum.Health==100 and safe.Hum.Health==100 and hits==2)
+p:hit(record("Woodland"),target,target.Root.Position)
+assert(target.Hum.Health==73 and caster.Hum.Health==59)
+p:hit(record("Ice"),target,target.Root.Position)
+assert(frost==1 and target.Hum.Health==63)
+p:hit(record("Wind"),target,target.Root.Position)
+assert(target.Root.Impulse.X==60 and target.Hum.Health==56)
+local before=hits
+local ambient=record("Laser") ambient.Ambient=true
+p:hit(ambient,target,target.Root.Position) assert(hits==before)
+p:hit(record("Laser"),safe,safe.Root.Position) assert(hits==before)
+local other=model(4,true) p:hit(record("Laser"),other,other.Root.Position) assert(hits==before)
+local bolt=record("Laser") bolt.Position=v(0,0,0) bolt.Velocity=v(85,0,0) bolt.Gravity=0 bolt.Distance=0 bolt.Expires=5
+bolt.Part={Parent=workspace,Destroy=function(self)self.Parent=nil end}
+p.records[bolt]=true p.count=1
+function p:trace(r,delta)
+    if r.Position.X+delta.X>=5 then return {Position=v(5,0,0),Normal=v(-1,0,0)},target end
+end
+p:tick(.02,1) assert(p.count==1 and hits==before and bolt.Part.CFrame.Position.X>0)
+p:tick(.02,1.02) assert(p.count==1 and hits==before)
+p:tick(.02,1.04) assert(p.count==0 and hits==before+1 and target.Hum.Health==48 and not bolt.Part.Parent)
+local pos,vel=P.advance(v(0,0,0),v(10,10,0),20,.5)
+assert(pos.X==5 and pos.Y==2.5 and vel.Y==0)
+p.count=8 assert(not p:shoot("Laser",v(0,0,0),v(1,0,0),caster,player))
+print("PASS: actual projectile tick delays damage until swept impact, bounded active count, ballistic motion, meteor area, woodland heal, ice knockdown, wind impulse, hotel/PvP/ambient immunity")
+''')
+load(r'''
+local player,profile={}, {Inventory={}}
+local hints,states,allowed=0,0,true
+local model={Parent=true,Destroy=function(self)self.Parent=nil end}
+local body={Position=0,Parent=model}
+local root={Position=0}
+local U={canInteract=function()return allowed end,root=function()return root end,isDown=function()return false end}
+local players={GetPlayers=function()return {player}end}
+game={GetService=function(_,n)return n=="Players" and players or {}end}
+script={Parent={Util="util",MerchantArt="art"}}
+require=function(n)return n=="util" and U or {}end
+local D='''+module("DroppedGear")+r'''
+local ctx={profiles={get=function()return profile end},config={MaxItemCount=2,Items={staff={Name="Magic staff"}}},
+    notice=function()hints=hints+1 end,state=function()states=states+1 end}
+local d=setmetatable({ctx=ctx,cfg={ClickRange=10,HintRange=4,HintCooldown=10},records={},hint={}},D)
+-- Mock distance as a property-bearing subtraction result.
+local pos=setmetatable({},{__sub=function()return {Magnitude=1}end})
+body.Position=pos root.Position=pos
+local rec={Model=model,Body=body,Id="staff",Expires=100}
+d.records[model]=rec
+player.Character={}
+d:tick(1) assert(hints==1 and not profile.Inventory.staff and d.records[model]==rec)
+d:tick(2) assert(hints==1 and not profile.Inventory.staff)
+allowed=false assert(not d:claim(rec,player,3))
+allowed=true profile.Inventory.staff=2 assert(not d:claim(rec,player,3))
+profile.Inventory.staff=1
+assert(d:claim(rec,player,3) and profile.Inventory.staff==2 and states==1 and not model.Parent)
+assert(not d:claim(rec,player,3) and profile.Inventory.staff==2)
+print("PASS: proximity only hints, validated click collects exactly one item, capacity/reach/duplicate gates")
+''')
+load(r'''
+-- Board refresh replaces avatar instances rather than mutating the old dummy.
+local requests,queue={},{}
+local function signalModel(id)
+    local root={Position={Y=3},CFrame={ToObjectSpace=function()return 1 end}}
+    function root:IsA(c)return c=="BasePart"end
+    local hum={}
+    local m={Root=root,Hum=hum,Id=id,Attrs={}}
+    function m:IsA(c)return c=="Model"end
+    function m:FindFirstChild(n)if n=="HumanoidRootPart" then return root end end
+    function m:FindFirstChildOfClass()return hum end
+    function m:SetAttribute(k,val)self.Attrs[k]=val end
+    function m:GetDescendants()return {}end
+    function m:GetPivot()return 1 end
+    function m:PivotTo(cf)self.Pose=cf end
+    function m:Destroy()self.Destroyed=true self.Parent=nil end
+    return m
+end
+local made={}
+local players={CreateHumanoidModelFromUserIdAsync=function(_,id)requests[#requests+1]=id local m=signalModel(id) made[id]=m return m end}
+game={GetService=function(_,name)return name=="Players" and players or {}end}
+Vector3={new=function()end}
+CFrame={new=function()return 1 end}
+Enum={HumanoidDisplayDistanceType={None="None"}}
+script={Parent={Util="util"}}
+require=function()return {warn=function(e)error(e)end}end
+task={spawn=function(fn)queue[#queue+1]=fn end}
+os.clock=function()return 100 end
+local A='''+module("TimeBoardArt")+r'''
+local board={Model={Parent=true},Pedestal={Position={X=0,Z=0},Floor=0,Rotation=1}}
+A.updateAvatar(board,11)
+A.updateAvatar(board,22) -- request changes while first load pending
+queue[1]() assert(made[11].Destroyed and not board.TopAvatar and not board.TopId)
+A.updateAvatar(board,22) queue[2]()
+assert(board.TopId==22 and board.TopAvatar==made[22] and made[22].Attrs.WCE_RankedUserId==22)
+A.updateAvatar(board,22) assert(#queue==2)
+A.updateAvatar(board,33) assert(made[22].Destroyed and not board.TopId)
+queue[3]() assert(board.TopId==33 and board.TopAvatar.Id==33)
+A.updateAvatar(board,nil) assert(made[33].Destroyed and not board.TopAvatar)
+print("PASS: exact ranked user model replacement, stale request discarded, no placeholder-clothes apply, no duplicate load")
+''')
+# Both exact asset manifest and catalog must agree; no synthetic stand references.
+load(r'''
+game={GetService=function()return {}end}
+Vector3={new=function()end}
+script={Parent={WaitForChild=function()return nil end}}
+require=function()return {}end
+local A='''+module("ExactAssets")+r'''
+local c=assert(load('''+literal(lower((ROOT/"src/shared/Config.lua").read_text()))+r'''))()
+local expected={meteor_staff=7009496785,woodland_staff=10452348262,ice_staff=7894228999,wind_staff=2779544337}
+for id,asset in pairs(expected) do
+    local item=c.Items[id]
+    assert(item.Category=="Magic" and item.Permit=="magic" and item.GearKind=="Magic" and A.idFor(item)==asset)
+end
+assert(c.Permits.magic.Requires=="medieval_weapons" and A.idFor({Template="StaffVisor"})==7643409)
+assert(c.WeaponAnimations.Sword.R6==32659706 and c.WeaponAnimations.Sword.R15==13978504790 and c.WeaponAnimations.Carry.R6==182393478)
+print("PASS: all four exact magic asset IDs, visor ID, permit/category and official sword/carry animation mapping")
+''')
 lib.lua_close(st)

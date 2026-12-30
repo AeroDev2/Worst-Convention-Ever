@@ -1,0 +1,198 @@
+-- v1.1.11 | Authoritative moving bolts and distinct magical effects.
+-- Shared sweep: no client-selected damage, hits only after actual travel.
+local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local Debris=game:GetService("Debris")
+local U=require(script.Parent.Util)
+local Audio=require(script.Parent.EventAudio)
+local P={}
+P.__index=P
+local V=Vector3.new
+-- All effect types are fictional, using Roblox built-in lights, particles,
+-- trails and pressure-free visual explosions, not executable Toolbox scripts.
+P.Spells={
+    Meteor={Speed=37,Range=45,Damage=16,Radius=7,Cooldown=3.8,Arc=32,Color={255,107,34},Size=1.55},
+    Woodland={Speed=47,Range=40,Damage=11,Heal=9,Cooldown=2.5,Color={86,231,83},Size=.85},
+    Ice={Speed=54,Range=44,Damage=10,Freeze=2,Cooldown=3,Color={115,209,255},Size=.8},
+    Wind={Speed=64,Range=42,Damage=7,Push=30,Cooldown=2.2,Color={211,242,255},Size=1.25},
+}
+function P.spec(kind,cfg,damage)
+    if kind=="Laser" then return {Speed=cfg.LaserSpeed,Range=cfg.LaserRange,Damage=damage,Cooldown=.72,Color={59,248,226},Size=.18} end
+    return P.Spells[kind]
+end
+function P.advance(pos,vel,gravity,dt)
+    return pos+vel*dt+V(0,-gravity*dt*dt/2,0),vel+V(0,-gravity*dt,0)
+end
+local function part(parent,name,cf,size,color)
+    local p=Instance.new("Part") p.Name=name p.CFrame=cf p.Size=size p.Color=color
+    p.Material=Enum.Material.Neon p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
+    p.CastShadow=false p.Parent=parent return p
+end
+local function modelOf(o)
+    while o and o~=workspace do
+        if o:IsA("Model") and o:FindFirstChildOfClass("Humanoid") then return o end
+        o=o.Parent
+    end
+end
+local function living(model)
+    local h=model and model:FindFirstChildOfClass("Humanoid")
+    local root=model and U.part(model,"HumanoidRootPart")
+    if h and root and h.Health>0 and model:IsDescendantOf(workspace) and not U.isDown(model) then return h,root end
+end
+function P.new(ctx,gear)
+    local self=setmetatable({ctx=ctx,gear=gear,records={},count=0,cfg=ctx.config.Projectiles},P)
+    self.Conn=RunService.Heartbeat:Connect(function(dt)
+        if ctx.profiles.closing then self:close() return end
+        local ok,err=pcall(self.tick,self,math.min(dt,.15),os.clock())
+        if not ok and os.clock()>=(self.WarnAt or 0) then self.WarnAt=os.clock()+8 U.warn("Combat projectile: "..tostring(err)) end
+    end)
+    return self
+end
+function P:remove(rec)
+    if self.records[rec] then self.records[rec]=nil self.count-=1 end
+    if rec.Part.Parent then rec.Part:Destroy() end
+end
+function P:close()
+    if self.Conn then self.Conn:Disconnect() self.Conn=nil end
+    for r in pairs(self.records) do self:remove(r) end
+end
+function P:eligible(rec,target)
+    if not target or target==rec.Character or target:GetAttribute("WCE_VisualActor")==true
+        or target:GetAttribute("WCE_Corpse")==true or target:GetAttribute("WCE_NPCRole")=="Tutorial" then return end
+    local hum,root=living(target)
+    if not hum or self.ctx.hotel:anyRoomAt(root.Position) then return end
+    if rec.Player then
+        if Players:GetPlayerFromCharacter(target) or rec.Player.Character~=rec.Character or not self.ctx.profiles:get(rec.Player) then return end
+        -- A player may hit attendees and event actors, not the leaderboard or decorative rig.
+        if not (self.ctx.npcs and self.ctx.npcs.byModel[target]) then
+            local staff=false
+            for _,r in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do if r.Model==target then staff=true break end end
+            if not staff then return end
+        end
+    elseif rec.Target~=target then return end
+    return hum,root
+end
+function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
+    if self.count>=self.cfg.MaxActive then return false end
+    local cfg=P.spec(kind,self.cfg,self.ctx.config.Gear.LaserDamage)
+    if not cfg or aim.Magnitude<.05 then return false end
+    local color=Color3.fromRGB(table.unpack(cfg.Color))
+    local velocity=aim.Unit*cfg.Speed
+    local gravity=cfg.Arc or 0
+    if gravity>0 then
+        local distance=aimPosition and (aimPosition-from).Magnitude or cfg.Range*.75
+        local t=math.clamp(distance/cfg.Speed,.2,1.2)
+        velocity+=V(0,gravity*t/2,0)
+    end
+    local size=kind=="Laser" and V(.18,.18,2.3) or V(cfg.Size,cfg.Size,cfg.Size)
+    local bolt=part(self.ctx.runtime,"WCE_"..kind.."Bolt",CFrame.lookAt(from,from+velocity),size,color)
+    if kind~="Laser" then bolt.Shape=Enum.PartType.Ball end
+    local a=Instance.new("Attachment") a.Position=V(0,size.Y*.4,0) a.Parent=bolt
+    local b=Instance.new("Attachment") b.Position=V(0,-size.Y*.4,0) b.Parent=bolt
+    local trail=Instance.new("Trail") trail.Attachment0=a trail.Attachment1=b
+    trail.Color=ColorSequence.new(color) trail.Lifetime=kind=="Laser" and .12 or .24 trail.LightEmission=1 trail.Parent=bolt
+    local light=Instance.new("PointLight") light.Color=color light.Range=8 light.Brightness=kind=="Laser" and 1 or 2 light.Parent=bolt
+    if kind=="Meteor" then
+        local fire=Instance.new("Fire") fire.Color=color fire.SecondaryColor=Color3.fromRGB(255,219,115) fire.Size=3 fire.Heat=4 fire.Parent=bolt
+    elseif kind~="Laser" then
+        local spark=Instance.new("Sparkles") spark.SparkleColor=color spark.Parent=bolt
+    end
+    self.count+=1
+    local rec={Part=bolt,Kind=kind,Spec=cfg,Position=from,Velocity=velocity,Gravity=gravity,Distance=0,
+        Expires=os.clock()+math.min(3,cfg.Range/cfg.Speed+1),Character=character,Player=player,Target=target,Ambient=ambient}
+    self.records[rec]=true
+    return true
+end
+function P:burst(rec,pos)
+    local cfg=rec.Spec
+    local color=Color3.fromRGB(table.unpack(cfg.Color))
+    local fx=part(self.ctx.runtime,"WCE_"..rec.Kind.."Impact",CFrame.new(pos),V(.2,.2,.2),color)
+    fx.Transparency=1
+    local light=Instance.new("PointLight") light.Color=color light.Range=cfg.Radius or 7 light.Brightness=3 light.Parent=fx
+    local particles=Instance.new("ParticleEmitter")
+    -- Roblox's built-in particle appearance; no unverified external ID.
+    particles.Color=ColorSequence.new(color)
+    particles.LightEmission=.8 particles.Rate=0 particles.Lifetime=NumberRange.new(.22,.75)
+    particles.Speed=NumberRange.new(5,rec.Kind=="Wind" and 20 or 12)
+    particles.SpreadAngle=Vector2.new(180,180)
+    particles.Size=NumberSequence.new(rec.Kind=="Meteor" and .7 or .35)
+    particles.Parent=fx particles:Emit(rec.Kind=="Meteor" and 40 or 16)
+    if rec.Kind=="Meteor" then
+        local explosion=Instance.new("Explosion") explosion.Position=pos explosion.BlastRadius=cfg.Radius
+        explosion.BlastPressure=0 explosion.DestroyJointRadiusPercent=0 explosion.ExplosionType=Enum.ExplosionType.NoCraters explosion.Parent=fx
+    end
+    Debris:AddItem(fx,1)
+end
+function P:hit(rec,target,pos)
+    self:burst(rec,pos)
+    if rec.Ambient then return end
+    local cfg=rec.Spec
+    local candidates={}
+    if target then candidates[target]=true end
+    if cfg.Radius then
+        if rec.Player then
+            for m,r in pairs(self.ctx.npcs.byModel) do
+                if (r.Root.Position-pos).Magnitude<=cfg.Radius then candidates[m]=true end
+            end
+        elseif rec.Target then candidates[rec.Target]=true end
+    end
+    for m in pairs(candidates) do
+        local h,root=self:eligible(rec,m)
+        if h and (m==target or (root.Position-pos).Magnitude<=cfg.Radius and U.isClear(pos,root.Position,{m,rec.Character})) then
+            if self.gear:damage(m,h,cfg.Damage,rec.Player,rec.Character) then
+                if cfg.Heal then
+                    local caster=living(rec.Character)
+                    if caster then caster.Health=math.min(caster.MaxHealth,caster.Health+cfg.Heal) end
+                elseif h.Health>0 and cfg.Freeze and self.ctx.ragdolls then
+                    self.ctx.ragdolls:knockdown(m,cfg.Freeze)
+                elseif h.Health>0 and cfg.Push and not root.Anchored then
+                    local d=rec.Velocity
+                    local flat=V(d.X,0,d.Z)
+                    if flat.Magnitude>.05 then root:ApplyImpulse((flat.Unit*cfg.Push+V(0,8,0))*root.AssemblyMass) end
+                end
+            end
+        end
+    end
+end
+-- Ignore invisible authored marker volumes and dropped props; collide with
+-- actual map geometry/character body parts. Sweep every frame to avoid tunneling.
+function P:trace(rec,delta)
+    -- Runtime also contains NPCs, so do not exclude the runtime root.
+    local excluded={rec.Character,rec.Part}
+    for _=1,16 do
+        local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances=excluded params.IgnoreWater=true
+        local hit=workspace:Raycast(rec.Position,delta,params)
+        if not hit then return end
+        local target=modelOf(hit.Instance)
+        if target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then return hit,target end
+        if hit.Instance==workspace.Terrain or hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then return hit,nil end
+        excluded[#excluded+1]=target or hit.Instance
+    end
+end
+function P:tick(dt,now)
+    if dt<=0 then return end
+    for rec in pairs(self.records) do
+        if not rec.Part.Parent or now>=rec.Expires then self:remove(rec)
+        else
+            local nextPos,nextVelocity=P.advance(rec.Position,rec.Velocity,rec.Gravity,dt)
+            local delta=nextPos-rec.Position
+            local remaining=rec.Spec.Range-rec.Distance
+            if delta.Magnitude>remaining and delta.Magnitude>0 then delta=delta.Unit*math.max(0,remaining) end
+            local hit,target
+            if delta.Magnitude>.001 then hit,target=self:trace(rec,delta) end
+            if hit then
+                self:remove(rec) self:hit(rec,target,hit.Position+hit.Normal*.04)
+            else
+                rec.Distance+=delta.Magnitude rec.Position+=delta rec.Velocity=nextVelocity
+                if rec.Distance>=rec.Spec.Range-.01 then
+                    self:remove(rec)
+                    if rec.Kind=="Meteor" then self:hit(rec,nil,rec.Position) end
+                elseif delta.Magnitude>.001 then
+                    rec.Part.CFrame=CFrame.lookAt(rec.Position,rec.Position+rec.Velocity)
+                end
+            end
+        end
+    end
+end
+return P

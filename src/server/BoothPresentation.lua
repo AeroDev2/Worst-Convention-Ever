@@ -212,7 +212,7 @@ local function sample(source,id,item,requiredId)
         -- lie lengthwise; non-kit weapons/fish may be standing vertically.
         wrapper.WorldPivot=source:GetPivot()
         local box,dim=wrapper:GetBoundingBox()
-        if (item.GearKind=="Sword" or item.GearKind=="Polearm" or item.GearKind=="Gun" or item.GearKind=="Fish") and not item.LongDisplay then
+        if (item.GearKind=="Sword" or item.GearKind=="Polearm" or item.GearKind=="Gun" or item.GearKind=="Fish" or item.GearKind=="Magic") and not item.LongDisplay then
             local axes={{Vector3.new(1,0,0),dim.X},{Vector3.new(0,1,0),dim.Y},{Vector3.new(0,0,1),dim.Z}}
             table.sort(axes,function(a,b) return a[2]>b[2] end)
             wrapper.WorldPivot=box*CFrame.fromMatrix(Vector3.new(0,0,0),axes[1][1],axes[3][1])

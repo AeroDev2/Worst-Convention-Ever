@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.11 equipment and magic update](docs/v1.1.11.md) — native leaderboard avatar, player-only names, NPC carry poses and physical loot, moving laser bolts, shared event NPC combat, exact staff visor and four magical staffs. Run the one-time Edit-mode import after sync.
+
 [v1.1.10 combat update](docs/v1.1.10.md) — staff ignore fights, injured attendees retaliate with fists or acquired weapons, and hold-to-punch uses character-facing hit detection. No new Edit-mode setup.
 
 [v1.1.9 setup and test instructions](docs/v1.1.9.md) — left-hand collapsible HUD, tutorial wording, and movement-compatible unarmed combat.
@@ -39,7 +41,7 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (70 ModuleScripts and Main Script) |
+| src/server/ | ServerScriptService/WCE (72 ModuleScripts and Main Script) |
 | src/shared/ | ReplicatedStorage/WCE (5 ModuleScripts) |
 | src/client/ | StarterPlayer/StarterPlayerScripts (4 WCE LocalScripts) |
 

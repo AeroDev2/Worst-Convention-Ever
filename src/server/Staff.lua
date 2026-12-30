@@ -39,6 +39,40 @@ function Staff.new(ctx)
     return self
 end
 
+-- Exact requested visor. The text is printed on the visor face, not a floating tag.
+function Staff:uniform(model,hum)
+    if model:FindFirstChild("WCE_StaffVisor") then return end
+    local source=require(script.Parent.ExactAssets).template("StaffVisor")
+    if not source then return end
+    local accessory=source:Clone() accessory.Name="WCE_StaffVisor"
+    local handle=accessory:FindFirstChild("Handle")
+    local head=U.part(model,"Head")
+    if not handle or not head then accessory:Destroy() return end
+    local ok=pcall(function() hum:AddAccessory(accessory) end)
+    if not ok or not handle:FindFirstChild("AccessoryWeld") then
+        local attachment=handle:FindFirstChild("HatAttachment") or handle:FindFirstChildWhichIsA("Attachment")
+        if not attachment then accessory:Destroy() return end
+        local headAttachment=head:FindFirstChild(attachment.Name)
+        local at=headAttachment and headAttachment:IsA("Attachment") and headAttachment.CFrame or CFrame.new(0,head.Size.Y/2,0)
+        accessory.Parent=model
+        handle.CFrame=head.CFrame*at*attachment.CFrame:Inverse()
+        local weld=Instance.new("Weld") weld.Name="AccessoryWeld"
+        weld.Part0=head weld.Part1=handle weld.C0=at weld.C1=attachment.CFrame weld.Parent=handle
+    end
+    local gui=Instance.new("SurfaceGui") gui.Name="StaffPrint"
+    gui.Adornee=handle
+    local face=source:GetAttribute("WCE_PrintFace")
+    local chosen=Enum.NormalId.Front
+    if type(face)=="string" then
+        for _,value in ipairs(Enum.NormalId:GetEnumItems()) do if value.Name==face then chosen=value break end end
+    end
+    gui.Face=chosen gui.CanvasSize=Vector2.new(240,70)
+    gui.LightInfluence=0 gui.AlwaysOnTop=false gui.MaxDistance=45 gui.Parent=handle
+    local text=Instance.new("TextLabel") text.Size=UDim2.fromScale(1,1)
+    text.BackgroundTransparency=1 text.Text="STAFF" text.Font=Enum.Font.GothamBlack
+    text.TextColor3=Color3.new(1,1,1) text.TextStrokeTransparency=.4 text.TextScaled=true text.Parent=gui
+end
+
 -- Same registration for authored staff and the optional single runtime fallback.
 function Staff:register(model)
     local ctx,c=self.ctx,self.ctx.config
@@ -59,6 +93,8 @@ function Staff:register(model)
             end
             table.insert(self.staff,npc)
             if ctx.identity then ctx.identity:markNPC(model,"Staff") end
+            local visorOK,visorErr=pcall(self.uniform,self,model,hum)
+            if not visorOK then U.warn("Staff visor: "..tostring(visorErr)) end
             hum.WalkSpeed = c.Staff.WalkSpeed
             return npc
         else U.warn("Staff NPC needs Humanoid and HumanoidRootPart: "..model.Name) end

@@ -189,6 +189,78 @@ local function fallback(part,face)
     end
     return gui,r
 end
+-- Preserve the pedestal and its facing; the old dummy is only a marker.
+-- Feet, not hats/accessories, determine the placement height.
+local function footY(model,root)
+    local bottom
+    for _,name in ipairs({"LeftFoot","RightFoot","Left Leg","Right Leg","LeftLowerLeg","RightLowerLeg"}) do
+        local p=model:FindFirstChild(name)
+        if p and p:IsA("BasePart") then
+            local radius=(math.abs(p.CFrame.RightVector.Y)*p.Size.X+math.abs(p.CFrame.UpVector.Y)*p.Size.Y+math.abs(p.CFrame.LookVector.Y)*p.Size.Z)/2
+            local y=p.Position.Y-radius
+            bottom=bottom and math.min(bottom,y) or y
+        end
+    end
+    return bottom or root.Position.Y-3
+end
+local function pedestal(first)
+    if not first then return nil end
+    local hum=first:FindFirstChildWhichIsA("Humanoid",true)
+    first=hum and hum.Parent
+    if not first or not first:IsA("Model") then return nil end
+    local root=first:FindFirstChild("HumanoidRootPart")
+    if not root or not root:IsA("BasePart") then return nil end
+    local pos,rot=root.Position,root.CFrame.Rotation
+    local floor=footY(first,root)
+    first:SetAttribute("WCE_VisualActor",true)
+    for _,p in ipairs(first:GetDescendants()) do
+        if p:IsA("BasePart") then p.Transparency=1 p.CanCollide=false p.CanQuery=false p.CanTouch=false
+        elseif p:IsA("Decal") or p:IsA("Texture") then p.Transparency=1
+        elseif p:IsA("BillboardGui") or p:IsA("SurfaceGui") then p.Enabled=false
+        elseif p:IsA("Humanoid") then p.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None end
+    end
+    return {Position=pos,Rotation=rot,Floor=floor}
+end
+function A.updateAvatar(board,id)
+    board.TopWanted=id
+    if board.TopAvatar and (board.TopId~=id or not board.TopAvatar.Parent) then
+        board.TopAvatar:Destroy() board.TopAvatar=nil board.TopId=nil
+    end
+    if not board.Pedestal or not id or id<=0 or board.TopId==id or board.TopBusy or os.clock()<(board.TopRetry or 0) then return end
+    board.TopBusy=true
+    task.spawn(function()
+        local avatar
+        local ok,err=pcall(function()
+            avatar=Players:CreateHumanoidModelFromUserIdAsync(id)
+            assert(avatar and avatar:IsA("Model"),"avatar service did not return a model")
+            if board.TopWanted~=id or not board.Model.Parent then return end
+            local hum=avatar:FindFirstChildOfClass("Humanoid")
+            local root=avatar:FindFirstChild("HumanoidRootPart")
+            assert(hum and root and root:IsA("BasePart"),"incomplete ranked avatar")
+            avatar.Name="WCE_FirstPlaceAvatar"
+            avatar:SetAttribute("WCE_VisualActor",true)
+            avatar:SetAttribute("WCE_DisableIdentity",true)
+            avatar:SetAttribute("WCE_RankedUserId",id)
+            hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+            for _,o in ipairs(avatar:GetDescendants()) do
+                if o:IsA("LuaSourceContainer") or o:IsA("BillboardGui") or o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then o:Destroy()
+                elseif o:IsA("BasePart") then o.CanCollide=false o.CanTouch=false o.CanQuery=false o.Anchored=o==root end
+            end
+            local p=board.Pedestal
+            local height=root.Position.Y-footY(avatar,root)
+            local goal=CFrame.new(p.Position.X,p.Floor+height,p.Position.Z)*p.Rotation
+            avatar:PivotTo(goal*root.CFrame:ToObjectSpace(avatar:GetPivot()))
+            avatar.Parent=board.Model
+            board.TopAvatar=avatar board.TopId=id avatar=nil
+        end)
+        if avatar then avatar:Destroy() end
+        if not ok then
+            board.TopRetry=os.clock()+20
+            U.warn("Ranked avatar load failed; the mannequin stays hidden: "..tostring(err))
+        else board.TopRetry=0 end
+        board.TopBusy=false
+    end)
+end
 function A.bind(model)
     if not model:IsA("Model") or model:GetAttribute("WCE_TimeBoardAssetId")~=A.AssetId then return nil end
     local part,original=screen(model)
@@ -206,8 +278,8 @@ function A.bind(model)
         sets[1]=r
     end
     local first=model:FindFirstChild("First Place Avatar",true)
-    local hum=first and first:FindFirstChildWhichIsA("Humanoid",true)
-    return {Kind=model:GetAttribute("BoardType") or "Global",Part=part,Model=model,Rows=sets,Humanoid=hum,Thumbs={}}
+    local plinth=pedestal(first)
+    return {Kind=model:GetAttribute("BoardType") or "Global",Part=part,Model=model,Rows=sets,Pedestal=plinth,Thumbs={}}
 end
 local function thumbnail(board,id)
     if id<=0 then return "" end -- synthetic Studio test user
@@ -240,24 +312,6 @@ function A.render(board,list,formatTime)
         end
     end
     local leader=list[1]
-    if board.Humanoid and board.Humanoid.Parent and leader and leader.Id>0 and board.TopId~=leader.Id and not board.TopBusy then
-        board.TopBusy=true board.TopId=leader.Id
-        task.spawn(function()
-            local ok,desc=pcall(function() return Players:GetHumanoidDescriptionFromUserIdAsync(leader.Id) end)
-            if ok and desc and board.Humanoid.Parent then
-                pcall(function() board.Humanoid:ApplyDescriptionAsync(desc) end)
-                desc:Destroy()
-                local root=board.Humanoid.Parent and board.Humanoid.Parent:FindFirstChild("HumanoidRootPart")
-                if root then root.Anchored=true end
-                if board.Humanoid.Parent then
-                    board.Humanoid.Parent:SetAttribute("WCE_VisualActor",true)
-                    for _,p in ipairs(board.Humanoid.Parent:GetDescendants()) do
-                        if p:IsA("BasePart") then p.CanCollide=false p.CanTouch=false end
-                    end
-                end
-            end
-            board.TopBusy=false
-        end)
-    end
+    A.updateAvatar(board,leader and leader.Id)
 end
 return A
