@@ -100,6 +100,8 @@ ctx.assetReady=MerchantArt.itemReady
 ctx.assetId=MerchantArt.idFor
 local artOK,artErr=pcall(MerchantArt.prepare,ctx)
 if not artOK then U.warn("Merch art preparation recovered: "..tostring(artErr)) end
+local catalogOK,catalogErr=pcall(MerchantArt.catalogStatus,Config)
+if not catalogOK then U.warn("Catalog diagnostic: "..tostring(catalogErr)) end
 do
     local total,ready=0,0
     for _,item in pairs(Config.Items) do
@@ -110,7 +112,7 @@ do
         end
     end
     print("[WCE Laser Pack] Exact catalog ready: "..ready.." / "..total.." variants")
-    if ready==0 then U.warn("Exact laser pack not installed. Run WorldSetup.lasers() in Studio Edit mode.") end
+    if ready==0 then U.warn("Exact laser pack not installed. Run WorldSetup.update1117() in Studio Edit mode.") end
 end
 -- Restocking is optional, never a prerequisite for player profiles,
 -- circulation, hotel, events, or the rest of the gameplay server.
@@ -494,3 +496,19 @@ task.spawn(function()
     end
 end)
 print("[WCE] " .. Config.Version .. " started. Persistent profiles: " .. tostring(ctx.profiles.persistent))
+-- Studio best-effort background recovery is intentionally after bootstrap.
+local recoveryOK,recoveryErr=pcall(MerchantArt.repairStudio,ctx,function(key)
+    if key=="StaffVisor" and ctx.staff then
+        for _,npc in ipairs(ctx.staff.staff) do
+            if npc.Model.Parent and npc.Hum.Health>0 then pcall(ctx.staff.uniform,ctx.staff,npc.Model,npc.Hum) end
+        end
+    end
+    if (key=="TerribleHat" or key=="Wizard" or key=="Knight") and ctx.miniEvents and ctx.miniEvents.mobiles then
+        ctx.miniEvents.mobiles:refreshCache()
+    end
+    if key=="SuspiciousSoda" and ctx.machines then ctx.machines:assetRecovered("suspicious_soda") end
+    for _,p in ipairs(Players:GetPlayers()) do
+        if ctx.profiles:get(p) then pcall(ctx.state,ctx,p) end
+    end
+end)
+if not recoveryOK then U.warn("Asset recovery unavailable: "..tostring(recoveryErr)) end

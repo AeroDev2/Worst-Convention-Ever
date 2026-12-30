@@ -22,26 +22,26 @@ A.Manifest={
     {Name="SuitOfficials",Id=11330911907,Kind="Official"},
     {Name="SuitOfficialsAlternate",Id=18153353322,Kind="Official",OptionalService=true}, -- The Businessman
     {Name="ShopOfficialFallback",Id=134041291704759,Kind="Official",OptionalService=true}, -- Shop NPC V3
-    {Name="SuspiciousSoda",Id=38858219,Alternates={9298756218,134267177},Kind="Tool",Item="suspicious_soda",Size=1.1,MachineProduct=true},
+    {Name="SuspiciousSoda",Id=38858219,Alternates={3685228857,345989288,9298756218,134267177},Kind="Tool",Item="suspicious_soda",Size=1.1,MachineProduct=true},
     {Name="StockRedCap",Id=48474313,Kind="Hat",Item="stock_red_cap",Size=1.9},
     {Name="StockVisor",Id=2646473721,Kind="Hat",Item="stock_visor",Size=1.9},
     {Name="StaffVisor",Id=7643409,Alternates={2646473721},Kind="Hat"},
-    {Name="MeteorStaff",Id=7009496785,Alternates={35931767,33551116},Kind="Tool",Item="meteor_staff"},
-    {Name="WoodlandStaff",Id=10452348262,Alternates={23458545},Kind="Tool",Item="woodland_staff"},
-    {Name="IceStaff",Id=7894228999,Alternates={29523741,13622367996},Kind="Tool",Item="ice_staff"},
-    {Name="WindStaff",Id=2779544337,Alternates={10815709188},Kind="Tool",Item="wind_staff"},
+    {Name="MeteorStaff",Id=7009496785,Alternates={87388001,35931767,33551116},Kind="Tool",Item="meteor_staff"},
+    {Name="WoodlandStaff",Id=10452348262,Alternates={14492665966,23458545},Kind="Tool",Item="woodland_staff"},
+    {Name="IceStaff",Id=7894228999,Alternates={2779542284,29523741,13622367996},Kind="Tool",Item="ice_staff"},
+    {Name="WindStaff",Id=2779544337,Alternates={99179691086627,10815709188},Kind="Tool",Item="wind_staff"},
     {Name="TerribleHat",Id=691531752,Alternates={48474313},Kind="Hat",Item="terrible_hat",Size=2.4},
-    {Name="IncendiaryGrenade",Id=1191163916,Kind="Tool",Item="incendiary_grenade",Alternates={74796788}},
+    {Name="IncendiaryGrenade",Id=1191163916,Kind="Tool",Item="incendiary_grenade",Alternates={74796788,55861735}},
     {Name="SmokeGrenade",Id=5727059278,Kind="Tool",Item="smoke_grenade",Alternates={25634367}},
-    {Name="BurstGrenade",Id=6393767252,Kind="Tool",Item="bounce_grenade",Alternates={74796788}},
-    {Name="ToyBear",Id=329903824,Kind="Tool",Item="toy_bear",Alternates={4708429939},Match="bear"},
-    {Name="ToyDuck",Id=329903824,Kind="Tool",Item="toy_duck",Alternates={66779955},Match="duck"},
-    {Name="FusionCoil",Id=15914747847,Kind="Tool",Item="fusion_coil",Alternates={12751718391}},
-    {Name="SpeedCoil",Id=5003973095,Kind="Tool",Item="speed_coil",Alternates={12403904845}},
-    {Name="GravityCoil",Id=12844140259,Kind="Tool",Item="gravity_coil",Alternates={35008371}},
+    {Name="BurstGrenade",Id=6393767252,Kind="Tool",Item="bounce_grenade",Alternates={74796788,55861735}},
+    {Name="ToyBear",Id=329903824,Kind="Tool",Item="toy_bear",Alternates={4708429939,121584438074554},Match="bear"},
+    {Name="ToyDuck",Id=329903824,Kind="Tool",Item="toy_duck",Alternates={24744440,66779955},Match="duck"},
+    {Name="FusionCoil",Id=15914747847,Kind="Tool",Item="fusion_coil",Alternates={12124152417,12751718391}},
+    {Name="SpeedCoil",Id=5003973095,Kind="Tool",Item="speed_coil",Alternates={99292023,2413977048,12403904845}},
+    {Name="GravityCoil",Id=12844140259,Kind="Tool",Item="gravity_coil",Alternates={57634187,35008371}},
     {Name="GrowPotion",Id=10599872585,Kind="Tool",Item="grow_potion",Alternates={7209520398},Match="grow",MatchAlternates=true},
     {Name="ShrinkPotion",Id=10599872585,Kind="Tool",Item="shrink_potion",Alternates={7209520398},Match="shrink",MatchAlternates=true},
-    {Name="HealPotion",Id=11460137833,Kind="Tool",Item="heal_potion",Alternates={17548316662}},
+    {Name="HealPotion",Id=11460137833,Kind="Tool",Item="heal_potion",Alternates={21076520,17548316662}},
 }
 local byName,byId={},{}
 local function sourceIds(def)
@@ -230,6 +230,14 @@ function A.idFor(item)
     if d and (d.AlternateId or d.Alternates) then local x=A.template(d.Name) if x then return x:GetAttribute("WCE_SourceAssetId") end end
     return d and d.Id
 end
+-- Always use the imported source, not the preferred ID in Config.
+function A.productReady(item,x)
+    if not item or not x or not x.Archivable or not (x:IsA("Model") or x:IsA("BasePart")) then return false end
+    if not item.AssetId then return true end
+    local id=A.idFor(item)
+    return id~=nil and x:GetAttribute("WCE_SourceAssetId")==id and x:GetAttribute("WCE_AssetRevision")==REV
+        and (x:IsA("BasePart") or x:FindFirstChildWhichIsA("BasePart",true)~=nil)
+end
 function A.itemReady(item)
     if not item then return false end
     if item.HatKit==true then
@@ -259,6 +267,11 @@ function A.itemReady(item)
     end
     if byName[item.Template] then
         if not A.ready(item.Template) then return false end
+        if byName[item.Template].MachineProduct then
+            local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
+            local products=assets and assets:FindFirstChild("MachineProducts")
+            if not A.productReady(item,products and products:FindFirstChild(item.Template)) then return false end
+        end
         if item.GearKind and byName[item.Template].Item then
             local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
             local f=assets and assets:FindFirstChild("StandDisplays")
@@ -345,7 +358,13 @@ local function findHandle(model)
 end
 local function rootTool(source,def)
     if def.Match then
-        local function matches(o) return string.find(string.lower(o.Name),def.Match,1,true)~=nil end
+        local function matches(o)
+            local name=o.Name:lower()
+            if name:find(def.Match,1,true) then return true end
+            if def.Match=="grow" then return name:find("growth",1,true) or name:find("giant",1,true) or name:find("bigger",1,true) end
+            if def.Match=="shrink" then return name:find("smaller",1,true) or name:find("tiny",1,true) end
+            return false
+        end
         local matched=first(source,function(o) return o:IsA("Tool") and matches(o) and o:FindFirstChildWhichIsA("BasePart",true) end)
         if not matched then
             matched=first(source,function(o) return (o:IsA("Model") or o:IsA("BasePart")) and matches(o)
@@ -716,8 +735,8 @@ end
 local function editOnly()
     assert(Run:IsStudio() and not Run:IsRunning(),"Stop Play. Run in the Roblox Studio EDIT MODE Command Bar.")
 end
-local function loadMethods(id)
-    return {
+local function loadMethods(id,edit)
+    local methods={
         {name="GetObjects",fn=function()
             local objects=game:GetObjects("rbxassetid://"..tostring(id))
             if type(objects)~="table" or #objects==0 then error("no objects returned") end
@@ -728,9 +747,25 @@ local function loadMethods(id)
         {name="AssetService.LoadAssetAsync",fn=function() return game:GetService("AssetService"):LoadAssetAsync(id) end},
         {name="InsertService.LoadAsset",fn=function() return game:GetService("InsertService"):LoadAsset(id) end},
     }
+    -- GetObjects is Studio Command Bar-only; never call it from a live script.
+    if not edit then table.remove(methods,1) end
+    return methods
 end
-function A.importOne(key,force)
-    editOnly()
+local function reuseLocal(def,f)
+    local reuse=({StaffVisor="StockVisor",TerribleHat="StockRedCap"})[def.Name]
+    local existing=reuse and A.template(reuse)
+    if existing and allowedId(def,existing:GetAttribute("WCE_SourceAssetId")) then
+        local actual=copyDefinition(def) actual.Id=existing:GetAttribute("WCE_SourceAssetId")
+        local target=existing:Clone()
+        if target then
+            local result,ready=commit(actual,target,f,"Previously imported Creator Store accessory")
+            return result and ready
+        end
+    end
+    return false
+end
+local function installOne(key,force,edit)
+
     local def=byName[key] or byId[key] assert(def,"Unknown manifest asset: "..tostring(key))
     local f=A.folders()
     local current=parentFor(def,f):FindFirstChild(def.Name)
@@ -750,7 +785,7 @@ function A.importOne(key,force)
     for _,id in ipairs(ids) do
         def=copyDefinition(original) def.Id=id
         if id~=original.Id and not original.MatchAlternates then def.Match=nil end
-    for _,method in ipairs(loadMethods(def.Id)) do
+    for _,method in ipairs(loadMethods(def.Id,edit)) do
         local loaded,source=pcall(method.fn)
         if loaded and typeof(source)=="Instance" then
             -- Imported container NEVER parents to Workspace. The converted clone
@@ -779,9 +814,9 @@ function A.importOne(key,force)
                 local committed,result,displayReady=pcall(commit,def,target,f,method.name)
                 if committed and result then return displayReady==true end
                 if target.Parent==nil then target:Destroy() end
-                table.insert(failures,method.name.." install: "..tostring(result))
-            else table.insert(failures,method.name.." asset validation: "..tostring(ok and why or target)) end
-        else table.insert(failures,method.name.." download: "..tostring(source)) end
+                table.insert(failures,tostring(id).." "..method.name.." install: "..tostring(result))
+            else table.insert(failures,tostring(id).." "..method.name.." asset validation: "..tostring(ok and why or target)) end
+        else table.insert(failures,tostring(id).." "..method.name.." download: "..tostring(source)) end
     end
     end
     def=original
@@ -808,16 +843,66 @@ function A.importOne(key,force)
     end
       end
     def=original
-    local reuse=({StaffVisor="StockVisor",TerribleHat="StockRedCap"})[def.Name]
-    local existing=reuse and A.template(reuse)
-    if existing and allowedId(def,existing:GetAttribute("WCE_SourceAssetId")) then
-        local actual=copyDefinition(def) actual.Id=existing:GetAttribute("WCE_SourceAssetId")
-        local target=existing:Clone()
-        local result,ready=commit(actual,target,f,"Previously imported Creator Store accessory")
-        if result and ready then return true end
-    end
+    if reuseLocal(def,f) then return true end
     warn("[WCE Exact Assets] MISSING "..def.Name.." ID="..tostring(def.Id).." — preferred and approved alternatives failed. "..table.concat(failures," | "))
     return false
+end
+function A.importOne(key,force)
+    editOnly()
+    return installOne(key,force,true)
+end
+-- Existing valid Creator Store art is safe to reuse without network access;
+-- no script startup depends on an external asset request.
+function A.repairCached()
+    local f=A.folders()
+    for _,key in ipairs({"StaffVisor","TerribleHat"}) do
+        if not A.template(key) then
+            local ok,err=pcall(reuseLocal,byName[key],f)
+            if not ok then warn("[WCE Exact Assets] Cached accessory repair: "..tostring(err)) end
+        end
+    end
+end
+function A.repairAll()
+    editOnly()
+    -- Try original first for absent models. For locally repaired hats, retry
+    -- the exact original only on explicit force/importOne request.
+    A.repairCached()
+    local ready,total=0,0
+    for _,d in ipairs(A.Manifest) do
+        if not d.OptionalService then
+            total+=1
+            local ok,result=pcall(installOne,d.Name,false,true)
+            if ok and result then ready+=1
+            elseif not ok then warn("[WCE Exact Assets] "..d.Name.." repair error: "..tostring(result)) end
+        end
+    end
+    if not A.officialTemplate() then A.importOfficials() end
+    print("[WCE Asset Repair] Edit-mode import: "..ready.."/"..total.." preferred or approved stock assets.")
+    return ready,total
+end
+-- Studio-only, best effort safety net. These templates last only until Stop;
+-- the edit installer persists them and is the supported published workflow.
+-- Do not let network access, a rejected import or an invalid model block Main.
+function A.repairStudio(ctx,onReady)
+    if not Run:IsStudio() or not Run:IsRunning() then return end
+    local missing={}
+    for _,d in ipairs(A.Manifest) do
+        if not d.OptionalService and not A.template(d.Name) then table.insert(missing,d.Name) end
+    end
+    if #missing==0 then return end
+    print("[WCE Asset Repair] Studio background recovery of "..#missing.." absent templates. Edit setup saves them permanently.")
+    task.spawn(function()
+        for _,key in ipairs(missing) do
+            if ctx.profiles.closing then break end
+            local ok,ready=pcall(installOne,key,false,false)
+            if ok and ready then
+                local good,err=pcall(onReady,key)
+                if not good then warn("[WCE Asset Repair] Refresh "..key..": "..tostring(err)) end
+            elseif not ok then warn("[WCE Asset Repair] "..key..": "..tostring(ready)) end
+            task.wait(.2)
+        end
+        if not ctx.profiles.closing then A.status() A.catalogStatus(ctx.config) end
+    end)
 end
 function A.importOfficials()
     editOnly()
@@ -897,9 +982,12 @@ function A.magicStatus()
 end
 function A.status()
     local good,required=0,0
+    local count,total=0,0
     for _,def in ipairs(A.Manifest) do
         local x=A.template(def.Name)
+        if not def.OptionalService then total+=1 end
         if x then
+            if not def.OptionalService then count+=1 end
             if def.Required then good+=1 end
             print("[WCE Exact Assets] READY "..def.Name.." ID="..tostring(x:GetAttribute("WCE_SourceAssetId")).." | "..tostring(x:GetAttribute("WCE_AssetOrigin")))
         elseif not def.OptionalService then
@@ -912,13 +1000,69 @@ function A.status()
     local official,key=A.officialTemplate()
     if official then print("[WCE Officials] Selected "..key.." ID="..tostring(official:GetAttribute("WCE_SourceAssetId"))) end
     print(string.format("[WCE Exact Assets] Original requested assets ready: %d/%d",good,required))
+    print("[WCE Asset Repair] Named templates ready: "..count.."/"..total)
     local magic,visor,missing=A.magicStatus()
     print("[WCE Magic] Purchasable staffs (including approved alternatives): "..magic.."/4; staff visor: "..(visor and "READY" or "MISSING"))
     if magic<4 or not visor then
         warn("[WCE Magic] "..table.concat(missing,", ")..(not visor and "; missing StaffVisor" or "")..
-            ". Stop Play, run WorldSetup.update1115() in Studio Edit mode, then save the place. Read import failure details if still unavailable.")
+            ". Stop Play, run WorldSetup.update1117() in Studio Edit mode, then save the place. Read import failure details if still unavailable.")
     end
     return good,required
+end
+-- For the old kit importer only, the inferred handle can run along the
+-- long axis of a non-Tool mesh. Preserve authored grips. If the handle is
+-- clearly near an end, align that long axis to the stock gun pose's forward
+-- direction. This is a static Tool grip, not a custom animation.
+function A.mingGrip(tool)
+    if tool:GetAttribute("WCE_GripReview")~=true then return false end
+    if typeof(tool:GetAttribute("WCE_GunGripR6"))=="CFrame" and typeof(tool:GetAttribute("WCE_GunGripR15"))=="CFrame" then return true end
+    local h=tool:FindFirstChild("Handle")
+    if not h then return false end
+    local lo={math.huge,math.huge,math.huge}
+    local hi={-math.huge,-math.huge,-math.huge}
+    for _,p in ipairs(tool:GetDescendants()) do
+        if p:IsA("BasePart") and p.Transparency<1 then
+            for _,x in ipairs({-.5,.5}) do for _,y in ipairs({-.5,.5}) do for _,z in ipairs({-.5,.5}) do
+                local q=h.CFrame:PointToObjectSpace(p.CFrame:PointToWorldSpace(V(p.Size.X*x,p.Size.Y*y,p.Size.Z*z)))
+                for k,v in ipairs({q.X,q.Y,q.Z}) do lo[k]=math.min(lo[k],v) hi[k]=math.max(hi[k],v) end
+            end end end
+        end
+    end
+    local axes={V(1,0,0),V(0,1,0),V(0,0,1)}
+    local index=1
+    for k=2,3 do if hi[k]-lo[k]>hi[index]-lo[index] then index=k end end
+    local span=hi[index]-lo[index]
+    -- Do not attempt to orient a symmetric/centered or non-finite model.
+    if span<=.1 or span==math.huge or math.abs(hi[index]+lo[index])<span*.12 then return false end
+    local forward=axes[index]*(hi[index]+lo[index]>0 and 1 or -1)
+    local up=tool.Grip.UpVector
+    if math.abs(up:Dot(forward))>.92 then up=tool.Grip.LookVector end
+    if math.abs(up:Dot(forward))>.92 then return false end
+    local back=-forward
+    local right=up:Cross(back).Unit
+    up=back:Cross(right).Unit
+    local grip=CFrame.fromMatrix(tool.Grip.Position,right,up,back)
+    for _,rig in ipairs({"R6","R15"}) do
+        if typeof(tool:GetAttribute("WCE_GunGrip"..rig))~="CFrame" then tool:SetAttribute("WCE_GunGrip"..rig,grip) end
+    end
+    print("[WCE Weapons] Ming_qiang inferred static gun grip corrected; verify barrel direction in Studio.")
+    return true
+end
+-- Distinguish a template import from a purchasable/visible category.
+function A.catalogStatus(config)
+    local groups={}
+    for id,item in pairs(config.Items) do
+        if A.idFor(item) then
+            local group=item.Category or "Other"
+            local row=groups[group] or {Ready=0,Total=0} groups[group]=row
+            row.Total+=1
+            if A.itemReady(item) then row.Ready+=1
+            else warn("[WCE Catalog] UNAVAILABLE "..id.." | "..tostring(item.Name)) end
+        end
+    end
+    local keys={} for k in pairs(groups) do table.insert(keys,k) end table.sort(keys)
+    for _,k in ipairs(keys) do local r=groups[k] print("[WCE Catalog] "..k.." "..r.Ready.."/"..r.Total.." fully integrated") end
+    return groups
 end
 -- Existing exact kit geometry and account IDs stay intact.
 function A.repairMingQiang()
@@ -933,6 +1077,8 @@ function A.repairMingQiang()
     if valid(tool,"Tool") and valid(display,"Model") and tool:FindFirstChild("Handle") and display:FindFirstChildWhichIsA("BasePart",true) then
         tool:SetAttribute("WCE_WeaponKind","Gun")
         display:SetAttribute("WCE_WeaponKind","Gun")
+        local ok,err=pcall(A.mingGrip,tool)
+        if not ok then warn("[WCE Weapons] Grip review: "..tostring(err)) end
         print("[WCE Weapons] Ming_qiang classified as Gun; original stock ID preserved.")
         return true
     end
@@ -941,6 +1087,7 @@ end
 function A.prepare(ctx)
     local f=A.folders()
     A.repairMingQiang()
+    A.repairCached()
     for _,def in ipairs(A.Manifest) do
         local x=A.template(def.Name)
         if not x then

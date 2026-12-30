@@ -124,8 +124,7 @@ function M:makeSpill(scene)
         local products=assets and assets:FindFirstChild("MachineProducts")
         local template=products and products:FindFirstChild(item.Template)
         -- Exact soda required, never substitute a colored block.
-        if not template or not template.Archivable or not (template:IsA("Model") or template:IsA("BasePart"))
-            or item.AssetId and template:GetAttribute("WCE_SourceAssetId")~=item.AssetId then continue end
+        if not require(script.Parent.ExactAssets).productReady(item,template) then continue end
         local p=Instance.new("Part")
         p.Name="Spilled_"..id p.Size=Vector3.new(0.55,0.85,0.55) p.Anchored=true
         p.CanCollide=false p.CanTouch=false p.CanQuery=false

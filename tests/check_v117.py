@@ -1118,11 +1118,12 @@ script={Parent={MerchantArt="art",WeaponAnimations="anim",EquipmentAccess="acces
 require=function(n)
     if n=="art" then return {tool=tool}
     elseif n=="access" then return Access
-    elseif n=="anim" then return {load=function()animations=animations+1 end,clear=function()end} end
+    elseif n=="anim" then return {load=function()animations=animations+1 end,clear=function()end,gunGrip=function(t)return t.Grip end} end
     return {}
 end
 local G='''+module("MerchGear")+r'''
-local h={Health=100}
+Enum={HumanoidRigType={R15="R15"}}
+local h={Health=100,RigType="R6"}
 local char={FindFirstChildOfClass=function()return h end}
 local bag={}
 local p={Character=char,FindFirstChildOfClass=function()return bag end}
@@ -1183,5 +1184,62 @@ assert(K.classify("qiang")=="Polearm")
 local Chaos='''+module("Chaos")+r'''
 assert(Chaos.flood({ctx={config={Events={FloodEnabled=false}}}},nil)==false)
 print("PASS: equipped personal copies do not reserve dealer stock, Ming_qiang overrides stale classification, disabled flood refuses manual execution")
+''')
+
+# v1.1.17: actual source identity and strict single-account owner gate.
+load(r'''
+game={CreatorType="User",CreatorId=7123,GetService=function()return {}end}
+Enum={CreatorType={User="User",Group="Group"}}
+local O='''+module("OwnerAccess")+r'''
+assert(O.allowed({UserId=7123}) and not O.allowed({UserId=1}) and not O.allowed(nil))
+game.CreatorType="Group" assert(not O.allowed({UserId=7123}))
+game.CreatorType="User" game.CreatorId=0 assert(not O.allowed({UserId=0}))
+print("PASS: exact individual owner only, group/unpublished/other accounts denied")
+Vector3={new=function()end}
+local A='''+module("ExactAssets")+r'''
+local original=38858219
+local actual=3685228857
+A.template=function(name)
+    if name=="SuspiciousSoda" then return {GetAttribute=function(_,k)if k=="WCE_SourceAssetId" then return actual end end} end
+end
+local item={Template="SuspiciousSoda",AssetId=original}
+local x={Archivable=true,IsA=function(_,name)return name=="Model" end,FindFirstChildWhichIsA=function()return {}end}
+local attrs={WCE_SourceAssetId=actual,WCE_AssetRevision=2}
+function x:GetAttribute(k)return attrs[k]end
+assert(A.idFor(item)==actual and A.productReady(item,x))
+attrs.WCE_SourceAssetId=original assert(not A.productReady(item,x))
+attrs.WCE_SourceAssetId=actual attrs.WCE_AssetRevision=1 assert(not A.productReady(item,x))
+print("PASS: vending/spill use verified actual replacement ID; reject stale and wrong-source art")
+''')
+load(r'''
+local W='''+module("WeaponAnimations")+r'''
+Enum={AnimationPriority={Action="Action",Action2="Action2"},HumanoidRigType={R15="R15"}}
+math.clamp=function(n,a,b)return math.max(a,math.min(n,b))end
+local now=100
+os={clock=function()return now end}
+local queue={}
+task={spawn=function(fn)fn()end,delay=function(t,fn)queue[#queue+1]=fn end}
+Instance={new=function()return {Destroy=function()end}end}
+local tracks={}
+local a={LoadAnimation=function(_,clip)
+    local tr={Length=1,Play=function(self)self.IsPlaying=true end,Stop=function(self)self.IsPlaying=false end,Destroy=function(self)self.Destroyed=true end,AdjustWeight=function()end}
+    tracks[clip.AnimationId]=tr return tr
+end}
+local hum={RigType="R6",FindFirstChildOfClass=function()return a end}
+local char={}
+local ids={WCE_GunHoldAnimationR6=111,WCE_GunFireAnimationR6=222,WCE_GunReloadAnimationR6=333}
+local model={Parent=char,GetAttribute=function(_,k)return ids[k]end}
+local cfg={config={WeaponAnimations={Carry={R6=123}}}}
+local e={Model=model,Character=char,Next=0}
+W.load(cfg,e,{GearKind="Gun"},hum)
+assert(e.CarryTrack==tracks["rbxassetid://111"] and e.CarryTrack.IsPlaying)
+assert(e.AttackTrack==tracks["rbxassetid://222"] and e.ReloadTrack==tracks["rbxassetid://333"])
+e.Next=now+3.5 W.play(e) assert(e.AttackTrack.IsPlaying)
+now=100.4 queue[1]() assert(e.ReloadTrack.IsPlaying and not e.AttackTrack.IsPlaying)
+model.Parent={} W.update(e,true) assert(not e.ReloadTrack.IsPlaying and not e.CarryTrack.IsPlaying)
+now=101 model.Parent=char W.update(e,false) assert(e.ReloadTrack.IsPlaying and e.Next==103.5)
+now=103.6 W.update(e,false) assert(not e.ReloadTrack.IsPlaying)
+W.clear(e) assert(e.Disposed and not e.AttackTrack and not e.ReloadTrack and not e.CarryTrack)
+print("PASS: dedicated gun hold/fire/reload tracks, server cooldown unchanged, unequip/reequip and cleanup")
 ''')
 lib.lua_close(st)

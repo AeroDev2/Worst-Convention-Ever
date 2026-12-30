@@ -44,6 +44,92 @@ function W.panelDummy()
     assertEdit()
     return require(script.Parent.PanelDummy).prepare()
 end
+function W.admin()
+    assertEdit()
+    return require(script.Parent.AdminSetup).install()
+end
+function W.adminReport()
+    assertEdit()
+    return require(script.Parent.AdminSetup).report()
+end
+function W.gunAnimations()
+    assertEdit()
+    return require(script.Parent.GunAnimationSetup).import()
+end
+function W.useSelectedGunAnimations(rig)
+    assertEdit()
+    return require(script.Parent.GunAnimationSetup).useSelected(rig)
+end
+function W.setMingGrip(rig,grip)
+    assertEdit()
+    assert((rig=="R6" or rig=="R15") and typeof(grip)=="CFrame","Use R6/R15 and an authored CFrame grip")
+    local a=require(script.Parent.ExactAssets).template("kit_weapon_375294153_1670477343")
+    assert(a,"Ming_qiang model missing")
+    a:SetAttribute("WCE_GunGrip"..rig,grip)
+end
+-- Identify broken embedded content without deleting or replacing map art.
+function W.assetReferences()
+    assertEdit()
+    local ids={["119387630516857"]=true,["128216333"]=true}
+    local hits=0
+    for _,root in ipairs({workspace,game:GetService("ServerStorage"),game:GetService("ReplicatedStorage"),game:GetService("StarterGui")}) do
+        for _,o in ipairs(root:GetDescendants()) do
+            local properties=o:IsA("MeshPart") and {"MeshId","TextureID"}
+                or o:IsA("SpecialMesh") and {"MeshId","TextureId"}
+                or (o:IsA("Decal") or o:IsA("Texture")) and {"Texture"}
+                or (o:IsA("ImageLabel") or o:IsA("ImageButton")) and {"Image"}
+                or o:IsA("Sound") and {"SoundId"} or o:IsA("Animation") and {"AnimationId"}
+                or o:IsA("Shirt") and {"ShirtTemplate"} or o:IsA("Pants") and {"PantsTemplate"}
+                or o:IsA("SurfaceAppearance") and {"ColorMap","NormalMap","MetalnessMap","RoughnessMap"}
+                or {}
+            for _,prop in ipairs(properties) do
+                local ok,v=pcall(function() return o[prop] end)
+                if ok and type(v)=="string" then
+                    local id=v:match("rbxassetid://(%d+)") or v:match("[?&]id=(%d+)")
+                    if ids[id] then
+                        hits+=1 print("[WCE Asset Reference] "..id.." | "..o:GetFullName().."."..prop)
+                    end
+                end
+            end
+        end
+    end
+    if hits==0 then print("[WCE Asset Reference] No direct saved references to the two reported IDs. May be dynamically loaded or embedded in a mesh/model.") end
+    return hits
+end
+-- Cumulative setup: an optional art failure does not skip the next subsystem.
+-- All imported templates remain editable/saved; runtime is never the only
+-- source of a stationary asset. Run this once after Rojo sync, then SAVE.
+function W.update1117()
+    assertEdit()
+    local art=require(script.Parent.ExactAssets)
+    local function step(label,fn)
+        print("[WCE Setup 1.1.17] "..label)
+        local ok,a,b=pcall(fn)
+        if not ok then warn("[WCE Setup 1.1.17] "..label..": "..tostring(a)) end
+        return ok and a,b
+    end
+    step("Repair missing named assets",art.repairAll)
+    step("Fix HUD",W.hud)
+    step("Panel dummy",W.panelDummy)
+    local function packReady(flag)
+        local n,m=0,0
+        for _,item in pairs(Config.Items) do if item[flag] then
+            n+=1 if art.itemReady(item) then m+=1 end
+        end end
+        return n>0 and n==m
+    end
+    if not packReady("HatKit") then step("Repair hat kit",function() return require(script.Parent.HatKitSetup).import(art) end) end
+    -- Repair the existing gun classification before checking the kit.
+    step("Ming_qiang grip and metadata",art.repairMingQiang)
+    if not packReady("WeaponKit") then step("Repair medieval weapon pack",function() return require(script.Parent.WeaponKitSetup).import(art) end) end
+    if not packReady("LaserKit") then step("Repair laser weapons pack",W.lasers) end
+    if not packReady("ToyKit") then step("Repair toys pack",W.toys) end
+    step("Musket stock clips",W.gunAnimations)
+    step("Vantage quarantine (inactive until audit)",W.admin)
+    step("Broken embedded content references",W.assetReferences)
+    art.status()
+    print("[WCE Setup 1.1.17] FINISHED. Save your place now. Missing entries above need Roblox/Toolbox verification. Vantage remains disabled until audited.")
+end
 function W.update1116()
     assertEdit()
     W.hud()

@@ -47,25 +47,39 @@ function M.new(ctx)
     local self=setmetatable({ctx=ctx,nav=Nav.get(ctx),cfg=ctx.config.MiniEvents,cache={},rng=Random.new()},M)
     self.ground=Ground.new(ctx,self.nav)
     self.markers=self.ground:positions()
-    task.spawn(function()
-        for _,kind in ipairs({"Wizard","Knight","RidiculousAttendee"}) do
-            if ctx.profiles.closing then break end
-            local src=template(kind)
-            local m=src and src:Clone()
-            if not rig(m) then
-                if m then m:Destroy() end m=nil
-                if kind=="RidiculousAttendee" then m=outfit() end
-                if not m then U.warn("Exact event actor unavailable: "..kind..". No replacement actor spawned.") end
-            end
-            if m then self.cache[kind]=m end
-        end
-    end)
+    self:refreshCache()
     task.spawn(function()
         while not ctx.profiles.closing do task.wait(5) end
         for _,model in pairs(self.cache) do model:Destroy() end
         self.cache={}
     end)
     return self
+end
+-- A valid asset imported after startup can become available without a new
+-- scene scheduler or duplicate mobile actors. Never overwrite a live cache.
+function M:refreshCache()
+    if self.Refreshing or self.ctx.profiles.closing then return end
+    self.Refreshing=true
+    task.spawn(function()
+        local ok,err=pcall(function()
+            for _,kind in ipairs({"Wizard","Knight","RidiculousAttendee"}) do
+                if self.ctx.profiles.closing then break end
+                if self.cache[kind] then continue end
+                local src=template(kind)
+                local m=src and src:Clone()
+                if not rig(m) then
+                    if m then m:Destroy() end m=nil
+                    if kind=="RidiculousAttendee" then m=outfit() end
+                    if not m then U.warn("Exact event actor unavailable: "..kind..". No replacement actor spawned.") end
+                end
+                if m then
+                    if self.ctx.profiles.closing then m:Destroy() else self.cache[kind]=m end
+                end
+            end
+        end)
+        self.Refreshing=false
+        if not ok then U.warn("Event asset cache: "..tostring(err)) end
+    end)
 end
 function M:hidden(pos)
     for _,p in ipairs(Players:GetPlayers()) do

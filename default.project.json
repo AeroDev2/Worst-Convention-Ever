@@ -359,6 +359,18 @@
         "PanelDummy": {
           "$path": "src/server/PanelDummy.lua",
           "$ignoreUnknownInstances": true
+        },
+        "GunAnimationSetup": {
+          "$path": "src/server/GunAnimationSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "OwnerAccess": {
+          "$path": "src/server/OwnerAccess.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "AdminSetup": {
+          "$path": "src/server/AdminSetup.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

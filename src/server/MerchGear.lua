@@ -156,6 +156,10 @@ function G:sync(p,data)
                     tool:SetAttribute("WCE_ItemId",id) tool:SetAttribute("WCE_WeaponKind",item.GearKind)
                     local aimed=item.GearKind=="Gun" or item.GearKind=="Laser" or item.GearKind=="Magic" or item.GearKind=="Grenade"
                     if aimed then tool:SetAttribute("WCE_LaserGun",true) end
+                    if item.GearKind=="Gun" then
+                        local rig=hum.RigType==Enum.HumanoidRigType.R15 and "R15" or "R6"
+                        tool.Grip=WeaponAnim.gunGrip(tool,rig)
+                    end
                     tool.ToolTip=item.GearKind=="Gun" and "Aim and click to fire • 3.5s reload" or "Select and click to use"
                     local e={Model=tool,Id=id,Character=character,Next=0}
                     r.Tools[id]=e
@@ -175,6 +179,9 @@ function G:sync(p,data)
     r.Tool=self:playerActive(r)
     if r.Tool and not r.Tool.Loaded and hum then
         r.Tool.Loaded=true WeaponAnim.load(self.ctx,r.Tool,self.ctx.config.Items[r.Tool.Id],hum)
+    end
+    for _,e in pairs(r.Tools) do
+        if e.Gun then WeaponAnim.update(e,e~=r.Tool or not hum or hum.Health<=0 or U.isDown(character)) end
     end
     if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
     return changed or old~=r.Tool
@@ -239,7 +246,8 @@ function G.npcGripFrames(tool,hand)
     -- overrides let a creator correct an unusually authored/inferred model
     -- without affecting players, stand displays, drops or other merchandise.
     local override=tool:GetAttribute("WCE_NPCGrip"..rig)
-    local grip=typeof(override)=="CFrame" and override or tool.Grip
+    local gun=tool:GetAttribute("WCE_WeaponKind")=="Gun" and tool:GetAttribute("WCE_GunGrip"..rig)
+    local grip=typeof(override)=="CFrame" and override or typeof(gun)=="CFrame" and gun or tool.Grip
     return c0,grip
 end
 local function passiveTool(tool,hand)
@@ -588,6 +596,11 @@ function G:fireLaser(p,point)
     local item=e and self.ctx.config.Items[e.Id]
     if not item or (item.GearKind~="Gun" and item.GearKind~="Laser" and item.GearKind~="Magic" and item.GearKind~="Grenade") or e.Character~=p.Character or typeof(point)~="Vector3"
         or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
+    if not e.Loaded then
+        local hum=living(e.Character)
+        if not hum then return false end
+        e.Loaded=true WeaponAnim.load(self.ctx,e,item,hum)
+    end
     return self:use(r,nil,false,point)
 end
 function G:use(r,npcTarget,ambient,aimPoint)

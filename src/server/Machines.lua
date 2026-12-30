@@ -41,7 +41,7 @@ function Machines.new(ctx)
         local part=U.part(model,"Interaction")
         local preset=self.cfg.Presets[model:GetAttribute("Preset")]
         if model:IsA("Model") and part and preset and self.cfg.Types[preset.Type] and #self.sites<self.cfg.MaxSites then
-            local site={Part=part,Name=model.Name,Public=true,Allowed=preset.Type,Generation=1}
+            local site={Part=part,Name=model.Name,Public=true,Allowed=preset.Type,Generation=1,Preset=preset}
             local record=D.make(ctx.config,preset.Type)
             record.Brand=self.cfg.Brands[preset.Brand] and preset.Brand or record.Brand
             record.Palette=self.cfg.Palettes[preset.Palette] and preset.Palette or record.Palette
@@ -216,7 +216,7 @@ function Machines:visual(site)
         local id=keys[i]
         local item=id and self.ctx.config.Items[id]
         local template=item and products and products:FindFirstChild(item.Template)
-        if template and (not item.AssetId or template:GetAttribute("WCE_SourceAssetId")==item.AssetId) and (template:IsA("Model") or template:IsA("BasePart")) then
+        if require(script.Parent.ExactAssets).productReady(item,template) then
             local clone=template:Clone()
             if clone and sanitize(clone,32,true) then clone:PivotTo(mark.CFrame) clone.Parent=folder
             elseif clone then clone:Destroy() end
@@ -225,6 +225,22 @@ function Machines:visual(site)
             p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
             p.Color=Color3.fromRGB(249,184,64) p.CFrame=mark.CFrame p.Parent=folder
         end
+    end
+end
+-- The public machine may have been registered before the Studio asset repair.
+-- Add a missing preset only once, using the original validated preset stock.
+function Machines:assetRecovered(id)
+    for _,site in ipairs(self.sites) do
+        local m=site.Current
+        local r=self:record(m)
+        local offer=site.Public and site.Preset and site.Preset.Stock and site.Preset.Stock[id]
+        if r and offer and not r.Listings[id] and not site.Original[id]
+            and D.product(self.ctx.config,r,id) and self.ctx.assetReady(self.ctx.config.Items[id])
+            and U.integer(offer.Price,1,self.cfg.MaxPrice) and D.room(self.ctx.config,r,id,offer.Stock) then
+            r.Listings[id]={Price=offer.Price,Stock=offer.Stock}
+            site.Original[id]=offer.Stock
+        end
+        if m then m.DisplaySignature=nil self:visual(site) end
     end
 end
 function Machines:cancel(p)

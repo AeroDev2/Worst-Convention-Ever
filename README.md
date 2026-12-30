@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.17 asset repair and musket presentation](docs/v1.1.17.md) — cumulative Edit-mode asset repair, verified stock alternatives, dedicated musket holding/recoil/reload slots, inactive exact Vantage import for owner-only audit.
+
 [v1.1.16 personal equipment and world fixes](docs/v1.1.16.md) — separate stock and free personal-use library; consumable stock remains finite, fixed wallet, Ming_qiang gun, floods disabled, native R6 practice dummy.
 
 [v1.1.15 catalog and practical panels](docs/v1.1.15.md) — functional categories and panel demonstrations.

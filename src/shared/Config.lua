@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.16",
+    Version = "v1.1.17",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -282,7 +282,7 @@ end
 C.WeaponAnimations={
     Sword={R6=32659706,R15=13978504790},
     Polearm={R6=32659703,R15=13978511983},
-    Gun={R6=125750867,R15=13842624036},
+    -- Gun clips come from the dedicated stock musket animation slots.
     Laser={R6=125750867,R15=13842624036},
     Fish={R6=129967478,R15=12521002003},
     Magic={R6=128853357,R15=12521007694},
