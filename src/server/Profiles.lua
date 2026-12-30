@@ -14,13 +14,64 @@ Profiles.__index = Profiles
 function Profiles.new(config)
     local self = setmetatable({}, Profiles)
     self.config = config
-    self.persistent = not RunService:IsStudio() or config.SaveInStudio
-    self.store = self.persistent and DataStoreService:GetDataStore(config.DataStoreName) or nil
-    self.journal = self.persistent and DataStoreService:GetDataStore(config.TradeJournalName) or nil
+    self.studio=RunService:IsStudio()
+    self.testStore=self.studio and config.SaveInStudio==true
+    self.persistent=not self.studio or self.testStore
+    if self.testStore then
+        -- Never resolve Studio names to either live namespace, even if a
+        -- developer accidentally edits the configuration.
+        local a,b=config.StudioDataStoreName,config.StudioTradeJournalName
+        if type(a)~="string" or type(b)~="string" or a=="" or b=="" or a==b
+            or a==config.DataStoreName or a==config.TradeJournalName
+            or b==config.DataStoreName or b==config.TradeJournalName then
+            self.persistent=false self.testStore=false
+            warn("[WCE Studio Save] Invalid test store names. Session only; live data untouched.")
+        else
+            local ok,err=pcall(function()
+                self.store=DataStoreService:GetDataStore(a)
+                self.journal=DataStoreService:GetDataStore(b)
+            end)
+            if not ok then
+                self.persistent=false self.testStore=false self.store=nil self.journal=nil
+                warn("[WCE Studio Save] Test store unavailable; session only: "..tostring(err))
+            end
+        end
+    elseif self.persistent then
+        self.store=DataStoreService:GetDataStore(config.DataStoreName)
+        self.journal=DataStoreService:GetDataStore(config.TradeJournalName)
+    end
     self.records = {}
     self.loading = {}
     self.closing = false
     return self
+end
+
+-- Probe once, before any profile write in this Studio server. If Studio
+-- access is disabled or the probe fails, use a clearly declared disposable
+-- session rather than kicking at startup or ever overwriting a saved account.
+function Profiles:checkStudio()
+    if not self.studio or self.StudioChecked then return end
+    if self.StudioChecking then
+        while self.StudioChecking and not self.closing do task.wait(.1) end
+        return
+    end
+    self.StudioChecking=true
+    if self.testStore and self.persistent then
+        local ok,err=pcall(self.store.GetAsync,self.store,"__wce_studio_access_probe")
+        if ok then
+            print("[WCE Studio Save] Isolated test profiles enabled: "..self.config.StudioDataStoreName)
+        else
+            self.persistent=false self.testStore=false self.store=nil self.journal=nil
+            warn("[WCE Studio Save] Session only (no stored progress changed). Enable Studio Access to API Services in a private test experience. "..tostring(err))
+        end
+    elseif not self.persistent then
+        print("[WCE Studio Save] Session-only profiles; automatic test saving is disabled.")
+    end
+    self.StudioChecked=true self.StudioChecking=false
+end
+
+function Profiles:peerAllowed()
+    return not self.persistent or (self.studio and self.testStore) or self.config.AllowPersistentPeerSales
 end
 
 -- One-time migration; cleaning/saving/trading cannot replenish sold stock.
@@ -194,7 +245,7 @@ function Profiles:transaction(a,b,afterA,afterB)
         ra.Data=self:clean(afterA) rb.Data=self:clean(afterB)
         return true
     end
-    if not self.config.AllowPersistentPeerSales then return false,"Persistent trading is disabled." end
+    if not self:peerAllowed() then return false,"Persistent trading is disabled." end
     ra.Busy=true rb.Busy=true ra.Frozen=true rb.Frozen=true
     local id=HttpService:GenerateGUID(false)
     local known=false
@@ -241,7 +292,7 @@ end
 function Profiles:creditReceipt(player,id,product,amount)
     local r=self.records[player]
     local d=self:get(player)
-    if not self.persistent or not r or not d or r.Busy then return false end
+    if self.studio or not self.persistent or not r or not d or r.Busy then return false end
     if d.Monetization.Invalid then return false end
     if d.Monetization.Receipts[id] then return d.Monetization.Receipts[id]==product,false end
     local snapshot=self:clean(d)
@@ -287,6 +338,8 @@ end
 function Profiles:load(player)
     if self.closing or self.loading[player] or self.records[player] then return false end
     self.loading[player] = true
+    self:checkStudio()
+    if self.closing or player.Parent~=Players then self.loading[player]=nil return false end
     local token = HttpService:GenerateGUID(false)
     local key = "player_" .. player.UserId
     local data
@@ -387,6 +440,50 @@ function Profiles:write(player, record, release)
     return false, "request failed"
 end
 
+-- Only the current Studio player can invoke these via a server-side chat
+-- command. No live datastore name or arbitrary player ID is accepted.
+function Profiles:saveStudio(player)
+    if not self.studio or not RunService:IsStudio() then return false,"Studio only." end
+    local r=self.records[player]
+    if not self:get(player) or not r or r.Busy then return false,"Account busy; try again." end
+    if not self.persistent or not self.testStore then return false,"Session only. Enable Studio API access before saving." end
+    r.Busy=true
+    local ok,result,reason=pcall(self.write,self,player,r,false)
+    r.Busy=false
+    if not ok then return false,"Test save failed: "..tostring(result) end
+    return result,result and "Test progress saved." or ("Test save failed: "..tostring(reason))
+end
+
+function Profiles:resetStudio(player)
+    if not self.studio or not RunService:IsStudio() then return false,"Studio only." end
+    local r=self.records[player]
+    if not self:get(player) or not r or r.Busy then return false,"Account busy; try again." end
+    if self.persistent and not self.testStore then return false,"Not an isolated test store." end
+    local fresh=self:clean(nil)
+    r.Busy=true r.Frozen=true
+    if self.persistent then
+        local ok,result=pcall(function()
+            return self.store:UpdateAsync(r.Key,function(old)
+                if not self:owns(old,r.Token) or old.Pending then return nil end
+                return {Schema=2,Data=fresh,Lock={Token=r.Token,Expires=os.time()+self.config.LeaseSeconds}}
+            end)
+        end)
+        if not ok or not self:owns(result,r.Token) or result.Pending then
+            -- A timed-out update may have committed. Never autosave the old
+            -- snapshot over an uncertain reset; release only our lease.
+            r.Uncertain=true r.Closing=true r.Busy=false
+            if player.Parent==Players then player:Kick("Test reset not confirmed. Restart Play to check your test save.") end
+            return false,"Test reset not confirmed."
+        end
+        r.LastSave=os.time()
+    end
+    r.Data=fresh r.Closing=true r.Busy=false
+    -- Restarting prevents rooms, stands, tools and machine sessions from
+    -- carrying stale references into the fresh profile. Release writes only
+    -- fresh data, not live state, and relinquishes the lease.
+    if player.Parent==Players then player:Kick("Studio test progress reset. Stop and start Play again.") end
+    return true,"Test progress reset. Restart Play."
+end
 function Profiles:autosave()
     for player, record in pairs(self.records) do
         if not record.Busy and not record.Closing then

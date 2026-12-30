@@ -349,6 +349,7 @@ local function closePanel()
     end
     leaveJob() leaveMachine()
     current=nil panelData=nil panel.Visible=false
+    playerGui:SetAttribute("WCE_HotbarBlocked",false)
 end
 close.Activated:Connect(closePanel)
 local function updateHUD()
@@ -397,6 +398,7 @@ local function open(kind,data)
     if kind=="Machine" then machineTab="Stock" machineChoice=nil machinePending=nil end
     if kind=="Mirror" and current~="Mirror" then mirrorAngle=0 end
     current=kind panelData=data
+    playerGui:SetAttribute("WCE_HotbarBlocked",true)
     if kind=="PanelRound" then panel.Visible=false else fitPanel() panel.Visible=true end
     content.CanvasPosition=Vector2.zero
     render()
@@ -719,12 +721,21 @@ local function refreshRig()
     local char=player.Character
     local hum=char and char:FindFirstChildOfClass("Humanoid")
     view.Rig=hum and hum.RigType.Name or nil
-    if not view.RigPending then view.RigButton.Text=view.Rig and ("Rig: "..view.Rig.." ↔") or "Rig —" end
+    if not view.RigPending then
+        local left=math.max(0,math.ceil((view.RigReadyAt or 0)-os.clock()))
+        local text=view.Rig and ("Rig: "..view.Rig..(left>0 and (" · "..left.."s") or " ↔")) or "Rig —"
+        if view.RigButton.Text~=text then view.RigButton.Text=text end
+    end
     view.RigButton.Visible=not panel.Visible
 end
 view.RigButton=footer:WaitForChild("Rig")
 view.RigButton.Activated:Connect(function()
     if view.RigPending or not loaded or not view.Rig then return end
+    local left=math.max(0,math.ceil((view.RigReadyAt or 0)-os.clock()))
+    if left>0 then notice("Wait "..left.." second"..(left==1 and "" or "s").." before switching rigs again.") return end
+    local ps=player:FindFirstChild("PlayerScripts")
+    local action=ps and ps:FindFirstChild("WCE_LocalAction")
+    if action and action:IsA("BindableEvent") then action:Fire("RigBegin") end
     view.RigPending=true view.RigSerial=(view.RigSerial or 0)+1 local serial=view.RigSerial view.RigButton.Text="Switching…"
     remote:FireServer("RigToggle",view.Rig=="R6" and "R15" or "R6")
     task.delay(20,function() if view.RigPending and view.RigSerial==serial then view.RigPending=false refreshRig() end end)
@@ -741,6 +752,7 @@ close.Modal=false
 local cursorBound=false
 panel:GetPropertyChangedSignal("Visible"):Connect(function()
     close.Modal=panel.Visible
+    playerGui:SetAttribute("WCE_HotbarBlocked",panel.Visible or current=="PanelRound" or placement~=nil)
     refreshRig()
     if panel.Visible and UIS.MouseEnabled then
         if not cursorBound then
@@ -1979,7 +1991,7 @@ do
         end
     end)
     manage.AnchorPoint=Vector2.new(.5,1)
-    manage.Position=UDim2.new(.5,0,1,-62)
+    manage.Position=UDim2.new(.5,0,1,config.Hotbar and config.Hotbar.Enabled and -96 or -62)
     manage.Size=UDim2.new(.76,0,0,46)
     make("UISizeConstraint",manage,{MaxSize=Vector2.new(275,46)})
     manage.TextSize=16 manage.BackgroundTransparency=.06 manage.Visible=false
@@ -1991,7 +2003,7 @@ do
         OutlineTransparency=.05,FillColor=colors.Green,OutlineColor=colors.Green,DepthMode=Enum.HighlightDepthMode.Occluded,Enabled=false})
     local selected=nil
     local mouse=player:GetMouse()
-    local hint=make("TextButton",gui,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.new(.5,0,1,-114),
+    local hint=make("TextButton",gui,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.new(.5,0,1,config.Hotbar and config.Hotbar.Enabled and -148 or -114),
         Size=UDim2.new(.75,0,0,34),BackgroundTransparency=1,TextColor3=colors.Ink,Font=Enum.Font.GothamBold,
         TextSize=15,TextWrapped=true,Visible=false,AutoButtonColor=false})
     make("UIStroke",hint,{Color=Color3.new(0,0,0),Thickness=1.4})
@@ -2094,6 +2106,7 @@ remote.OnClientEvent:Connect(function(kind,data)
         if current=="Travel" then closePanel() end
     elseif kind=="RigStatus" then
         view.RigPending=data.Busy==true
+        view.RigReadyAt=os.clock()+math.max(0,tonumber(data.Remaining) or 0)
         if view.RigPending then view.RigButton.Text="Switching…" else refreshRig() end
     elseif kind=="Monetization" then
         monetizationData=data
@@ -2234,6 +2247,9 @@ end)
 task.spawn(function()
     while true do
         task.wait(0.2)
+        local hideHotbar=panel.Visible or current=="PanelRound" or placement~=nil
+        if playerGui:GetAttribute("WCE_HotbarBlocked")~=hideHotbar then playerGui:SetAttribute("WCE_HotbarBlocked",hideHotbar) end
+        if not view.RigPending then refreshRig() end
         if earnings.Visible and os.clock()>=earningsUntil then earnings.Visible=false earnedTotal=0 end
         if floorNotice.Visible and os.clock()>=floorUntil then floorNotice.Visible=false end
         if current=="Booth" and #restockButtons>0 then updateRestockButtons() end

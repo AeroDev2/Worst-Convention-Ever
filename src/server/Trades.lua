@@ -18,7 +18,7 @@ function Trades.new(ctx)
     return self
 end
 function Trades:enabled(p)
-    return (not self.ctx.profiles.persistent or self.ctx.config.AllowPersistentPeerSales) and (not p or not self.ctx.monetization or self.ctx.monetization:canPeer(p))
+    return self.ctx.profiles:peerAllowed() and (not p or not self.ctx.monetization or self.ctx.monetization:canPeer(p))
 end
 function Trades:near(a,b)
     local x,y=U.root(a),U.root(b)

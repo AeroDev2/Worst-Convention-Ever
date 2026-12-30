@@ -1,12 +1,14 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.12",
+    Version = "v1.1.13",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
     DataStoreName = "WorstConventionEver_Player_v1",
-    SaveInStudio = false, -- Studio playtests use disposable in-memory profiles.
+    SaveInStudio = true, -- Separate test-only stores; never the live profile namespace.
+    StudioDataStoreName = "WorstConventionEver_Studio_Player_v1",
+    StudioTradeJournalName = "WorstConventionEver_Studio_Trades_v1",
     SaveInterval = 45,
     LeaseSeconds = 180,
     -- Journal-backed trading: enable in a private published test place first.
@@ -42,6 +44,9 @@ local C = {
     Decor = {Grid=0.5, MaxPlaced=48, MaxIndex=200, MaxTemplateParts=64, EditSeconds=300},
     TravelCooldown=8,
     DefaultRig = "R6", -- also set the place Avatar Settings to R6 for the first native spawn
+    RigSwitchCooldown=10,
+    FirstPerson={Enabled=true,HeadYaw=70,BodyStart=60,HipTilt=15,PitchLimit=85,SendInterval=.10,RemoteRange=120},
+    Hotbar={Enabled=true,SlotWidth=84,SlotHeight=76,MaxPreviewParts=64},
     Avatar = {MirrorSeconds=180, Slots={"Hat","Shirt","Pants"}, BodyColors={
         mint={Name="Questionable Mint",R=112,G=209,B=163},
         lavender={Name="Convention Lavender",R=177,G=137,B=233},

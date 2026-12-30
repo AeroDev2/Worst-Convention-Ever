@@ -50,6 +50,7 @@ local function ensure(parent, name, class)
 end
 local shared = ReplicatedStorage.WCE
 local remote = ensure(shared,"Gameplay","RemoteEvent")
+local lookRemote=ensure(shared,"LookPose","UnreliableRemoteEvent")
 local base = ensure(workspace,"WCEMap","Folder")
 local map = {}
 for _, name in ipairs({"ReceptionDesks","HotelRooms","MoneySpawns","HatSpawns","DealerBuyers","DealerZones",
@@ -153,6 +154,8 @@ ctx.furniture=Furniture.new(ctx)
 ctx.avatar=Avatar.new(ctx)
 local rigOK,rigModule=pcall(function() return require(script.Parent.RigChoice).new(ctx) end)
 if rigOK then ctx.rigs=rigModule else U.warn("Optional rig switching disabled: "..tostring(rigModule)) end
+local lookOK,lookErr=pcall(function() require(script.Parent.PlayerLook).install(ctx,lookRemote) end)
+if not lookOK then U.warn("Optional first-person pose relay: "..tostring(lookErr)) end
 -- Use registered room volumes if available. Keep all other startup systems
 -- independent of this optional edit/runtime map integration.
 local siteOK,siteResult=pcall(function()
@@ -240,8 +243,38 @@ end
 
 -- Studio-only diagnostics. No network remote and no production grant path.
 if game:GetService("RunService"):IsStudio() then
-    -- Studio server command bar only. No RemoteEvent, no published grant,
-    -- and no modifications to persistent profiles.
+    -- Studio server commands use only the isolated test store or session
+    -- memory. There is no client-supplied player ID or published grant path.
+    local cmdOK,cmdErr=pcall(function()
+        local chat=game:GetService("TextChatService")
+        local function command(name,alias,callback)
+            local c=ensure(chat,name,"TextChatCommand")
+            c.PrimaryAlias=alias c.Enabled=true
+            c.Triggered:Connect(function(source,message)
+                if not game:GetService("RunService"):IsStudio() or not source then return end
+                local p=Players:GetPlayerByUserId(source.UserId)
+                if not p then return end
+                local ok,result,detail=pcall(callback,p,tostring(message))
+                if not ok then U.warn("Studio command: "..tostring(result)) ctx:notice(p,"Studio command failed. See Output.")
+                elseif detail then ctx:notice(p,detail) end
+            end)
+        end
+        command("WCE_StudioSave","/wcesave",function(p) return ctx.profiles:saveStudio(p) end)
+        command("WCE_StudioReset","/wcereset",function(p,message)
+            if not message:lower():match("^%s*/wcereset%s+confirm%s*$") then
+                return false,"Type /wcereset confirm to erase only this Studio test account and restart Play."
+            end
+            return ctx.profiles:resetStudio(p)
+        end)
+    end)
+    if not cmdOK then U.warn("Studio save/reset commands: "..tostring(cmdErr)) end
+    local debugProgress=ensure(api,"DebugProgress","BindableFunction")
+    debugProgress.OnInvoke=function(operation,p)
+        if not game:GetService("RunService"):IsStudio() or typeof(p)~="Instance" or not p:IsA("Player") or p.Parent~=Players then return false end
+        if operation=="Save" then return ctx.profiles:saveStudio(p) end
+        if operation=="Reset" then return ctx.profiles:resetStudio(p) end
+        return false
+    end
     local debugMerch=ensure(api,"DebugMerch","BindableFunction")
     debugMerch.OnInvoke=function(operation,player)
         if operation=="Status" then
@@ -256,14 +289,14 @@ if game:GetService("RunService"):IsStudio() then
             print("[WCE DebugMerch] Hats="..counts.Hat.." Weapons="..counts.Weapon.." Lasers="..counts.Laser.." Staffs="..counts.Magic)
             return counts
         elseif operation=="TestLicense" then
-            if Config.SaveInStudio or ctx.profiles.persistent then return false,"Test grants disabled on persistent profiles." end
+            if not ctx.profiles.studio or (ctx.profiles.persistent and not ctx.profiles.testStore) then return false,"Test grants require a Studio test account." end
             if typeof(player)~="Instance" or not player:IsA("Player") or player.Parent~=Players then return false,"Select connected player." end
             local data=ctx.profiles:get(player)
             if not data then return false,"Account not ready." end
             for _,id in ipairs({"garments","medieval_armor","medieval_weapons","lasers","magic"}) do data.Permits[id]="Granted" end
             data.Money=math.max(data.Money,2000)
             ctx:state(player)
-            return true,"Disposable profile only: test permits and at least $2000. Buy from actual wholesale counter."
+            return true,"Studio test account only: test permits and at least $2000. Buy from actual wholesale counter."
         end
         return false,"Unknown debug merchandise operation."
     end

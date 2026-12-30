@@ -201,6 +201,8 @@ function G:equip(r,id,character)
         AmbientAt=os.clock()+(item.GearKind=="Soda" and math.random(5,13) or math.random(18,40))}
     r.Tool=e
     if p then
+        tool:SetAttribute("WCE_ItemId",id)
+        tool:SetAttribute("WCE_WeaponKind",item.GearKind)
         tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and "Click to drink one soda" or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
         local backpack=p:FindFirstChildOfClass("Backpack")
         if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end

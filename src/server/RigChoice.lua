@@ -22,7 +22,8 @@ function R.new(ctx)
 end
 function R:status(p,s,msg)
     local _,h=parts(p)
-    self.ctx:send(p,"RigStatus",{Rig=h and h.RigType.Name,Busy=s.Busy==true})
+    local remaining=math.max(0,(self.ctx.config.RigSwitchCooldown or 10)-(os.clock()-s.Last))
+    self.ctx:send(p,"RigStatus",{Rig=h and h.RigType.Name,Busy=s.Busy==true,Remaining=remaining})
     if msg then self.ctx:notice(p,msg) end
 end
 function R:allowed(p,automatic)
@@ -83,6 +84,7 @@ function R:switch(p,s,wanted,automatic)
             local limit=math.max(16,nh.WalkSpeed*1.5)
             if horizontal.Magnitude>limit then horizontal=horizontal.Unit*limit end
             nr.AssemblyLinearVelocity=horizontal
+            nr.AssemblyAngularVelocity=Vector3.zero
             if self.ctx.ragdolls then self.ctx.ragdolls:resetFall(new) end
             -- A rig change is not a fresh survival life or immunity reward.
             if not automatic then for _,obj in ipairs(new:GetChildren()) do if obj:IsA("ForceField") then obj:Destroy() end end end
@@ -133,7 +135,8 @@ function R:request(p,wanted)
     local s=self.players[p]
     if not s then return end
     if s.Busy then self:status(p,s) return end
-    if os.clock()-s.Last<10 then self:status(p,s,"Please wait a few seconds before switching again.") return end
+    local left=math.ceil(math.max(0,(self.ctx.config.RigSwitchCooldown or 10)-(os.clock()-s.Last)))
+    if left>0 then self:status(p,s,"Wait "..left.." second"..(left==1 and "" or "s").." before switching rigs again.") return end
     self:switch(p,s,wanted,false)
 end
 function R:remove(p)

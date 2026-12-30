@@ -31,6 +31,10 @@
         "HUDTemplate": {
           "$path": "src/shared/HUDTemplate.lua",
           "$ignoreUnknownInstances": true
+        },
+        "LookRules": {
+          "$path": "src/shared/LookRules.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -331,6 +335,10 @@
         "CombatProjectiles": {
           "$path": "src/server/CombatProjectiles.lua",
           "$ignoreUnknownInstances": true
+        },
+        "PlayerLook": {
+          "$path": "src/server/PlayerLook.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -354,6 +362,14 @@
         },
         "WCE_Extinguisher": {
           "$path": "src/client/WCE_Extinguisher.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_FirstPerson": {
+          "$path": "src/client/WCE_FirstPerson.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_Hotbar": {
+          "$path": "src/client/WCE_Hotbar.client.lua",
           "$ignoreUnknownInstances": true
         }
       }

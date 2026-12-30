@@ -33,6 +33,11 @@ local function start(tool,mouse)
             -- Check the physical button too, in case focus changed and a
             -- Deactivated/InputEnded event was lost.
             if mouseHeld and not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then break end
+            -- Let the local camera controller align the body to the view
+            -- just before the existing server-facing swing request.
+            local ps=player.FindFirstChild and player:FindFirstChild("PlayerScripts")
+            local action=ps and ps:FindFirstChild("WCE_LocalAction")
+            if action and action:IsA("BindableEvent") then action:Fire("Punch") end
             remote:FireServer("PunchSwing",tool)
             task.wait(interval)
         end

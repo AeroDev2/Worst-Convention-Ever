@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.13 first-person and playtest update](docs/v1.1.13.md) — camera-driven head/hip look, first-person punch visibility, camera continuity across rig swaps, actual-model hotbar and isolated automatic Studio saves.
+
 [v1.1.12 hotfix](docs/v1.1.12.md) — dead NPC health bars, the knight's original Tool grip, direct stand relocation and exact magic/visor asset setup diagnostics. Run the Edit-mode import if the five templates are missing.
 
 [v1.1.11 equipment and magic update](docs/v1.1.11.md) — native leaderboard avatar, player-only names, NPC carry poses and physical loot, moving laser bolts, shared event NPC combat, exact staff visor and four magical staffs. Run the one-time Edit-mode import after sync.
@@ -43,9 +45,9 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (72 ModuleScripts and Main Script) |
-| src/shared/ | ReplicatedStorage/WCE (5 ModuleScripts) |
-| src/client/ | StarterPlayer/StarterPlayerScripts (4 WCE LocalScripts) |
+| src/server/ | ServerScriptService/WCE (73 ModuleScripts and Main Script) |
+| src/shared/ | ReplicatedStorage/WCE (6 ModuleScripts) |
+| src/client/ | StarterPlayer/StarterPlayerScripts (6 WCE LocalScripts) |
 
 The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
 

@@ -79,7 +79,7 @@ function M:vendor(p)
     return s~=nil and s.Vendor=="Owned"
 end
 function M:canPeer(p)
-    if self.studio and not self.ctx.profiles.persistent then return true end
+    if self.studio then return true end
     local s=self.sessions[p]
     return s~=nil and s.Peer==true
 end
@@ -88,7 +88,7 @@ function M:join(p)
     local s={Staff="Checking",Vendor="Checking",Peer=false,Active=false,Offers={},PromptUntil=0,CopyAt=0,RefreshAt=0,AvatarAt=0}
     self.sessions[p]=s
     task.spawn(function()
-        if self.studio and not self.ctx.profiles.persistent then s.Peer=true
+        if self.studio then s.Peer=true
         else
             local ok,v=pcall(Policy.GetPolicyInfoForPlayerAsync,Policy,p)
             if not self:live(p,s) then return end
@@ -104,7 +104,7 @@ function M:refresh(p,s)
     repeat
         s.RefreshRequested=false
         local function owns(id,preview)
-            if self.studio then return not self.ctx.profiles.persistent and preview==true and "Owned" or "Unavailable" end
+            if self.studio then return preview==true and "Owned" or "Unavailable" end
             if not self.valid or not assetId(id) then return "Unavailable" end
             local ok,v=pcall(Marketplace.UserOwnsGamePassAsync,Marketplace,p.UserId,id)
             return ok and (v==true and "Owned" or "Not owned") or "Check failed"

@@ -947,4 +947,62 @@ assert(buyer.AttackTrack and buyer.CarryTrack and buyer.CarryTrack.IsPlaying)
 print("PASS: knight retains stock swing but bypasses generic carry; ordinary buyer retains carry")
 ''')
 
+
+# v1.1.13: look limits, head-first threshold and separate Studio stores.
+load(r'''
+math.clamp=function(v,a,b)return math.max(a,math.min(v,b))end
+local R=assert(load('''+literal(lower((ROOT/"src/shared/LookRules.lua").read_text()))+r'''))()
+local c={HeadYaw=70,BodyStart=60,PitchLimit=85,HipTilt=15}
+local rad=math.rad
+assert(R.turn(c,rad(20),.05,false)==0)
+assert(R.turn(c,rad(80),.05,false)>0 and R.turn(c,rad(-80),.05,false)<0)
+assert(R.turn(c,rad(20),.05,true)==rad(20))
+local y,p,t=R.pose(c,rad(180),rad(90))
+assert(math.abs(y-rad(70))<.0001 and t<=rad(15)+.0001 and math.abs(p+t-rad(85))<.0001)
+assert(R.valid(c,y,p,t) and not R.valid(c,math.huge,0,0) and not R.valid(c,0,0,rad(16)))
+assert(not R.valid(c,0,rad(85),rad(15)))
+print("PASS: head-only small turns, bounded head yaw and hip pitch, body catch-up and pose validation")
+''')
+load(r'''
+local studio=true
+local players={}
+local names={}
+local stored={}
+local deny=false
+local function store(name)
+    names[#names+1]=name
+    return {GetAsync=function()if deny then error("API access disabled")end end,
+        UpdateAsync=function(_,key,fn) local value=fn(stored[key]); if value then stored[key]=value end return value end}
+end
+game={GetService=function(_,name)
+    if name=="Players" then return players elseif name=="RunService" then return {IsStudio=function()return studio end}
+    elseif name=="DataStoreService" then return {GetDataStore=function(_,n)return store(n)end} end
+    return {}
+end}
+script={Parent={}} require=function()return {}end
+task={wait=function()end}
+warn=function()end
+local P='''+module("Profiles")+r'''
+local cfg={SaveInStudio=true,StudioDataStoreName="Test_Player",StudioTradeJournalName="Test_Trade",
+    DataStoreName="Live_Player",TradeJournalName="Live_Trade",LeaseSeconds=180,AllowPersistentPeerSales=false}
+local s=P.new(cfg)
+assert(s.studio and s.testStore and s.persistent and names[1]=="Test_Player" and names[2]=="Test_Trade")
+s:checkStudio() assert(s.StudioChecked and s:peerAllowed())
+local p={Parent=players,Kick=function(self,msg)self.Kicked=msg end}
+s.clean=function()return {Money=400,Inventory={starter=4}}end
+local r={Data={Money=900,Inventory={}},Key="test",Token="lease",LastSave=os.time()}
+s.records[p]=r stored.test={Data=r.Data,Lock={Token=r.Token}}
+assert(s:resetStudio(p) and p.Kicked and r.Closing and r.Data.Money==400 and stored.test.Data.Money==400)
+assert(stored.test.Lock.Token=="lease" and not s:get(p))
+deny=true
+local fallback=P.new(cfg)
+fallback:checkStudio()
+assert(not fallback.persistent and not fallback.testStore and not fallback.store)
+studio=false
+local live=P.new(cfg)
+assert(live.persistent and not live.testStore and names[#names-1]=="Live_Player" and names[#names]=="Live_Trade")
+assert(not live:resetStudio(p))
+print("PASS: isolated Studio namespace, lease-checked reset, safe session-only fallback and no live reset")
+''')
+
 lib.lua_close(st)
