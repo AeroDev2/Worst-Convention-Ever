@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.14 NPC grip hotfix](docs/v1.1.14.md) — restore native R6 tool attachment orientation for ordinary NPCs; use stock toolnone carry on R6/R15 without modifying the knight's working equip path. Studio saving requires API access.
+
 [v1.1.13 first-person and playtest update](docs/v1.1.13.md) — camera-driven head/hip look, first-person punch visibility, camera continuity across rig swaps, actual-model hotbar and isolated automatic Studio saves.
 
 [v1.1.12 hotfix](docs/v1.1.12.md) — dead NPC health bars, the knight's original Tool grip, direct stand relocation and exact magic/visor asset setup diagnostics. Run the Edit-mode import if the five templates are missing.

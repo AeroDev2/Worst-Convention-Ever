@@ -37,11 +37,12 @@ function W.load(ctx,e,item,hum)
             end
             local carry=cfg.Carry and cfg.Carry[rig]
             local holdOverride=e.Model:GetAttribute("WCE_CarryAnimation"..rig)
-            if type(holdOverride)=="number" and holdOverride>0 then carry=holdOverride end
+            local customHold=type(holdOverride)=="number" and holdOverride>0
+            if customHold then carry=holdOverride end
             if e.NPC and not e.NativeKnight and carry and not e.Disposed then
                 local t=track(animator,carry,Enum.AnimationPriority.Action,true)
                 if t then
-                    if e.Disposed then t:Destroy() else e.CarryTrack=t W.update(e,false) end
+                    if e.Disposed then t:Destroy() else e.CarryTrack=t e.CarryBaseWeight=customHold and .9 or 1 W.update(e,false) end
                 end
             end
         end)
@@ -60,7 +61,10 @@ function W.update(e,down)
         return
     end
     local swinging=e.AttackTrack and e.AttackTrack.IsPlaying
-    local weight=swinging and .05 or .9
+    -- The stock toolnone pose owns the carrying arm rather than letting
+    -- locomotion swing it partly through the held tool. Leave custom clips
+    -- at the original blend weight, and give attacks precedence as before.
+    local weight=swinging and .05 or (e.CarryBaseWeight or .9)
     if not carry.IsPlaying then carry:Play(.14,weight,1)
     elseif e.CarryWeight~=weight then carry:AdjustWeight(weight,.12) end
     e.CarryWeight=weight

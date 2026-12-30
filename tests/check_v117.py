@@ -855,7 +855,7 @@ for id,asset in pairs(expected) do
     assert(item.Category=="Magic" and item.Permit=="magic" and item.GearKind=="Magic" and A.idFor(item)==asset)
 end
 assert(c.Permits.magic.Requires=="medieval_weapons" and A.idFor({Template="StaffVisor"})==7643409)
-assert(c.WeaponAnimations.Sword.R6==32659706 and c.WeaponAnimations.Sword.R15==13978504790 and c.WeaponAnimations.Carry.R6==182393478)
+assert(c.WeaponAnimations.Sword.R6==32659706 and c.WeaponAnimations.Sword.R15==13978504790 and c.WeaponAnimations.Carry.R6==182393478 and c.WeaponAnimations.Carry.R15==507768375)
 print("PASS: all four exact magic asset IDs, visor ID, permit/category and official sword/carry animation mapping")
 ''')
 
@@ -943,7 +943,7 @@ local buyer={NPC=true,Model=model}
 W.load(c,knight,{GearKind="Sword"},hum)
 W.load(c,buyer,{GearKind="Sword"},hum)
 assert(knight.AttackTrack and not knight.CarryTrack)
-assert(buyer.AttackTrack and buyer.CarryTrack and buyer.CarryTrack.IsPlaying)
+assert(buyer.AttackTrack and buyer.CarryTrack and buyer.CarryTrack.IsPlaying and buyer.CarryWeight==1)
 print("PASS: knight retains stock swing but bypasses generic carry; ordinary buyer retains carry")
 ''')
 
@@ -1006,3 +1006,55 @@ print("PASS: isolated Studio namespace, lease-checked reset, safe session-only f
 ''')
 
 lib.lua_close(st)
+
+# v1.1.14: passive NPC weld must reproduce Tool grip, not R6 accessory axes.
+load(r'''
+game={GetService=function()return {}end}
+Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z}end}
+script={Parent={}}
+require=function()return {}end
+local meta={}
+meta.__mul=function(a,b)
+    return setmetatable({x=a.x+b.x,y=a.y+b.y,z=a.z+b.z,rx=a.rx+b.rx},meta)
+end
+local function frame(x,y,z,rx)
+    return setmetatable({x=x,y=y,z=z,rx=rx},meta)
+end
+CFrame={new=function(x,y,z)return frame(x,y,z,0)end,
+        Angles=function(x,y,z)return frame(0,0,0,x)end}
+typeof=function(v)return getmetatable(v)==meta and "CFrame" or type(v)end
+local G='''+module("MerchGear")+r'''
+local r6Attachment={CFrame=frame(0,-1,0,0),IsA=function(_,kind)return kind=="Attachment"end}
+local r15Attachment={CFrame=frame(.04,-.2,.06,-math.pi/2),IsA=r6Attachment.IsA}
+local function hand(name,h,attachment)
+    return {Name=name,Size={Y=h},FindFirstChild=function(_,n)
+        assert(n=="RightGripAttachment")
+        return attachment
+    end}
+end
+local original=frame(.12,.4,.3,.7)
+local tool={Grip=original,Attrs={},GetAttribute=function(self,n)return self.Attrs[n]end}
+local c0,c1=G.npcGripFrames(tool,hand("Right Arm",2,r6Attachment))
+assert(c0.y==-1 and math.abs(c0.rx+math.pi/2)<.00001 and c1==original)
+assert(r6Attachment.CFrame.rx==0 and tool.Grip==original)
+-- An already-corrected custom R6 accessory attachment must not receive a second rotation.
+r6Attachment.CFrame=frame(0,-1,0,-math.pi/2)
+c0,c1=G.npcGripFrames(tool,hand("Right Arm",2,r6Attachment))
+assert(math.abs(c0.rx+math.pi/2)<.00001)
+c0,c1=G.npcGripFrames(tool,hand("Right Arm",3,nil))
+assert(c0.y==-1.5 and math.abs(c0.rx+math.pi/2)<.00001)
+c0,c1=G.npcGripFrames(tool,hand("RightHand",.5,r15Attachment))
+assert(c0==r15Attachment.CFrame and c1==original)
+c0,c1=G.npcGripFrames(tool,hand("RightHand",.5,nil))
+assert(c0.y==-.25 and math.abs(c0.rx+math.pi/2)<.00001)
+local override=frame(0,0,0,.3)
+tool.Attrs.WCE_NPCGripR6=override
+c0,c1=G.npcGripFrames(tool,hand("Right Arm",2,nil))
+assert(c1==override and tool.Grip==original)
+c0,c1=G.npcGripFrames(tool,hand("RightHand",.5,r15Attachment))
+assert(c1==original)
+tool.Attrs.WCE_NPCGripR6="invalid"
+c0,c1=G.npcGripFrames(tool,hand("Right Arm",2,nil))
+assert(c1==original)
+print("PASS: native R6 grip frame, R15 attachment orientation, missing attachment fallback, isolated per-tool override")
+''')

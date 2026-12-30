@@ -1,4 +1,4 @@
--- WCE v1.1.11 | server-owned merchandise equipment, consumables and cats.
+-- WCE v1.1.14 | native-equivalent NPC grip and server-owned merchandise equipment, consumables and cats.
 local Players=game:GetService("Players")
 local SS=game:GetService("ServerStorage")
 local Debris=game:GetService("Debris")
@@ -152,17 +152,35 @@ end
 -- NPCs need visible original geometry, not a Roblox Tool inserted into a
 -- Humanoid's equip state. Mount the pre-sanitized assembly once to the hand.
 -- No Humanoid:EquipTool, automatic Tool right-grip, or high-priority carry loop.
-local function passiveTool(tool,hand,root)
+-- Native R6 tools are held at the bottom of the arm with a -90 degree X
+-- rotation. The R6 accessory RightGripAttachment can instead be unrotated,
+-- so using it verbatim makes the very same Tool point through the forearm.
+-- R15 provides a genuine hand grip attachment; do not double-rotate it.
+function G.npcGripFrames(tool,hand)
+    local r6=hand.Name=="Right Arm"
+    local rig=r6 and "R6" or "R15"
+    local attachment=hand:FindFirstChild("RightGripAttachment")
+    local default=CFrame.new(0,-hand.Size.Y/2,0)*CFrame.Angles(-math.pi/2,0,0)
+    local c0=default
+    if not r6 and attachment and attachment:IsA("Attachment") then
+        c0=attachment.CFrame
+    end
+    -- Preserve the imported Tool grip. Optional absolute NPC-only C1
+    -- overrides let a creator correct an unusually authored/inferred model
+    -- without affecting players, stand displays, drops or other merchandise.
+    local override=tool:GetAttribute("WCE_NPCGrip"..rig)
+    local grip=typeof(override)=="CFrame" and override or tool.Grip
+    return c0,grip
+end
+local function passiveTool(tool,hand)
     local handle=U.part(tool,"Handle")
     if not hand or not handle then return nil end
-    local grip=tool.Grip
+    local c0,grip=G.npcGripFrames(tool,hand)
     local model=Instance.new("Model")
     model.Name=tool.Name
     for name,value in pairs(tool:GetAttributes()) do model:SetAttribute(name,value) end
     for _,child in ipairs(tool:GetChildren()) do child.Parent=model end
     tool:Destroy()
-    local attachment=hand:FindFirstChild("RightGripAttachment")
-    local c0=attachment and attachment:IsA("Attachment") and attachment.CFrame or CFrame.new(0,-hand.Size.Y/2,0)
     local goal=hand.CFrame*c0*grip:Inverse()
     -- Transform the unparented assembly as a whole, then attach once.
     model:PivotTo(goal*handle.CFrame:Inverse()*model:GetPivot())
@@ -192,7 +210,7 @@ function G:equip(r,id,character)
     local passive=not p and not nativeKnight
     if passive then
         local hand=U.part(character,"RightHand") or U.part(character,"Right Arm")
-        local m=passiveTool(tool,hand,root)
+        local m=passiveTool(tool,hand)
         if not m then tool:Destroy() return false,"NPC has no compatible hand." end
         tool=m
     end

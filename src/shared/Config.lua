@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.13",
+    Version = "v1.1.14",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -270,7 +270,8 @@ C.WeaponAnimations={
     Laser={R6=125750867,R15=13842624036},
     Fish={R6=129967478,R15=12521002003},
     Magic={R6=128853357,R15=12521007694},
-    Carry={R6=182393478,R15=12520996634},
+    -- Roblox default Animate toolnone clips: raised carrying arm while walking.
+    Carry={R6=182393478,R15=507768375},
 }
 local weaponOK,weaponKit=pcall(function() return require(script.Parent:WaitForChild("WeaponKitCatalog",5)) end)
 local prices={Sword=80,Polearm=105,Gun=140}
