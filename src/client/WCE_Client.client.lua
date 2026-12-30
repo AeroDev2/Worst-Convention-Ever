@@ -1997,7 +1997,8 @@ do
         if input.KeyCode==Enum.KeyCode.E or input.KeyCode==Enum.KeyCode.ButtonY then equipSelected()
         elseif input.UserInputType==Enum.UserInputType.MouseButton1 then
             -- Don't trigger an equipped weapon simultaneously with a pickup.
-            if not (state.ActiveGear and state.ActiveGear.Tool) then equipSelected() end
+            local char=player.Character
+            if not (char and char:FindFirstChildOfClass("Tool")) then equipSelected() end
         end
     end)
     local nextCheck=0

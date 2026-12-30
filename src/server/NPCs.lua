@@ -1,4 +1,4 @@
--- Merchandise shoppers, wardrobes, crowd movement and angry attendees | v1.1.6
+-- Merchandise shoppers, wardrobes, crowd movement and angry attendees | v1.1.10
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local Nav=require(script.Parent.CrowdNavigation)
 local T=require(script.Parent.CrowdTuning)
@@ -52,7 +52,7 @@ function NPCs:afford(r,id,price,quantity)
     quantity=quantity or 1
     local c=self.ctx.config
     local item=c.Items[id]
-    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and not r.Rage and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
         and ((r.Owned and r.Owned[id]) or 0)+quantity<=100
         and price<=item.SellPrice*c.Booth.NPCPriceMultiplier
         and os.clock()-((r.LastPurchase and r.LastPurchase[id]) or -math.huge)>=T.RepeatPurchaseSeconds
@@ -122,7 +122,7 @@ function NPCs:wear(r,id)
 end
 function NPCs:purchase(r,id,price,quantity)
     quantity=quantity or 1
-    if not U.integer(quantity,1,T.MaxDealerBatch) or not U.integer(price,1,self.ctx.config.MaxMoney)
+    if r.Rage or not U.integer(quantity,1,T.MaxDealerBatch) or not U.integer(price,1,self.ctx.config.MaxMoney)
         or r.Budget<price*quantity or ((r.Owned and r.Owned[id]) or 0)+quantity>100 then return false end
     -- A classic clothing purchase must fit successfully before any money changes hands.
     local item=self.ctx.config.Items[id]
@@ -221,13 +221,87 @@ function NPCs:invite(panel)
         end
     end
 end
+-- Retaliation is private to the injured attendee, not a staff misconduct
+-- report or a crowd-wide alarm. Cancel conflicting commercial/navigation jobs.
+function NPCs:beginRage(r,player,character,now,seconds,reason)
+    local ctx=self.ctx
+    local root=player and U.root(player)
+    if not root or player.Character~=character or not ctx.profiles:get(player)
+        or not self:alive(r) or r.Fixed or r.Root.Anchored
+        or r.Model:GetAttribute("WCE_EventActor")==true or r.Model:GetAttribute("WCE_NPCRole")=="Tutorial"
+        or ctx.hotel:anyRoomAt(root.Position) or ctx.hotel:anyRoomAt(r.Root.Position) then return false end
+    local prior=r.Rage
+    if not prior or prior.Player~=player or prior.Character~=character then
+        if r.Panel then
+            r.Panel.NPCs[r]=nil
+            r.Panel.Rejected=r.Panel.Rejected or {} r.Panel.Rejected[r]=true
+            r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil
+        end
+        self:releaseShop(r,false)
+        r.Explore=nil r.DenReturn=nil r.Wander=nil
+        if r.Hum.SeatPart then self:leaveSeat(r,now) end
+        r.Rage={Player=player,Character=character,Until=now+seconds,
+            AttackAt=math.max(now,prior and prior.AttackAt or now),Reason=reason}
+        r.Model:SetAttribute("WCE_Aggro",true)
+        r.Model:SetAttribute("WCE_CrowdGoal","Angry attendee")
+        if ctx.punch then ctx.punch.anim:prepare(r.Model) end
+        return true
+    end
+    -- A further real hit extends the grudge without resetting attack timing.
+    prior.Until=math.max(prior.Until,now+seconds)
+    return true
+end
+function NPCs:provoked(model,player,character)
+    local r=self.byModel[model]
+    if not r then return false end
+    return self:beginRage(r,player,character,os.clock(),self.ctx.config.AttendeeCombat.RetaliationSeconds,"Attacked")
+end
+function NPCs:calm(r)
+    if not r.Rage then return end
+    r.Rage=nil
+    if r.Model.Parent then r.Model:SetAttribute("WCE_Aggro",nil) r.Model:SetAttribute("WCE_CrowdGoal",nil) end
+    self:stop(r)
+end
+function NPCs:rageStep(r,now)
+    local ctx,c=self.ctx,self.ctx.config
+    local rage=r.Rage
+    if not rage then return false end
+    local target=rage.Player
+    local root,hum=U.root(target)
+    if not root or not ctx.profiles:get(target) or target.Character~=rage.Character or now>=rage.Until
+        or (r.Root.Position-root.Position).Magnitude>c.AttendeeCombat.LoseDistance
+        or not self.nav:allows(r,root.Position) or ctx.hotel:anyRoomAt(root.Position)
+        or ctx.hotel:anyRoomAt(r.Root.Position) then
+        self:calm(r) return false
+    end
+    r.Hum.WalkSpeed=c.Panel.NPCChaseSpeed
+    if U.isDown(target.Character) then self:stop(r) return true end
+    if ctx.gear then ctx.gear:prepareCombat(r,now) end
+    local distance=(r.Root.Position-root.Position).Magnitude
+    local punchRange=c.AttendeeCombat.PunchRange
+    local attackRange=ctx.gear and ctx.gear:attackRange(r) or punchRange
+    if distance<=attackRange and U.isClear(r.Root.Position,root.Position,{r.Model,target.Character}) then
+        self:stop(r)
+        if now>=rage.AttackAt then
+            rage.AttackAt=now+c.Panel.RageAttackCooldown
+            if not (ctx.npcUse and ctx.npcUse(r,target,hum)) and distance<=punchRange then
+                if ctx.punch then
+                    ctx.punch:npcPunch(r,target,c.Panel.RageDamage,punchRange,function()
+                        return r.Rage==rage and os.clock()<rage.Until
+                    end)
+                else hum:TakeDamage(c.Panel.RageDamage) end
+            end
+        end
+    elseif self:walk(r,root.Position,target.Character)=="Failed" then self:stop(r) end
+    return true
+end
 function NPCs:endPanel(panel,angry)
     for r in pairs(panel.NPCs) do
         if r.Panel==panel then
             local arrived=r.PanelArrived and r.Seat and (r.Root.Position-r.Seat).Magnitude<=5 and (not panel.Stage.Room or U.inside(panel.Stage.Room,r.Root.Position))
             r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil self:stop(r)
             if angry and arrived and self:alive(r) and (r.Root.Position-panel.Stage.Audience.Position).Magnitude<=self.ctx.config.Panel.AudienceRadius then
-                r.Rage={Player=panel.Host,Character=panel.Character,Until=os.clock()+self.ctx.config.Panel.RageSeconds,AttackAt=0}
+                self:beginRage(r,panel.Host,panel.Character,os.clock(),self.ctx.config.Panel.RageSeconds,"Bad panel")
             end
         end
     end
@@ -293,6 +367,7 @@ function NPCs:step(r,now,think)
         self:restoreSeatState(r)
         self.nav:forget(r) Anim.destroy(r)
         r.Booth=nil r.Machine=nil
+        self:calm(r)
         if r.Panel then r.Panel.NPCs[r]=nil r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil end
         return
     end
@@ -313,24 +388,7 @@ function NPCs:step(r,now,think)
     r.LastBudgetAt=now
     r.Budget=math.min(c.Booth.NPCBudget,r.Budget+elapsed*math.max(c.Booth.BudgetRecharge,T.MinimumRecharge)/math.max(1,c.Booth.RechargeSeconds))
     if r.Fixed or resting then return end
-    if r.Rage then
-        local target=r.Rage.Player
-        local root,hum=U.root(target)
-        if not root or target.Character~=r.Rage.Character or now>=r.Rage.Until or not self.nav:allows(r,root.Position) or ctx.hotel:safe(target,root.Position) then
-            r.Rage=nil self:stop(r)
-        else
-            r.Hum.WalkSpeed=c.Panel.NPCChaseSpeed
-            local attackRange=ctx.gear and ctx.gear:attackRange(r) or 5
-            if (r.Root.Position-root.Position).Magnitude<=attackRange and U.isClear(r.Root.Position,root.Position,{r.Model,target.Character}) then
-                self:stop(r)
-                if now>=r.Rage.AttackAt then
-                    r.Rage.AttackAt=now+c.Panel.RageAttackCooldown
-                    if not (ctx.npcUse and ctx.npcUse(r,target,hum)) and (r.Root.Position-root.Position).Magnitude<=5 then hum:TakeDamage(c.Panel.RageDamage) end
-                end
-            elseif self:walk(r,root.Position,target.Character)=="Failed" then self:stop(r) end
-            return
-        end
-    end
+    if r.Rage and self:rageStep(r,now) then return end
     if r.Hum.WalkSpeed~=c.Panel.NPCWalkSpeed then r.Hum.WalkSpeed=c.Panel.NPCWalkSpeed end
     if r.Panel then
         local panel=r.Panel

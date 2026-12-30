@@ -340,6 +340,10 @@
           "$path": "src/client/WCE_InteractionSFX.client.lua",
           "$ignoreUnknownInstances": true
         },
+        "WCE_Fists": {
+          "$path": "src/client/WCE_Fists.client.lua",
+          "$ignoreUnknownInstances": true
+        },
         "WCE_Extinguisher": {
           "$path": "src/client/WCE_Extinguisher.client.lua",
           "$ignoreUnknownInstances": true

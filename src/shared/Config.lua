@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.9
+-- Worst Convention Ever | v1.1.10
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.9",
+    Version = "v1.1.10",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -200,8 +200,9 @@ local C = {
 
     -- Unarmed combat is deliberately lightweight. Existing player-on-player
     -- health-damage policy is unchanged by default; a hit can still react.
-    Punch={Enabled=true,Range=5,MinDot=.45,VerticalRange=3,Cooldown=.75,Windup=.15,NPCDamage=6,PlayerDamage=0,
-        AttackSeconds=.54,HitSeconds=.30,ReportInterval=6},
+    Punch={Enabled=true,Range=6,MinDot=.15,VerticalRange=3,Cooldown=.75,Windup=.10,NPCDamage=6,PlayerDamage=0,
+        AttackSeconds=.54,HitSeconds=.30},
+    AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
     Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
@@ -247,12 +248,15 @@ if ok and type(kit)=="table" then
         end
     end
 end
--- Per-rig stock Roblox sword animations; a dedicated firearm animation
--- is intentionally not invented. Set Gun.R6/R15 (numeric asset IDs) after authoring.
+-- Per-rig published stock Roblox clips. Gun/Laser use a brief tool-raise
+-- and Fish a lunge provisionally; dedicated asset-specific actions can
+-- be set here or on each merchandise model via WCE_AttackAnimationR6/R15.
 C.WeaponAnimations={
     Sword={R6=129967390,R15=522635514},
     Polearm={R6=129967478,R15=522638767},
-    Gun={},
+    Gun={R6=125750867,R15=13842624036},
+    Laser={R6=125750867,R15=13842624036},
+    Fish={R6=129967478,R15=12521002003},
 }
 local weaponOK,weaponKit=pcall(function() return require(script.Parent:WaitForChild("WeaponKitCatalog",5)) end)
 local prices={Sword=80,Polearm=105,Gun=140}

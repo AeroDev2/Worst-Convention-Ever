@@ -352,6 +352,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     end
     if action=="ExtinguisherSpray" then ctx.chaos:spray(player,a)
     elseif action=="LaserFire" then ctx.gear:fireLaser(player,a)
+    elseif action=="PunchSwing" then if ctx.punch then ctx.punch:request(player,a) end
     elseif action=="FastTravel" then if ctx.travel then ctx.travel:go(player,a) end
     elseif action=="ElevatorRequest" then ctx.elevators:act(player,a,b)
     elseif action=="Monetization" then ctx.monetization:act(player,a,b)

@@ -142,7 +142,11 @@ function Staff:tick()
                 self.nav:stop(npc)
                 if os.clock() >= npc.AttackAt then
                     npc.AttackAt = os.clock()+c.AttackCooldown
-                    info.Hum:TakeDamage(c.AttackDamage)
+                    if self.ctx.punch then
+                        self.ctx.punch:npcPunch(npc,target,c.AttackDamage,c.AttackDistance,function()
+                            return npc.Target==target and self:violation(target,info.Root)~=nil
+                        end)
+                    else info.Hum:TakeDamage(c.AttackDamage) end
                 end
             elseif self:walk(npc,info.Root.Position,target.Character)=="Failed" then self.nav:stop(npc) end
         else

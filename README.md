@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.10 combat update](docs/v1.1.10.md) — staff ignore fights, injured attendees retaliate with fists or acquired weapons, and hold-to-punch uses character-facing hit detection. No new Edit-mode setup.
+
 [v1.1.9 setup and test instructions](docs/v1.1.9.md) — left-hand collapsible HUD, tutorial wording, and movement-compatible unarmed combat.
 
 [v1.1.8 setup and test instructions](docs/v1.1.8.md) — aim-and-spray extinguisher, editable collapsible StarterGui, walk-in hotel doors, fast travel, moving rig changes and the exact Laser Weapons pack. Run the Edit-mode setup after sync.
@@ -39,7 +41,7 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 |---|---|
 | src/server/ | ServerScriptService/WCE (70 ModuleScripts and Main Script) |
 | src/shared/ | ReplicatedStorage/WCE (5 ModuleScripts) |
-| src/client/ | StarterPlayer/StarterPlayerScripts (3 WCE LocalScripts) |
+| src/client/ | StarterPlayer/StarterPlayerScripts (4 WCE LocalScripts) |
 
 The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
 

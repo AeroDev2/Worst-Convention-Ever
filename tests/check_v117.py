@@ -430,7 +430,7 @@ local p={Character=model(0,0,0)}
 local q={Character=model(4,0,0)}
 local players={p,q}
 game={GetService=function()return {GetPlayers=function()return players end}end}
-local audio,reports,plays,queue=0,0,{},{}
+local audio,reports,provocations,plays,queue=0,0,0,{},{}
 local blocked={}
 local anim={play=function(_,m,kind)plays[#plays+1]={Model=m,Kind=kind}end,stop=function()end,prepare=function()end}
 script={Parent={Util="util",EventAudio="audio",PunchAnimations="anim"}}
@@ -445,12 +445,12 @@ task={delay=function(_,f)queue[#queue+1]=f end}
 local function flush()local old=queue queue={} for _,f in ipairs(old)do f()end end
 local P='''+module("Punch")+r'''
 local npc=model(2,0,0) local farther=model(3,0,0) local behind=model(-1,0,0)
-local above=model(1,4,0) local far=model(6,0,0) local fixed=model(.5,0,0)
+local above=model(1,4,0) local far=model(7,0,0) local fixed=model(.5,0,0)
 local records={}
 for _,m in ipairs({npc,farther,behind,above,far,fixed})do records[#records+1]={Model=m,Root=m.Root,Hum=m.Hum,Fixed=m==fixed}end
 local hotel={}
-local cfg={Enabled=true,Range=5,MinDot=.45,VerticalRange=3,Cooldown=.75,Windup=.15,NPCDamage=6,PlayerDamage=0,ReportInterval=6}
-local ctx={config={Punch=cfg},profiles={get=function()return {}end},hotel={anyRoomAt=function(_,pos)return hotel[pos]end},npcs={records=records},staff={staff={},report=function()reports=reports+1 end}}
+local cfg={Enabled=true,Range=6,MinDot=.15,VerticalRange=3,Cooldown=.75,Windup=.1,NPCDamage=6,PlayerDamage=0}
+local ctx={config={Punch=cfg},profiles={get=function()return {}end},hotel={anyRoomAt=function(_,pos)return hotel[pos]end},npcs={records=records,provoked=function(_,m,player,char)assert(m==npc and player==p and char==p.Character) provocations=provocations+1 end},staff={staff={},report=function()reports=reports+1 end}}
 local s=P.new(ctx)
 local tool={Parent=p.Character}
 local r={Tool=tool,Connections={}}
@@ -459,17 +459,20 @@ assert(s:findTarget(p,p.Character.Root,p.Character).Model==npc)
 blocked[npc.Root.Position]=true
 assert(s:findTarget(p,p.Character.Root,p.Character).Model==farther)
 blocked[npc.Root.Position]=nil
-assert(s:attack(p,r,tool) and not s:attack(p,r,tool))
+local off=model(1,0,4)
+assert(P.selectTarget(v(0,0,0),v(1,0,0),{{Model=off,Root=off.Root}},cfg,function()return true end).Model==off)
+assert(not P.selectTarget(v(0,0,0),v(1,0,0),{{Model=behind,Root=behind.Root}},cfg,function()return true end))
+assert(s:request(p,tool) and not s:request(p,tool) and not s:request(p,{}))
 assert(npc.Hum.Health==100) -- windup not instant hit
 p.Character.Root.Position=v(.2,0,0) -- allowed to move during punch
 flush()
-assert(npc.Hum.Health==94 and q.Character.Hum.Health==100 and farther.Hum.Health==100 and audio==1 and reports==1)
+assert(npc.Hum.Health==94 and q.Character.Hum.Health==100 and farther.Hum.Health==100 and audio==1 and reports==0 and provocations==1)
 assert(plays[1].Kind=="Punch" and plays[2].Kind=="Hit" and plays[2].Model==npc)
 assert(p.Character.Root.AssemblyLinearVelocity.X==16)
 now=101
 hotel[npc.Root.Position]=true farther.Attrs.Down=true
 assert(s:attack(p,r,tool)) flush()
-assert(q.Character.Hum.Health==100 and audio==2 and plays[#plays].Model==q.Character and reports==1)
+assert(q.Character.Hum.Health==100 and audio==2 and plays[#plays].Model==q.Character and reports==0 and provocations==1)
 now=102
 hotel[p.Character.Root.Position]=true
 assert(not s:attack(p,r,tool))
@@ -482,11 +485,215 @@ assert(s:attack(p,r,tool)) tool.Parent={} flush() assert(audio==2)
 now=103 tool.Parent=p.Character
 assert(s:attack(p,r,tool)) q.Character.Root.Position=v(-4,0,0) flush() assert(audio==2)
 now=107 q.Character.Root.Position=v(4,0,0)
-assert(s:attack(p,r,tool)) flush() assert(audio==3 and reports==2)
+assert(s:attack(p,r,tool)) flush() assert(audio==3 and reports==0 and provocations==1)
+-- NPC strikes also use the actual windup, live range and target check.
+CFrame={lookAt=function(pos,face)return {Position=pos,LookVector=(face-pos).Unit}end}
+local fighterModel=model(2,0,0)
+local fighter={Model=fighterModel,Root=fighterModel.Root,Hum=fighterModel.Hum}
+local keep=true
+assert(s:npcPunch(fighter,q,7,5.5,function()return keep end))
+assert(q.Character.Hum.Health==100 and plays[#plays].Model==fighterModel and plays[#plays].Kind=="Punch")
+flush() assert(q.Character.Hum.Health==93 and plays[#plays].Kind=="Hit" and plays[#plays].Model==q.Character)
+assert(s:npcPunch(fighter,q,7,5.5,function()return keep end))
+keep=false flush() assert(q.Character.Hum.Health==93)
+keep=true
+assert(s:npcPunch(fighter,q,7,5.5,function()return keep end))
+q.Character.Root.Position=v(10,0,0) flush() assert(q.Character.Hum.Health==93)
+q.Character.Root.Position=v(4,0,0)
+blocked[q.Character.Root.Position]=true
+assert(not s:npcPunch(fighter,q,7,5.5,function()return keep end))
+blocked[q.Character.Root.Position]=nil
+hotel[q.Character.Root.Position]=true
+assert(not s:npcPunch(fighter,q,7,5.5,function()return keep end))
+print("PASS: real NPC punch plays attacker and victim tracks, revalidates anger/range/walls/hotel before damage")
 local A='''+module("PunchAnimations")+r'''
 assert(A.motionWeight("Punch")>0 and A.motionWeight("Hit")>0 and A.motionWeight("Punch")+A.motionWeight("Hit")<1)
-print("PASS: server melee nearest valid target, wall and range gates, moving hit, cooldown, windup revalidation, NPC damage, non-damaging PvP, hotel/minigame/seat safety, staff report throttle, partial action weights")
+print("PASS: server melee nearest valid target, wall and range gates, moving hit, cooldown, windup revalidation, NPC damage, non-damaging PvP, hotel/minigame/seat safety, no staff report, actual victim only, partial action weights")
 ''')
 assert 'Skip anytime.' in (ROOT/"src/server/Welcome.lua").read_text()
 assert 'No fee, no commitment' not in (ROOT/"src/server/Welcome.lua").read_text()
+load(r'''
+-- Actual attendee behavior with lightweight character and navigation fakes.
+local mt={}
+function mt.__sub(a,b)return Vector3.new(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+function mt.__index(a,k)
+    if k=="Magnitude" then return math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) end
+end
+Vector3={new=function(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end}
+local v=Vector3.new
+workspace={}
+local function rig(x)
+    local m={Attrs={},Parent=workspace}
+    function m:IsA(c)return c=="Model"end
+    function m:GetAttribute(k)return self.Attrs[k]end
+    function m:SetAttribute(k,val)self.Attrs[k]=val end
+    function m:IsDescendantOf()return self.Parent~=nil end
+    m.Root={Position=v(x,0,0),Anchored=false}
+    function m.Root:IsDescendantOf()return true end
+    m.Hum={Health=100,WalkSpeed=12,Sit=false}
+    function m.Hum:TakeDamage(d)self.Health=self.Health-d end
+    return m
+end
+local p,q={Character=rig(4)},{Character=rig(9)}
+local model,bystander=rig(0),rig(2)
+local r={Model=model,Root=model.Root,Hum=model.Hum,Owned={},Booth={},Machine={},Explore=true,DenReturn=true}
+local b={Model=bystander,Root=bystander.Root,Hum=bystander.Hum,Owned={}}
+local panel={NPCs={[r]=true},Rejected={}}
+r.Panel=panel r.Seat={} r.PanelSeat=2 r.PanelArrived=true
+local now=100
+os.clock=function()return now end
+local U={root=function(p)if p and p.Character.Hum.Health>0 then return p.Character.Root,p.Character.Hum end end,
+    isDown=function(m)return m.Attrs.Down end,isClear=function()return true end}
+game={GetService=function()return {}end}
+script={Parent={Util="util",CrowdNavigation="nav",CrowdTuning="tuning",CrowdAnimation="anim",ClassicClothing="clothing"}}
+require=function(n)if n=="util" then return U else return {} end end
+local NPCs='''+module("NPCs")+r'''
+local punches,walks,stops,prepare,uses=0,0,0,0,0
+local safe={}
+local nav={stop=function()stops=stops+1 end,allows=function()return true end,walk=function()walks=walks+1 return "Moving"end}
+local cfg={AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},Panel={RageDamage=7,RageAttackCooldown=1.4,NPCChaseSpeed=18}}
+local ctx={config=cfg,profiles={get=function()return {}end},hotel={anyRoomAt=function(_,pos)return safe[pos]end},punch={anim={prepare=function()prepare=prepare+1 end},npcPunch=function(_,npc,player,damage,range,guard)
+    assert(npc==r and player==r.Rage.Player and damage==7 and range==5.5 and guard())
+    punches=punches+1
+end}}
+local n=setmetatable({ctx=ctx,records={r,b},byModel={[model]=r,[bystander]=b},nav=nav},NPCs)
+ctx.npcs=n
+assert(n:provoked(model,p,p.Character))
+assert(r.Rage.Player==p and r.Rage.Character==p.Character and r.Rage.Until==128 and not b.Rage)
+assert(not r.Booth and not r.Machine and not r.Panel and not r.Explore and not r.DenReturn and not panel.NPCs[r] and panel.Rejected[r])
+assert(model.Attrs.WCE_Aggro and prepare==1)
+assert(n:rageStep(r,now) and punches==1 and r.Hum.WalkSpeed==18)
+now=100.5
+assert(n:provoked(model,p,p.Character) and r.Rage.Until==128.5)
+assert(n:rageStep(r,now) and punches==1) -- no cooldown reset by another hit
+now=101.5
+assert(n:rageStep(r,now) and punches==2)
+now=101.6
+assert(n:provoked(model,q,q.Character) and r.Rage.Player==q and r.Rage.AttackAt>now)
+assert(n:rageStep(r,now) and walks==1 and punches==2)
+q.Character.Root.Position=v(4,0,0)
+ctx.gear={prepareCombat=function()end,attackRange=function()return 28 end}
+ctx.npcUse=function(npc,target,hum) uses=uses+1 return true end
+now=104
+assert(n:rageStep(r,now) and uses==1 and punches==2)
+safe[q.Character.Root.Position]=true
+assert(not n:rageStep(r,now) and not r.Rage and not model.Attrs.WCE_Aggro)
+assert(not n:provoked(model,q,q.Character))
+assert(n:provoked(model,p,p.Character))
+local old=p.Character p.Character=rig(2)
+assert(not n:rageStep(r,now) and not r.Rage)
+assert(not n:provoked(model,p,old))
+assert(n:provoked(model,p,p.Character))
+p.Character.Root.Position=v(86,0,0)
+assert(not n:rageStep(r,now) and not r.Rage)
+p.Character.Root.Position=v(4,0,0)
+assert(n:provoked(model,p,p.Character))
+now=140
+assert(not n:rageStep(r,now) and not r.Rage)
+b.Fixed=true
+assert(not n:provoked(bystander,p,p.Character))
+assert(not n:provoked(rig(1),p,p.Character))
+print("PASS: retaliation isolates victim, drops trade/panel, preserves cooldown on repeated hits and target switch, punches/chases/uses weapons, disengages at room/respawn/range/expiry")
+-- Real merchandise damage dispatch and weapon choice, not merely config.
+script={Parent={Util="util",MerchantArt="art",EventAudio="audio",WeaponAnimations="animations"}}
+local G='''+module("MerchGear")+r'''
+local reactions=0
+ctx.punch={react=function(_,target)assert(target==model) reactions=reactions+1 end,anim={prepare=function()end}}
+ctx.config.Items={a={GearKind="Sword"},z={GearKind="Fish"},soda={GearKind="Soda"}}
+local gear=setmetatable({ctx=ctx,npcs={}},G)
+assert(gear:damage(model,model.Hum,10,p,p.Character) and model.Hum.Health==90 and reactions==1 and r.Rage.Player==p)
+n:calm(r)
+assert(gear:damage(model,model.Hum,3,p,old) and not r.Rage) -- projectile from previous character
+local blocked={Health=100,TakeDamage=function()end}
+assert(not gear:damage(model,blocked,3,p,p.Character) and not r.Rage)
+r.Owned={a=1,z=1,soda=2} r.LastPurchase={a=8,z=4,soda=12}
+local equipped={}
+function gear:ready(npc,id)return true end
+function gear:npcEquip(npc,id)equipped[#equipped+1]=id self.npcs[npc]={Tool={Id=id,Model={Parent=npc.Model}}} return true end
+assert(gear:prepareCombat(r,now) and equipped[1]=="a")
+assert(gear:prepareCombat(r,now+.1) and #equipped==1)
+r.Owned.a=nil
+assert(gear:prepareCombat(r,now+3) and equipped[2]=="z")
+assert(gear:attackRange(r)==18)
+print("PASS: weapon damage provokes only actual living victim/current attacker, no failed damage grudge, weapon equipped from NPC-owned inventory")
+''')
+load(r'''
+-- Exercise the actual LocalScript hold loop with cooperative fake input.
+local function signal()
+    local s={handlers={}}
+    function s:Connect(fn)
+        self.handlers[fn]=true
+        return {Disconnect=function()self.handlers[fn]=nil end}
+    end
+    function s:Fire(...)for fn in pairs(self.handlers)do fn(...)end end
+    return s
+end
+local tool={Activated=signal(),Deactivated=signal(),Unequipped=signal()}
+function tool:IsA(c)return c=="Tool"end
+function tool:GetAttribute(k)return k=="WCE_Fists"end
+local char={ChildAdded=signal(),ChildRemoved=signal(),down=signal(),Hum={Health=100,Sit=false}}
+function char:GetChildren()return {tool}end
+function char:FindFirstChildOfClass(c)if c=="Tool" then return tool elseif c=="Humanoid" then return self.Hum end end
+function char:GetAttribute()return self.Down end
+function char:GetAttributeChangedSignal()return self.down end
+tool.Parent=char
+local player={Character=char,CharacterAdded=signal(),CharacterRemoving=signal()}
+local calls=0
+local remote={FireServer=function(_,action,t)assert(action=="PunchSwing" and t==tool) calls=calls+1 end}
+local shared={WaitForChild=function(_,n)if n=="Gameplay" then return remote else return n end end}
+local UIS={InputBegan=signal(),InputEnded=signal(),WindowFocusReleased=signal(),Pressed=false,
+    IsMouseButtonPressed=function(self)return self.Pressed end,GetFocusedTextBox=function()return nil end}
+game={GetService=function(_,n)if n=="Players" then return {LocalPlayer=player} elseif n=="ReplicatedStorage" then return {WaitForChild=function()return shared end} else return UIS end end}
+Enum={UserInputType={MouseButton1="mouse1"},KeyCode={ButtonR2="r2"}}
+require=function()return {Punch={Cooldown=.75}}end
+local runners={}
+task={spawn=function(fn)local c=coroutine.create(fn) local ok,e=coroutine.resume(c) assert(ok,e) runners[#runners+1]=c end,
+    wait=function(t)assert(t>=.75) coroutine.yield()end}
+local function step()
+    for i=#runners,1,-1 do
+        local c=runners[i]
+        if coroutine.status(c)~="dead" then local ok,e=coroutine.resume(c) assert(ok,e) end
+        if coroutine.status(c)=="dead" then table.remove(runners,i) end
+    end
+end
+assert(load('''+literal(lower((ROOT/"src/client/WCE_Fists.client.lua").read_text()))+r'''))()
+local click={UserInputType="mouse1"}
+UIS.Pressed=true
+UIS.InputBegan:Fire(click,false)
+tool.Activated:Fire() -- native + desktop input, one loop only
+assert(calls==1)
+step() step() step() assert(calls==4)
+UIS.Pressed=false UIS.InputEnded:Fire(click)
+step() assert(calls==4 and #runners==0)
+UIS.Pressed=true UIS.InputBegan:Fire(click,false)
+assert(calls==5)
+UIS.Pressed=false -- missed release still stops repeating
+step() assert(calls==5)
+tool.Activated:Fire() -- touch/gamepad native activation
+step() assert(calls==7)
+tool.Deactivated:Fire() step() assert(calls==7)
+UIS.Pressed=true UIS.InputBegan:Fire(click,false)
+assert(calls==8)
+UIS.WindowFocusReleased:Fire() step() assert(calls==8)
+UIS.InputBegan:Fire(click,true) step() assert(calls==8)
+UIS.InputBegan:Fire(click,false) assert(calls==9)
+tool.Parent={} char.ChildRemoved:Fire(tool)
+step() assert(calls==9 and #runners==0)
+print("PASS: real client hold loop repeats on empty-space click, no native double-fire, release/lost release/focus/processed GUI/unequip safety")
+''')
+load(r'''
+local W='''+module("WeaponAnimations")+r'''
+local queue={}
+task={delay=function(_,f)queue[#queue+1]=f end}
+math.clamp=function(v,a,b)return math.min(b,math.max(a,v))end
+local track={Length=.5,IsPlaying=false,Play=function(self,fade,weight,speed)self.IsPlaying=true self.Weight=weight end,Stop=function(self)self.IsPlaying=false end,Destroy=function(self)self.Destroyed=true end}
+local e={AttackTrack=track,AttackDuration=.48}
+W.play(e) assert(track.IsPlaying and track.Weight>0 and track.Weight<1)
+W.clear(e,true) assert(track.IsPlaying and not track.Destroyed and not e.AttackTrack)
+for _,f in ipairs(queue)do f()end
+assert(track.Destroyed and not track.IsPlaying)
+print("PASS: weapon attacks blend with movement, last fish release keeps its animation briefly and disposes it")
+''')
+assert 'staff:report' not in (ROOT/"src/server/Punch.lua").read_text()
+assert 'staff:report' not in (ROOT/"src/server/MerchGear.lua").read_text()
 lib.lua_close(st)

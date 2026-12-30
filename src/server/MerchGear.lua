@@ -1,4 +1,4 @@
--- WCE v1.1.6 | server-owned merchandise equipment, consumables and cats.
+-- WCE v1.1.10 | server-owned merchandise equipment, consumables and cats.
 local Players=game:GetService("Players")
 local SS=game:GetService("ServerStorage")
 local Debris=game:GetService("Debris")
@@ -12,6 +12,7 @@ local G={}
 G.__index=G
 local V=Vector3.new
 local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Spray=true,Pet=true,Soda=true}
+local weapons={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true}
 local function living(model)
     local hum=model and model:FindFirstChildOfClass("Humanoid")
     local root=model and U.part(model,"HumanoidRootPart")
@@ -65,10 +66,10 @@ function G.new(ctx)
     end)
     return self
 end
-function G:clear(r,slot)
+function G:clear(r,slot,finishAttack)
     local e=r[slot] if not e then return end
     r[slot]=nil
-    if slot=="Tool" then WeaponAnim.clear(e) end
+    if slot=="Tool" then WeaponAnim.clear(e,finishAttack) end
     if e.Conn then e.Conn:Disconnect() end
     if slot=="Pet" then self.pets[e]=nil end
     if e.Model then e.Model:Destroy() end
@@ -311,6 +312,22 @@ function G:fishCapacity(now)
     if oldest then self:discardFish(oldest) return true end
     return false
 end
+-- All real weapon hits use the same non-policing retaliation rule. For a
+-- projectile, pass the original firing character so a respawn cannot inherit
+-- the old character's fight. Unrelated NPCs and staff are never alerted.
+function G:damage(target,hum,damage,player,character)
+    if damage<=0 then return false end
+    local before=hum.Health
+    hum:TakeDamage(damage)
+    if hum.Health>=before then return false end
+    if hum.Health>0 then
+        if self.ctx.punch then self.ctx.punch:react(target) end
+        if player and character and player.Character==character and self.ctx.npcs then
+            self.ctx.npcs:provoked(target,player,character)
+        end
+    end
+    return true
+end
 function G:fishImpact(model,f,part)
     if self.fish[model]~=f or f.Hit or os.clock()>f.DamageUntil or not part or not part.Parent then return end
     if part:IsDescendantOf(model) or (f.Character and part:IsDescendantOf(f.Character)) then return end
@@ -324,8 +341,7 @@ function G:fishImpact(model,f,part)
     local th,tr=living(target)
     if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
         and (f.Target and target==f.Target or f.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
-        th:TakeDamage(self.ctx.config.Gear.FishDamage or 2)
-        if f.Player and self.ctx.staff then self.ctx.staff:report(f.Player,"Misuse of merchandise") end
+        self:damage(target,th,self.ctx.config.Gear.FishDamage or 2,f.Player,f.Character)
     end
     if f.Body.Parent then Audio.play(self.ctx,"Fish",f.Body,1.5) end
 end
@@ -495,8 +511,9 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if kind=="Fish" then
         if not self:launchFish(r,e,root,aim,npcTarget,ambient) then return false end
         e.Next=os.clock()+1.1
+        WeaponAnim.play(e)
         owned[e.Id]-=1
-        if owned[e.Id]<=0 then owned[e.Id]=nil self:clear(r,"Tool") end
+        if owned[e.Id]<=0 then owned[e.Id]=nil self:clear(r,"Tool",true) end
         if r.Player then self.ctx:state(r.Player) end
         return true
     end
@@ -504,35 +521,59 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local target=hit and targetModel(hit.Instance)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
-    if kind=="Sword" or kind=="Polearm" or kind=="Gun" then WeaponAnim.play(e) end
+    if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Laser" and from or nil)
     local th,tr=living(target)
     if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
         (npcTarget and target==npcTarget or r.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then
         local c=self.ctx.config.Gear
         local damage=kind=="Gun" and 18 or kind=="Polearm" and 15 or kind=="Sword" and c.SwordDamage or kind=="Laser" and c.LaserDamage or kind=="Fish" and c.FishDamage or 0
-        if damage>0 then th:TakeDamage(damage) end
+        if damage>0 then self:damage(target,th,damage,r.Player,character) end
     end
-    if r.Player and self.ctx.staff and (kind=="Spray" or target and kind~="Spray") then self.ctx.staff:report(r.Player,"Misuse of merchandise") end
     return true
+end
+-- Keep a currently carried weapon. Otherwise an angry customer can equip
+-- a weapon they actually bought (most recent purchase first), once per
+-- retry interval. A soda, spray can or a pet is not a combat weapon.
+function G:prepareCombat(npc,now)
+    local r=self.npcs[npc]
+    local e=r and r.Tool
+    local item=e and self.ctx.config.Items[e.Id]
+    if item and weapons[item.GearKind] and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then return true end
+    if now<(npc.CombatEquipAt or 0) then return false end
+    npc.CombatEquipAt=now+2
+    local options={}
+    for id,count in pairs(npc.Owned) do
+        local candidate=self.ctx.config.Items[id]
+        if count>0 and candidate and weapons[candidate.GearKind] then
+            options[#options+1]=id
+        end
+    end
+    table.sort(options,function(a,b)
+        local x,y=(npc.LastPurchase or {})[a] or 0,(npc.LastPurchase or {})[b] or 0
+        return x==y and a<b or x>y
+    end)
+    for _,id in ipairs(options) do
+        if self:ready(npc,id) and self:npcEquip(npc,id) then return true end
+    end
+    return false
 end
 function G:attackRange(npc)
     local r=self.npcs[npc]
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
     if item and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then
-        return ({Sword=5.5,Polearm=8,Gun=28,Laser=30,Fish=18})[item.GearKind] or 5
+        return ({Sword=5.5,Polearm=8,Gun=28,Laser=30,Fish=18})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
     end
-    return 5
+    return self.ctx.config.AttendeeCombat.PunchRange
 end
 function G:npcAttack(npc,target,hum)
     local r=self.npcs[npc]
     if not r or not r.Tool or not target.Character then return false end
-    if self.ctx.config.Items[r.Tool.Id].GearKind=="Soda" and r.ReturnTool then self:restoreNPCGear(r) end
     local e=r.Tool
     if not e then return false end
     local kind=self.ctx.config.Items[e.Id].GearKind
-    if kind=="Sword" or kind=="Polearm" or kind=="Gun" or kind=="Laser" or kind=="Fish" then
+    if weapons[kind] then
         -- A loaded/equipped weapon owns this combat turn, even during cooldown.
         -- Never replace a waiting gun shot or missed thrust with free punch damage.
         if e.Model.Parent~=npc.Model or (npc.Owned[e.Id] or 0)<1 then return false end
@@ -546,7 +587,7 @@ function G:npcAttack(npc,target,hum)
         self:use(r,target.Character)
         return true
     end
-    return self:use(r,target.Character)
+    return false
 end
 function G:petStep(e,t)
     local hum,root=living(e.Character)

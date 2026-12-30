@@ -1,4 +1,4 @@
--- WCE v1.1.9 | native Fists hotbar tool, authoritative single-target melee.
+-- WCE v1.1.10 | native Fists hotbar tool, authoritative single-target melee.
 local Players=game:GetService("Players")
 local U=require(script.Parent.Util)
 local Audio=require(script.Parent.EventAudio)
@@ -79,22 +79,66 @@ function P:attack(player,r,tool)
             local target=self:findTarget(player,root,char)
             if not target then return end
             local damage=target.Player and self.cfg.PlayerDamage or self.cfg.NPCDamage
+            local before=target.Hum.Health
             if damage>0 then target.Hum:TakeDamage(damage) end
             -- No forced stagger/velocity/knockdown. A nonlethal hit still
             -- gets a visible partial-weight reaction and positional thud.
             if target.Hum.Health>0 then self.anim:play(target.Model,"Hit") end
             Audio.play(self.ctx,"Punch",target.Root,2)
-            if self.ctx.staff and os.clock()-(r.ReportAt or -math.huge)>=self.cfg.ReportInterval then
-                r.ReportAt=os.clock()
-                self.ctx.staff:report(player,"Punching people at a convention")
+            -- Staff do not police fights. Only the actual victim retaliates.
+            if target.Hum.Health<before and target.Hum.Health>0 and not target.Player and self.ctx.npcs then
+                self.ctx.npcs:provoked(target.Model,player,char)
             end
         end)
         if not ok then U.warn("Punch contact recovered: "..tostring(err)) end
     end)
     return true
 end
+-- One swing request, no cursor target or client-provided hit/damage. The
+-- client sends another request while held; a missing release cannot loop
+-- indefinitely on the server. The tool identity also rejects stale requests.
+function P:request(player,tool)
+    local r=self.players[player]
+    if not r or not r.Tool or tool~=r.Tool then return false end
+    return self:attack(player,r,tool)
+end
+function P:react(model)
+    if model then self.anim:play(model,"Hit") end
+end
+-- Normal attendee/panel anger and rule-enforcing staff share the same
+-- unarmed animation and contact check. Face once per swing, not each frame.
+function P:npcPunch(npc,target,damage,range,guard)
+    local char=target.Character
+    local function valid()
+        if guard and not guard() then return end
+        if not npc.Model:IsDescendantOf(workspace) or npc.Hum.Health<=0 or npc.Hum.Sit
+            or npc.Root.Anchored or U.isDown(npc.Model) or target.Character~=char
+            or self.ctx.hotel:anyRoomAt(npc.Root.Position) then return end
+        local root,hum=U.root(target)
+        if not root or U.isDown(char) or self.ctx.hotel:anyRoomAt(root.Position)
+            or (root.Position-npc.Root.Position).Magnitude>range
+            or not U.isClear(npc.Root.Position,root.Position,{npc.Model,char}) then return end
+        return root,hum
+    end
+    local root=valid()
+    if not root then return false end
+    local pos=npc.Root.Position
+    local face=Vector3.new(root.Position.X,pos.Y,root.Position.Z)
+    if (face-pos).Magnitude>.1 then npc.Root.CFrame=CFrame.lookAt(pos,face) end
+    self.anim:play(npc.Model,"Punch",function() return valid()~=nil end)
+    task.delay(self.cfg.Windup,function()
+        local ok,err=pcall(function()
+            local hit,hum=valid()
+            if not hit then return end
+            if damage>0 then hum:TakeDamage(damage) end
+            if hum.Health>0 then self:react(char) end
+            Audio.play(self.ctx,"Punch",hit,2)
+        end)
+        if not ok then U.warn("NPC punch recovered: "..tostring(err)) end
+    end)
+    return true
+end
 function P:clearTool(r)
-    if r.Activated then r.Activated:Disconnect() r.Activated=nil end
     if r.Unequipped then r.Unequipped:Disconnect() r.Unequipped=nil end
     if r.Character then self.anim:stop(r.Character,"Punch") end
     if r.Tool then r.Tool:Destroy() r.Tool=nil end
@@ -107,14 +151,10 @@ function P:give(player,r,char)
     if r.Tool and r.Character==char and (r.Tool.Parent==char or r.Tool.Parent==backpack) then return end
     self:clearTool(r)
     local tool=Instance.new("Tool")
-    tool.Name="Fists" tool.ToolTip="Equip and click / tap to punch"
+    tool.Name="Fists" tool.ToolTip="Hold attack to punch • face your target"
     tool.RequiresHandle=false tool.CanBeDropped=false
     tool:SetAttribute("WCE_Fists",true)
     r.Tool=tool r.Character=char
-    r.Activated=tool.Activated:Connect(function()
-        local ok,err=pcall(self.attack,self,player,r,tool)
-        if not ok then U.warn("Punch activation recovered: "..tostring(err)) end
-    end)
     r.Unequipped=tool.Unequipped:Connect(function() self.anim:stop(char,"Punch") end)
     tool.Parent=backpack
     -- Warm the player's clips asynchronously without delaying the profile/UI.
