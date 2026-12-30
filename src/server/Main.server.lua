@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.7
+-- Worst Convention Ever | bootstrap v1.1.7.1
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -64,7 +64,7 @@ end
 -- Anchor named platforms and reserve their shaft as a no-walk zone
 -- before asset preparation or profile loading can yield.
 local platformOK,platforms=pcall(function()
-    return require(script.Parent.PlatformSetup).prepareAll(base,Config.Elevator)
+    return require(script.Parent.PlatformSetup).prepareAll(base,Config.Elevator,true)
 end)
 if not platformOK then U.warn("Platform setup recovered: "..tostring(platforms)) end
 local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,

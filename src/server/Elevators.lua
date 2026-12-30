@@ -253,6 +253,7 @@ function E:buildPlatform(car)
     car.Emergency=U.prompt(car.Control,"Emergency exit",car.Label,function(p) self:rescue(car,p) end,self.ctx.config.InteractionDistance)
     car.Emergency.Enabled=false
     self:status(car)
+    print("[WCE Elevator] READY "..root:GetFullName().." | "..#car.Floors.." floors | "..#car.Floors[1].Calls.." ground-floor call buttons")
 end
 function E:inside(car,p)
     local root=U.root(p)
@@ -323,6 +324,12 @@ end
 function E:depart(car,t)
     local id=Q.pop(car.Queue)
     if not id then return end
+    if car.Simple then
+        -- Check after the engine had time to rebuild the assembly. Never
+        -- unanchor/drive a floor that is still rigidly linked to the building.
+        local outside=car.VerifyIsolation(car.Root)
+        if outside then self:fault(car,"Platform still connected to "..outside:GetFullName()) return end
+    end
     local f=car.ById[id]
     if car.Current==f then car.State=car.Simple and "Closed" or "Opening" self:status(car) return end
     assert(car.Alpha==0 and car.Current,"Interlock: cannot depart with open doors")

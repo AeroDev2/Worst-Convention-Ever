@@ -234,8 +234,27 @@ function O.setup(ctx)
         if #FireProps.targets(ctx)==0 then U.warn("No real fire prop: tag actual furniture WCE_FireProp or add ObjectValue references to FireTargets.") end
         if not hasPart(map.FloodZones) then U.warn("No safe flood zone; add an explicit FloodZones volume.") end
     end
-    print(string.format("[WCE Opportunities] Auto sites: cash=%d fire=%d flood=%d extinguisher=%d outfit=%d chase=%d spill=%d",
+    print(string.format("[WCE Opportunities] New auto sites: cash=%d fire=%d flood=%d extinguisher=%d outfit=%d chase=%d spill=%d",
         counts.Cash,counts.Fire,counts.Flood,counts.Stations,counts.Outfit,counts.Chase,counts.Spill))
+    -- Existing authored sites are intentionally not duplicated. Zero new sites
+    -- need not indicate that money or chaotic events were disabled.
+    local function countParts(folder)
+        local n=0
+        for _,p in ipairs(folder:GetChildren()) do if p:IsA("BasePart") then n+=1 end end
+        return n
+    end
+    local scenes={Outfit=0,Chase=0,Spill=0}
+    local sceneNodes=U.children(map.MiniEvents)
+    for _,m in ipairs(U.children(map.Machines)) do
+        if m:GetAttribute("WCE_SpillEnabled")==true then table.insert(sceneNodes,m) end
+    end
+    for _,m in ipairs(sceneNodes) do
+        local kind=m:GetAttribute("WCE_SpillEnabled")==true and "Spill" or m:GetAttribute("EventType")
+        if m:IsA("Model") and scenes[kind]~=nil then scenes[kind]+=1 end
+    end
+    print(string.format("[WCE Opportunities] Total existing markers: cash=%d fire=%d flood=%d extinguisher=%d outfit=%d chase=%d spill=%d",
+        countParts(map.MoneySpawns),#FireProps.targets(ctx),countParts(map.FloodZones),countParts(map.ExtinguisherStations),
+        scenes.Outfit,scenes.Chase,scenes.Spill))
     return points,clear
 end
 -- Optional one real staff rig on a validated public first-floor point.

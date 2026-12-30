@@ -47,8 +47,13 @@ function B.new(ctx)
     for _,part in ipairs(U.children(ctx.map.TimeBoards)) do
         if part:IsA("Model") and BoardArt then
             local ok,board=pcall(BoardArt.bind,part)
-            if ok and board then table.insert(self.boards,board)
-            elseif not ok then U.warn("Time board art recovered: "..tostring(board)) end
+            if ok and board then
+                table.insert(self.boards,board)
+                print("[WCE Time Board] READY "..part:GetFullName().." | "..board.Kind.." | "..(self.cloud and "persistent + live" or "live session"))
+            elseif not ok then U.warn("Time board art recovered: "..tostring(board))
+            elseif part:GetAttribute("WCE_TimeBoardAssetId")==BoardArt.AssetId then
+                U.warn("Registered leaderboard has no usable display surface: "..part:GetFullName())
+            else U.warn("Unregistered leaderboard model in TimeBoards: "..part:GetFullName().."; select it in Edit mode and run WorldSetup.useSelectedLeaderboard() if it is asset 5352156968.") end
         elseif part:IsA("BasePart") then
             local kind=part:GetAttribute("BoardType") or "Local"
             if kind=="Local" or kind=="Global" or kind=="Weekly" then
@@ -73,6 +78,8 @@ function B.new(ctx)
             else U.warn("TimeBoards BoardType must be Local, Global or Weekly: "..part.Name) end
         end
     end
+    print("[WCE Time Board] Active boards: "..#self.boards)
+    if #self.boards==0 then U.warn("No working time board. Run WorldSetup.leaderboard() in Studio Edit mode; if unavailable, insert the exact asset and register it.") end
     task.spawn(function()
         while not ctx.profiles.closing do
             task.wait(self.cfg.SampleSeconds)

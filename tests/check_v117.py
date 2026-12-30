@@ -154,4 +154,52 @@ assert(global.Result[2].Name=="SoloAttendee" and global.Result[3].Id==12)
 assert(#weekly.Result==2 and weekly.Result[1].Id==11 and weekly.Result[1].Seconds==100 and weekly.Result[2].Seconds==0)
 print("PASS: solo player visible immediately, live/cached global rank merge without duplicates, weekly rollover")
 ''')
+load(r'''
+-- Match the actual setup guard including the engine's possible self entry.
+Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z}end}
+script={Parent={}}
+require=function()return {}end
+local P='''+module("PlatformSetup")+r'''
+local function obj(name,class,parent,anchored)
+    local o={Name=name,ClassName=class,Parent=parent,Anchored=anchored}
+    function o:IsA(c)
+        return self.ClassName==c or c=="BasePart" and self.ClassName=="Part"
+            or c=="JointInstance" and (self.ClassName=="Weld" or self.ClassName=="Motor6D" or self.ClassName=="Snap")
+    end
+    function o:GetFullName() return self.Name end
+    return o
+end
+local root=obj("ElevatorFloor","Part",nil,false)
+local wall=obj("Wall","Part",nil,true)
+local column=obj("Column","Part",nil,true)
+local free=obj("UnanchoredProp","Part",nil,false)
+local control=obj("WCE_ElevatorControl","Part",root,true)
+local bounds=obj("WCE_ElevatorBounds","Part",root,true)
+local weld=obj("OldWeld","Weld",wall) weld.Part0=root weld.Part1=wall weld.Enabled=true
+local snap=obj("LegacySnap","Snap",column) snap.Part0=column snap.Part1=root snap.Enabled=true
+local int=obj("ControlWeld","Weld",root) int.Part0=root int.Part1=control int.Enabled=true
+local wallWeld=obj("UnrelatedWeld","Weld",wall) wallWeld.Part0=wall wallWeld.Part1=column wallWeld.Enabled=true
+local motor=obj("UnsupportedMotor","Motor6D",root) motor.Part0=root motor.Part1=wall motor.Enabled=true
+local freeWeld=obj("MovingArtWeld","Weld",root) freeWeld.Part0=free freeWeld.Part1=root freeWeld.Enabled=true
+function root:GetConnectedParts(recursive)
+    local list={root,control,bounds}
+    if weld.Enabled then table.insert(list,wall) end
+    if snap.Enabled then table.insert(list,column) end
+    return list
+end
+function root:GetJoints() return {weld,int} end
+local plan=P.connectionPlan(root,{weld,snap,int,wallWeld})
+assert(#plan==2 and weld.Enabled and snap.Enabled) -- edit-mode planning makes no mutations
+assert(not pcall(P.connectionPlan,root,{weld,snap,motor})) -- reject motor w/o deleting first weld
+assert(weld.Enabled and motor.Enabled and snap.Enabled)
+assert(not pcall(P.connectionPlan,root,{weld,snap,freeWeld})) -- moving artwork isn't static
+assert(freeWeld.Enabled and weld.Enabled)
+assert(not pcall(P.connectionPlan,root,{weld})) -- unresolved connected column is reported
+assert(P.disableStaticLinks(plan)==2 and not weld.Enabled and not snap.Enabled)
+assert(wallWeld.Enabled and int.Enabled and motor.Enabled and freeWeld.Enabled)
+assert(P.externalPart(root)==nil and #P.connectionPlan(root,{weld,snap,int,wallWeld})==0)
+weld.Enabled=true
+assert(P.externalPart(root)==wall)
+print("PASS: named floor self-entry ignored; edit-mode dry run; static links isolated only; other geometry intact; unexplained/dynamic links refused; departure guard")
+''')
 lib.lua_close(st)

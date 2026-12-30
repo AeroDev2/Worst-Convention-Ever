@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.7.1 elevator startup hotfix](docs/v1.1.7.1.md) — safe platform isolation, explicit elevator and leaderboard readiness, existing vs newly generated event marker counts.
+
 [v1.1.7 setup and test instructions](docs/v1.1.7.md) — five-story physical elevator, throwable fish physics, native R6 preference, landing ragdolls and the exact Creator Store time board. Run the one-time Studio setup command after sync.
 
 ## Managed Studio paths

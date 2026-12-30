@@ -1,4 +1,4 @@
--- WCE v1.1.7 | Edit-mode-only setup for map artwork, no game logic installer.
+-- WCE v1.1.7.1 | Edit-mode-only setup for map artwork, no game logic installer.
 local RunService=game:GetService("RunService")
 local Config=require(game:GetService("ReplicatedStorage").WCE.Config)
 local Platforms=require(script.Parent.PlatformSetup)
@@ -28,6 +28,12 @@ function W.setup()
     if not ok then warn("[WCE Setup] Elevator: "..tostring(result)) end
     local good,board=pcall(W.leaderboard)
     if not good then warn("[WCE Setup] Leaderboard: "..tostring(board)) end
-    return ok and good and board~=nil
+    local elevatorCount=ok and #result or 0
+    local boardReady=good and board~=nil
+    print("[WCE Setup v1.1.7.1] Elevators prepared: "..elevatorCount.."; leaderboard: "
+        ..(boardReady and board:GetFullName() or "not configured"))
+    if elevatorCount==0 then warn("[WCE Setup] No elevator prepared; read the elevator-specific warning.") end
+    if not boardReady then warn("[WCE Setup] Insert exact Creator Store asset 5352156968, select its Model and run WorldSetup.useSelectedLeaderboard().") end
+    return elevatorCount>0 and boardReady
 end
 return W
