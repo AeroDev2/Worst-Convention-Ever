@@ -62,3 +62,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 - docs/import-baseline.json records paths, classes, source byte counts and SHA-256 hashes from the initial import.
 - Verified scope, unique mappings, source bytes and 162 literal sibling/shared require edges. All 69 passed a Lua-compatible syntax proxy (not a Luau compiler).
 - No Roblox Studio runtime test was performed by the migration tool. Keep map backups and test the local place before publishing.
+
+[v1.1.15 merchandise and practical certifications](docs/v1.1.15.md) — preferred/free replacement imports, instant usable inventory, new category permits and physical demonstrations.

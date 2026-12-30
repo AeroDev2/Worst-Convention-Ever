@@ -17,7 +17,7 @@ local instructions={
     [6]="Explore freely. The convention has no end goal yet.",
 }
 local goals={Hotel="Find hotel reception. Buy a room once for $250, then claim a room free on future servers.",
-    Business="Collect shirts and pants and sell them without a permit. Upgrade your business at a permit desk later.",
+    Business="Collect shirts and pants and sell them without a permit. Open Business to order categories, then apply for permits and host practical certification panels. Usable purchases appear in your hotbar.",
     Job="Visit the coffee shop or a food truck. Use the workstation prompt to begin earning.",
     Explore="Explore the convention, look for opportunities and enjoy the chaos."}
 local function closest(p,parts)

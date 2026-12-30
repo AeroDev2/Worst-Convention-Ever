@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.14",
+    Version = "v1.1.15",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -145,26 +145,30 @@ local C = {
     HatPickupCooldown = 90, -- per player, per marker (also used by clothing)
     Wholesale = {MinBatch=5, PriceMultiplier=0.75, EarlyHatOrders=true},
     Permits = {
-        garments = {Name = "Permit to Distribute Excessive Headwear", Fee = 65, MissionKind = "PanelSuccess", Mission = "Pass a certification panel", Topic={Name="Headwear certification",Cues={"Balance","Tilt","Pose","Apologize"}}},
-        medieval_armor = {Name="Permit to Distribute Historically Inaccurate Armor",Fee=65,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Armor inspection certification",Cues={"Inspect","Polish","Clank","Certify"}}, Requires="garments"},
-        medieval_weapons = {Name="Permit for Inconvenient Medieval Weaponry",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Sword safety (allegedly) certification",Cues={"Draw","Flourish","Retreat","Bow"}}},
-        lasers = {Name="Permit for Completely Unregulated Lasers",Fee=150,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Laser risk assessment certification",Cues={"Aim","Calibrate","Duck","Unplug"}}, Requires="medieval_weapons"},
-        magic = {Name="Permit for Highly Unnecessary Wizardry",Fee=135,MissionKind="PanelSuccess",Mission="Pass a certification panel",Topic={Name="Magical convention liability certification",Cues={"Focus","Cast","Duck","Apologize"}},Requires="medieval_weapons"},
-        fish = {Name="Permit to Distribute Aerodynamic Fish",Fee=35,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Aerodynamic fish handling certification",Cues={"Grip","Wiggle","Toss","Retrieve"}}},
-        paint = {Name="Permit for Unauthorized Decorative Decisions",Fee=50,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Questionable mural demonstration certification",Cues={"Shake","Spray","Step back","Deny"}}},
-        spacegear = {Name="Permit for Unnecessary Space Equipment",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Indoor spaceflight certification",Cues={"Seal","Check oxygen","Salute","Land"}}, Requires="garments"},
-        pets = {Name="Permit to Add More Unsupervised Cats",Fee=160,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Convention cat orientation certification",Cues={"Pet","Feed","Coax","Obey"}}, Requires="fish"},
-        furnishings = {Name="Permit to Supply Unnecessary Furniture", Fee=50, MissionKind="PanelSuccess", Mission="Pass a certification panel", Topic={Name="Aggressive interior decorating certification",Cues={"Measure","Place","Rotate","Admire"}}},
+        garments = {Name = "Permit to Distribute Excessive Headwear", Fee = 65, MissionKind = "PanelSuccess", Mission = "Pass a certification panel", Topic={Name="Headwear certification",Challenge="Fashion"}},
+        medieval_armor = {Name="Permit to Distribute Historically Inaccurate Armor",Fee=65,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Armor inspection certification",Challenge="Fashion"}, Requires="garments"},
+        medieval_weapons = {Name="Permit for Inconvenient Medieval Weaponry",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Sword safety (allegedly) certification",Challenge="Duel"}},
+        lasers = {Name="Permit for Completely Unregulated Lasers",Fee=150,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Laser risk assessment certification",Challenge="Laser"}, Requires="medieval_weapons"},
+        magic = {Name="Permit for Highly Unnecessary Wizardry",Fee=135,MissionKind="PanelSuccess",Mission="Pass a certification panel",Topic={Name="Magical convention liability certification",Challenge="Magic"},Requires="medieval_weapons"},
+        fish = {Name="Permit to Distribute Aerodynamic Fish",Fee=35,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Aerodynamic fish handling certification",Challenge="Fish"}},
+        paint = {Name="Permit for Unauthorized Decorative Decisions",Fee=50,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Questionable mural demonstration certification",Challenge="Spray"}},
+        spacegear = {Name="Permit for Unnecessary Space Equipment",Fee=95,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Indoor spaceflight certification",Challenge="Fashion"}, Requires="garments"},
+        pets = {Name="Permit to Add More Unsupervised Cats",Fee=160,MissionKind="PanelSuccess",Mission="Pass a certification panel", Topic={Name="Convention cat orientation certification",Challenge="Pet"}, Requires="fish"},
+        grenades={Name="Permit for Unnecessarily Explosive Merchandise",Fee=190,MissionKind="PanelSuccess",Mission="Pass a grenade demonstration",Topic={Name="Convention grenade demonstration",Challenge="Grenade"},Requires="medieval_weapons"},
+        toys={Name="Permit for Unsupervised Toys",Fee=35,MissionKind="PanelSuccess",Mission="Pass a toy demonstration",Topic={Name="Absolutely serious toy exhibition",Challenge="Toy"}},
+        potions={Name="Permit for Unregulated Potions",Fee=130,MissionKind="PanelSuccess",Mission="Pass a potion demonstration",Topic={Name="Questionable potion demonstration",Challenge="Potion"},Requires="magic"},
+        coils={Name="Advanced Permit for Breaking the Laws of Physics",Fee=850,MissionKind="PanelSuccess",Mission="Complete a coil obstacle demonstration",Topic={Name="Advanced coil athletics",Challenge="Coil"},Requires="potions"},
+        furnishings = {Name="Permit to Supply Unnecessary Furniture", Fee=50, MissionKind="PanelSuccess", Mission="Pass a certification panel", Topic={Name="Aggressive interior decorating certification",Challenge="Furnish"}},
     },
     Booth = {MaxListings=10, LargeRentalPrice=80, RestockDefaultQuantity=3, SignDistance=100, MaxVisiblePerPile=16, MaxPrice=1000, NPCPriceMultiplier=2, Tick=3, NPCPurchaseCooldown=28,
-        NPCBudget=180, BudgetRecharge=15, RechargeSeconds=60, ShopperRadius=90, MaxNPCs=32},
-    Panel = {Rounds=5, Steps=3, GatherSeconds=12, RevealSeconds=4, AnswerSeconds=10, FeedbackSeconds=1.25, AnswerGrace=0.35, MaxFailures=1,
+        NPCBudget=180, NPCPremiumBudget=320, NPCPremiumEvery=4, BudgetRecharge=15, RechargeSeconds=60, ShopperRadius=90, MaxNPCs=32},
+    Panel = {Rounds=3, Steps=3, GatherSeconds=12, RevealSeconds=4, AnswerSeconds=24, FeedbackSeconds=1.25, AnswerGrace=0.35, MaxFailures=1,
         Reward=45, StageRadius=22, AudienceRadius=35, AudienceCap=8, InviteRadius=100, IdleReserve=5, InviteRetry=5, HostCooldown=60,
         RageSeconds=22, RageDamage=7, RageAttackCooldown=1.4, NPCWalkSpeed=12, NPCChaseSpeed=18,
         Topics={
-            {Name="Advanced Hat Appreciation", Cues={"Observe","Rotate","Admire","Apologize"}},
-            {Name="Competitive Shirt Folding", Cues={"Fold","Flatten","Panic","Present"}},
-            {Name="How to Wear Pants Incorrectly", Cues={"Left leg","Right leg","Question","Commit"}},
+            {Name="Advanced Hat Appreciation", Challenge="Fashion"},
+            {Name="Competitive Shirt Folding", Challenge="Fold"},
+            {Name="How to Wear Pants Incorrectly", Challenge="Fashion"},
         },
     },
     Items = {
@@ -198,6 +202,17 @@ local C = {
         throwable_fish={Name="Aerodynamic Fish",Category="Fish",GearKind="Fish",SellPrice=20,ShopPrice=27,Template="ThrowableFish",Permit="fish",AssetId=70777886126586,DisplayLimit=3},
         spray_can={Name="Department of Bad Decisions Spray Can",Category="Paint",GearKind="Spray",SellPrice=25,ShopPrice=34,Template="SprayCan",Permit="paint",AssetId=24352070},
         convention_cat={Name="Unofficial Convention Cat",Category="Pet",GearKind="Pet",SellPrice=90,ShopPrice=122,Template="ConventionCat",Permit="pets",AssetId=7128039262,DisplayLimit=1},
+        incendiary_grenade={Name="Incendiary grenade",Category="Grenade",GearKind="Grenade",Effect="Incendiary",Template="IncendiaryGrenade",AssetId=1191163916,Permit="grenades",SellPrice=52,ShopPrice=70,DisplayLimit=2},
+        smoke_grenade={Name="Smoke grenade",Category="Grenade",GearKind="Grenade",Effect="Smoke",Template="SmokeGrenade",AssetId=5727059278,Permit="grenades",SellPrice=36,ShopPrice=48,DisplayLimit=2},
+        bounce_grenade={Name="Convention grenade",Category="Grenade",GearKind="Grenade",Effect="Burst",Template="BurstGrenade",AssetId=6393767252,Permit="grenades",SellPrice=45,ShopPrice=60,DisplayLimit=2},
+        toy_bear={Name="Teddy bear",Category="Toy",GearKind="Toy",Effect="Plush",Template="ToyBear",AssetId=329903824,Permit="toys",SellPrice=18,ShopPrice=24,DisplayLimit=2},
+        toy_duck={Name="Rubber duck",Category="Toy",GearKind="Toy",Effect="Duck",Template="ToyDuck",AssetId=329903824,Permit="toys",SellPrice=16,ShopPrice=22,DisplayLimit=2},
+        fusion_coil={Name="Fusion coil",Category="Coil",GearKind="Coil",Effect="Fusion",Template="FusionCoil",AssetId=15914747847,Permit="coils",SellPrice=165,ShopPrice=225,DisplayLimit=2},
+        speed_coil={Name="Speed coil",Category="Coil",GearKind="Coil",Effect="Speed",Template="SpeedCoil",AssetId=5003973095,Permit="coils",SellPrice=140,ShopPrice=190,DisplayLimit=2},
+        gravity_coil={Name="Gravity coil",Category="Coil",GearKind="Coil",Effect="Gravity",Template="GravityCoil",AssetId=12844140259,Permit="coils",SellPrice=150,ShopPrice=205,DisplayLimit=2},
+        grow_potion={Name="Growth potion",Category="Potion",GearKind="Potion",Effect="Grow",Template="GrowPotion",AssetId=10599872585,Permit="potions",SellPrice=65,ShopPrice=86,DisplayLimit=2},
+        shrink_potion={Name="Shrink potion",Category="Potion",GearKind="Potion",Effect="Shrink",Template="ShrinkPotion",AssetId=10599872585,Permit="potions",SellPrice=65,ShopPrice=86,DisplayLimit=2},
+        heal_potion={Name="Healing potion",Category="Potion",GearKind="Potion",Effect="Heal",Template="HealPotion",AssetId=11460137833,Permit="potions",SellPrice=48,ShopPrice=65,DisplayLimit=2},
         hotel_rug = {Name="Extremely suspicious rug", Category="Decor", SellPrice=18, ShopPrice=24, Template="HotelRug", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=4,Z=3,H=0.18,Color={155,74,116}}},
         floppy_chair = {Name="Unnecessarily fancy chair", Category="Decor", SellPrice=38, ShopPrice=50, Template="FloppyChair", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=2.5,Z=2.5,H=3.5,Color={80,143,144}}},
         awkward_lamp = {Name="Awkward floor lamp", Category="Decor", SellPrice=26, ShopPrice=34, Template="AwkwardLamp", Permit="furnishings", NPCShop=false, Decor={Surface="Floor",X=1.5,Z=1.5,H=5,Color={242,182,80}}},
@@ -300,6 +315,21 @@ if laserOK and laserCatalog then
             price=math.clamp(math.floor(price),95,160)
             C.Items[id]={Name=entry.Value,Category="Laser",Permit="lasers",GearKind="Laser",LaserKit=true,
                 AssetId=119516335440824,Template=id,ShopPrice=price,SellPrice=math.floor(price*.82),DisplayLimit=1,LongDisplay=true}
+            n+=1
+        end
+    end
+end
+local toyOK,toyCatalog=pcall(function() return script.Parent:FindFirstChild("ToyPackCatalog") end)
+if toyOK and toyCatalog then
+    local n=0
+    for _,entry in ipairs(toyCatalog:GetChildren()) do
+        if n>=16 then break end
+        local id=entry.Name
+        if entry:IsA("StringValue") and id:match("^kit_toy_%d+_%d+$") and #entry.Value>0 and #entry.Value<=120
+            and entry:GetAttribute("WCE_SourceAssetId")==329903824 and not C.Items[id] then
+            C.Items[id]={Name=entry.Value,Category="Toy",Permit="toys",GearKind="Toy",ToyKit=true,
+                Effect=entry:GetAttribute("ToyEffect")=="Plush" and "Plush" or "Bounce",
+                AssetId=329903824,Template=id,ShopPrice=26,SellPrice=22,DisplayLimit=2}
             n+=1
         end
     end

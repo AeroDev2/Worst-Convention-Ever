@@ -32,6 +32,7 @@ function D:claim(rec,p,now)
     profile.Inventory[rec.Id]=n+1
     self:discard(rec)
     ctx:state(p)
+    if ctx.gear then ctx.gear:take(p,rec.Id) end
     ctx:notice(p,"Picked up: "..ctx.config.Items[rec.Id].Name)
     return true
 end

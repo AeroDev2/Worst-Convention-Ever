@@ -10,11 +10,12 @@ local Audio=require(script.Parent.EventAudio)
 local WeaponAnim=require(script.Parent.WeaponAnimations)
 local DroppedGear=require(script.Parent.DroppedGear)
 local Projectiles=require(script.Parent.CombatProjectiles)
+local Actions=require(script.Parent.MerchActions)
 local G={}
 G.__index=G
 local V=Vector3.new
-local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true,Spray=true,Pet=true,Soda=true}
-local weapons={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true}
+local kinds={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true,Spray=true,Pet=true,Soda=true,Grenade=true,Toy=true,Coil=true,Potion=true}
+local weapons={Sword=true,Polearm=true,Gun=true,Laser=true,Fish=true,Magic=true,Grenade=true}
 local function living(model)
     local hum=model and model:FindFirstChildOfClass("Humanoid")
     local root=model and U.part(model,"HumanoidRootPart")
@@ -40,6 +41,7 @@ local function visual(parent,cf,size,color,life)
 end
 function G.new(ctx)
     local self=setmetatable({ctx=ctx,players={},npcs={},pets={},paint={},fish={},petJobs=0},G)
+    self.actions=Actions.new(self)
     -- Fish collide with the environment, but never form a solid barrier for
     -- the ambient crowd or other fish. Don't change any character group.
     self.fishCollision=pcall(function()
@@ -59,7 +61,7 @@ function G.new(ctx)
             local ok,err=pcall(function() self:tick(os.clock()) end)
             if not ok then U.warn("Merchandise gear recovered: "..tostring(err)) task.wait(1) end
         end
-        for _,r in pairs(self.players) do self:clear(r,"Tool") self:clear(r,"Pet") end
+        for _,r in pairs(self.players) do self:clearPlayer(r) self:clear(r,"Pet") end
         for _,r in pairs(self.npcs) do self:clear(r,"Tool") self:clear(r,"Pet") end
         if self.drops then self.drops:close() end
         if self.bolts then self.bolts:close() end
@@ -77,6 +79,7 @@ end
 function G:clear(r,slot,finishAttack)
     local e=r[slot] if not e then return end
     r[slot]=nil
+    if r.Player and slot=="Tool" and r.Tools then r.Tools[e.Id]=nil end
     if slot=="Tool" then WeaponAnim.clear(e,finishAttack) end
     if e.Conn then e.Conn:Disconnect() end
     if slot=="Pet" then self.pets[e]=nil end
@@ -84,13 +87,13 @@ function G:clear(r,slot,finishAttack)
 end
 function G:join(p)
     if self.players[p] then return end
-    local r={Player=p}
+    local r={Player=p,Tools={}}
     self.players[p]=r
-    r.Conn=p.CharacterRemoving:Connect(function() self:clear(r,"Tool") self:clear(r,"Pet") end)
+    r.Conn=p.CharacterRemoving:Connect(function() self:clearPlayer(r) self:clear(r,"Pet") end)
 end
 function G:remove(p)
     local r=self.players[p] if not r then return end
-    self:clear(r,"Tool") self:clear(r,"Pet")
+    self:clearPlayer(r) self:clear(r,"Pet")
     if r.Conn then r.Conn:Disconnect() end
     self.players[p]=nil
 end
@@ -104,16 +107,75 @@ function G:removeNPC(npc)
     end
     self:clear(r,"Tool") self:clear(r,"Pet")
 end
+-- Inventory is the source of truth; tools are reusable views of one owned
+-- variant, not additional stock. Every usable variant gets its own slot.
+function G:clearPlayer(r)
+    for id,e in pairs(r.Tools or {}) do
+        if e.Conn then e.Conn:Disconnect() end
+        WeaponAnim.clear(e)
+        if e.Model then e.Model:Destroy() end
+        r.Tools[id]=nil
+    end
+    r.Tool=nil
+    if self.actions then self.actions:coil(r,nil) end
+end
+function G:playerActive(r)
+    for _,e in pairs(r.Tools or {}) do
+        if e.Model.Parent==r.Player.Character then return e end
+    end
+end
 function G:sync(p,data)
     local r=self.players[p] if not r then return end
-    for _,slot in ipairs({"Tool","Pet"}) do
-        local e=r[slot]
-        if e and ((data.Inventory[e.Id] or 0)<=0 or e.Character~=p.Character or not e.Model.Parent) then self:clear(r,slot) end
+    local character=p.Character
+    local hum=character and character:FindFirstChildOfClass("Humanoid")
+    local backpack=p:FindFirstChildOfClass("Backpack")
+    local old=r.Tool
+    for id,e in pairs(r.Tools) do
+        if (data.Inventory[id] or 0)<=0 or e.Character~=character or not e.Model.Parent then
+            if e.Conn then e.Conn:Disconnect() end
+            WeaponAnim.clear(e) e.Model:Destroy() r.Tools[id]=nil
+        end
     end
+    local pet=r.Pet
+    if pet and ((data.Inventory[pet.Id] or 0)<=0 or pet.Character~=character or not pet.Model.Parent) then self:clear(r,"Pet") end
+    if hum and hum.Health>0 and backpack then
+        for id,count in pairs(data.Inventory) do
+            local item=self.ctx.config.Items[id]
+            if count>0 and item and kinds[item.GearKind] and item.GearKind~="Pet" and not r.Tools[id] and (not self.ctx.assetReady or self.ctx.assetReady(item)) then
+                local tool=Art.tool(item.Template)
+                if tool then
+                    tool.Name=item.Name
+                    tool:SetAttribute("WCE_ItemId",id) tool:SetAttribute("WCE_WeaponKind",item.GearKind)
+                    local aimed=item.GearKind=="Laser" or item.GearKind=="Magic" or item.GearKind=="Grenade"
+                    if aimed then tool:SetAttribute("WCE_LaserGun",true) end
+                    tool.ToolTip="Select and click to use"
+                    local e={Model=tool,Id=id,Character=character,Next=0}
+                    r.Tools[id]=e
+                    if not aimed then e.Conn=tool.Activated:Connect(function()
+                        if tool.Parent~=p.Character then return end
+                        local ok,err=pcall(function()
+                            if not e.Loaded then e.Loaded=true WeaponAnim.load(self.ctx,e,item,hum) end
+                            r.Tool=e self:use(r)
+                        end)
+                        if not ok then U.warn("Merchandise action recovered: "..tostring(err)) end
+                    end) end
+                    tool.Parent=backpack
+                end
+            end
+        end
+    end
+    r.Tool=self:playerActive(r)
+    if r.Tool and not r.Tool.Loaded and hum then
+        r.Tool.Loaded=true WeaponAnim.load(self.ctx,r.Tool,self.ctx.config.Items[r.Tool.Id],hum)
+    end
+    if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
+    return old~=r.Tool
 end
 function G:state(p)
     local r=self.players[p] or {}
-    return {Tool=r.Tool and r.Tool.Id,Pet=r.Pet and r.Pet.Id}
+    local active=r.Tool
+    if r.Tools then active=self:playerActive(r) end
+    return {Tool=active and active.Id,Pet=r.Pet and r.Pet.Id}
 end
 function G:petCount(npcOnly)
     local n=0 for e in pairs(self.pets) do if not npcOnly or e.NPC then n+=1 end end return n
@@ -257,37 +319,32 @@ function G:take(p,id)
     if not d or not U.str(id) or (d.Inventory[id] or 0)<=0 then return false end
     local item=self.ctx.config.Items[id]
     if not item or not kinds[item.GearKind] then return false end
+    if self.ctx.panels and self.ctx.panels.hosts[p] then return false end
     self:join(p)
     local r=self.players[p]
-    local slot=item.GearKind=="Pet" and "Pet" or "Tool"
-    local current=r[slot]
-    if current and current.Id==id and current.Character==p.Character and current.Model.Parent then
-        if slot=="Tool" and current.Model.Parent~=p.Character then
-            local hum=living(p.Character)
-            if not hum then return false end
-            hum:EquipTool(current.Model)
+    if item.GearKind=="Pet" then
+        if not r.Pet or r.Pet.Id~=id then
+            local ok,why=self:equip(r,id,p.Character)
+            if not ok then self.ctx:notice(p,why) return false end
         end
-        self.ctx:state(p)
-        return true
+    else
+        self:sync(p,d)
+        local e=r.Tools[id]
+        local hum=living(p.Character)
+        if not e or not hum then return false end
+        if e.Model.Parent~=p.Character then hum:EquipTool(e.Model) end
+        r.Tool=e
     end
-    local ok,why=self:equip(r,id,p.Character)
-    if not ok then self.ctx:notice(p,why) return false end
     self.ctx:state(p)
     return true
 end
 function G:toggle(p,id)
-    local d=self.ctx.profiles:get(p)
-    if not d or not U.str(id) or (d.Inventory[id] or 0)<=0 then return end
-    local item=self.ctx.config.Items[id]
-    if not item or not kinds[item.GearKind] then return end
-    self:join(p)
-    local r=self.players[p] local slot=item.GearKind=="Pet" and "Pet" or "Tool"
-    if r[slot] and r[slot].Id==id then self:clear(r,slot)
-    else
-        local ok,reason=self:equip(r,id,p.Character)
-        if not ok then self.ctx:notice(p,reason) end
-    end
-    self.ctx:state(p)
+    local r=self.players[p]
+    if r and r.Pet and r.Pet.Id==id then self:clear(r,"Pet") self.ctx:state(p)
+    elseif r and r.Tool and r.Tool.Id==id then
+        local hum=living(p.Character)
+        if hum then hum:UnequipTools() self.ctx:state(p) end
+    else self:take(p,id) end
 end
 function G:npcEquip(npc,id)
     local r=self.npcs[npc]
@@ -297,7 +354,8 @@ function G:npcEquip(npc,id)
     end
     local previous=r.Tool and r.Tool.Id
     if previous==id and r.Tool.Model.Parent==npc.Model then return true end
-    local isSoda=self.ctx.config.Items[id].GearKind=="Soda"
+    local newKind=self.ctx.config.Items[id].GearKind
+    local isSoda=newKind=="Soda" or newKind=="Potion"
     local ok,why=self:equip(r,id,npc.Model)
     if ok and isSoda and previous and self.ctx.config.Items[previous].GearKind~="Soda" then r.ReturnTool=previous
     elseif ok and not isSoda then r.ReturnTool=nil end
@@ -512,13 +570,15 @@ function G:fishTick(now)
 end
 function G:fireLaser(p,point)
     local r=self.players[p]
-    local e=r and r.Tool
+    local e=r and self:playerActive(r)
+    if r then r.Tool=e end
     local item=e and self.ctx.config.Items[e.Id]
-    if not item or (item.GearKind~="Laser" and item.GearKind~="Magic") or e.Character~=p.Character or typeof(point)~="Vector3"
+    if not item or (item.GearKind~="Laser" and item.GearKind~="Magic" and item.GearKind~="Grenade") or e.Character~=p.Character or typeof(point)~="Vector3"
         or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
     return self:use(r,nil,false,point)
 end
 function G:use(r,npcTarget,ambient,aimPoint)
+    if r.Player and self.ctx.panels and self.ctx.panels.hosts[r.Player] then return false end
     local e=r.Tool if not e then return false end
     local character=e.Character
     local hum,root=living(character)
@@ -527,6 +587,17 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local inventory=r.Player and self.ctx.profiles:get(r.Player)
     local owned=r.Player and inventory and inventory.Inventory or r.NPC and r.NPC.Owned
     if not owned or (owned[e.Id] or 0)<1 then self:clear(r,"Tool") return false end
+    if kind=="Potion" or kind=="Coil" or kind=="Toy" or kind=="Grenade" then
+        local used,consumed=self.actions:use(r,e,item,hum,root,npcTarget,ambient,aimPoint)
+        if not used then return false end
+        WeaponAnim.play(e)
+        if consumed then
+            owned[e.Id]-=1
+            if owned[e.Id]<=0 then owned[e.Id]=nil self:clear(r,"Tool",true) if r.NPC then self:restoreNPCGear(r) end end
+            if r.Player then self.ctx:state(r.Player) end
+        end
+        return true
+    end
     if kind=="Soda" then
         if npcTarget then return false end -- drinking is not an attack
         local t=os.clock()
@@ -635,12 +706,19 @@ function G:prepareCombat(npc,now)
     end
     return false
 end
+function G:npcSpeed(npc,base)
+    local r=self.npcs[npc] local e=r and r.Tool local item=e and self.ctx.config.Items[e.Id]
+    if item and item.GearKind=="Coil" and (npc.Owned[e.Id] or 0)>0 and e.Model.Parent==npc.Model and not U.isDown(npc.Model) then
+        return math.min(32,base+(item.Effect=="Fusion" and 9 or item.Effect=="Speed" and 12 or 0))
+    end
+    return base
+end
 function G:attackRange(npc)
     local r=self.npcs[npc]
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
     if item and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then
-        return ({Sword=5.5,Polearm=8,Gun=28,Laser=36,Fish=18,Magic=32})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
+        return ({Sword=5.5,Polearm=8,Gun=28,Laser=36,Fish=18,Magic=32,Grenade=20})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
     end
     return self.ctx.config.AttendeeCombat.PunchRange
 end
@@ -722,9 +800,13 @@ function G:tick(t)
     end
     for p,r in pairs(self.players) do
         local d=self.ctx.profiles:get(p)
-        if d then self:sync(p,d) else self:remove(p) end
+        if d then
+            if self:sync(p,d) then self.ctx:state(p) end
+        elseif p.Parent~=Players then self:remove(p) end
     end
+    if self.actions then self.actions:tick(t) end
     for npc,r in pairs(self.npcs) do
+        if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
         if r.Tool then WeaponAnim.update(r.Tool,U.isDown(npc.Model)) end
         if not npc.Model.Parent or npc.Hum.Health<=0 then self:removeNPC(npc)
         elseif r.Tool and t>=r.Tool.AmbientAt and t>=(self.NextAmbient or 0)

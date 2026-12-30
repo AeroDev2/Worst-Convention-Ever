@@ -28,8 +28,12 @@ function NPCs:register(model,fixed,role)
     if not hum or not root then return nil end
     if root.Anchored then U.warn("Anchored shopper HumanoidRootPart: "..model.Name.." (unanchor the rig to enable walking).") end
     pcall(function() root:SetNetworkOwner(nil) end)
+    local booth=self.ctx.config.Booth
+    self.Registered=(self.Registered or 0)+1
+    local premium=booth.NPCPremiumEvery and self.Registered%booth.NPCPremiumEvery==0
+    local cap=premium and booth.NPCPremiumBudget or booth.NPCBudget
     local r={Model=model,Hum=hum,Root=root,Home=root.Position,Fixed=fixed,
-        Budget=self.ctx.config.Booth.NPCBudget,RechargeAt=os.clock()+self.ctx.config.Booth.RechargeSeconds,
+        Budget=cap,BudgetCap=cap,RechargeAt=os.clock()+self.ctx.config.Booth.RechargeSeconds,
         BuyAt=0,Wardrobe={},Owned={},LastPurchase={},LastBudgetAt=os.clock()}
     self.byModel[model]=r table.insert(self.records,r)
     if self.ctx.identity then self.ctx.identity:markNPC(model,role or "Attendee") end
@@ -290,7 +294,7 @@ function NPCs:rageStep(r,now)
         or ctx.hotel:anyRoomAt(r.Root.Position) then
         self:calm(r) return false
     end
-    r.Hum.WalkSpeed=c.Panel.NPCChaseSpeed
+    r.Hum.WalkSpeed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCChaseSpeed) or c.Panel.NPCChaseSpeed
     if U.isDown(target.Character) then self:stop(r) return true end
     if ctx.gear then ctx.gear:prepareCombat(r,now) end
     local distance=(r.Root.Position-root.Position).Magnitude
@@ -402,12 +406,17 @@ function NPCs:step(r,now,think)
     Anim.update(r,false,now)
     local elapsed=math.max(0,now-(r.LastBudgetAt or now))
     r.LastBudgetAt=now
-    r.Budget=math.min(c.Booth.NPCBudget,r.Budget+elapsed*math.max(c.Booth.BudgetRecharge,T.MinimumRecharge)/math.max(1,c.Booth.RechargeSeconds))
+    r.Budget=math.min(r.BudgetCap or c.Booth.NPCBudget,r.Budget+elapsed*math.max(c.Booth.BudgetRecharge,T.MinimumRecharge)/math.max(1,c.Booth.RechargeSeconds))
     if r.Fixed or resting then return end
     if r.Rage and self:rageStep(r,now) then return end
-    if r.Hum.WalkSpeed~=c.Panel.NPCWalkSpeed then r.Hum.WalkSpeed=c.Panel.NPCWalkSpeed end
+    local speed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCWalkSpeed) or c.Panel.NPCWalkSpeed
+    if r.Hum.WalkSpeed~=speed then r.Hum.WalkSpeed=speed end
     if r.Panel then
         local panel=r.Panel
+        if r.PracticePanel==panel and r.PracticeGoal then
+            self.nav:walk(r,r.PracticeGoal,false,2.6)
+            return
+        end
         local result=self.nav:allows(r,r.Seat) and self.nav:walk(r,r.Seat,false,2.6) or "Failed"
         if result=="Arrived" then r.PanelArrived=true
         elseif result=="Failed" or not r.PanelArrived and now-(r.PanelAssigned or now)>25 then

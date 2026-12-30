@@ -29,6 +29,13 @@ function Permits:apply(player,id,online)
     local permit=c.Permits[id]
     if data.Permits[id] then ctx:notice(player,"This permit application already exists.") return end
     if permit.Requires and data.Permits[permit.Requires]~="Granted" then ctx:notice(player,"First obtain "..c.Permits[permit.Requires].Name..".") return end
+    if ctx.assetReady then
+        local hasItems,ready=false,false
+        for _,item in pairs(c.Items) do
+            if item.Permit==id and item.ShopPrice then hasItems=true if ctx.assetReady(item) then ready=true break end end
+        end
+        if hasItems and not ready then ctx:notice(player,"No usable stock for this permit is installed yet. No fee charged.") return false end
+    end
     if data.Money<permit.Fee then ctx:notice(player,"You cannot afford the bureaucracy.") return end
     data.Money-=permit.Fee data.Permits[id]="Pending"
     ctx:state(player)

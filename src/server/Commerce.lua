@@ -41,6 +41,7 @@ function Commerce.new(ctx)
                 data.Inventory[id]=count+quantity
                 cooldowns[node]=os.clock()+c.HatPickupCooldown
                 ctx:state(player)
+                if ctx.gear and item.GearKind then ctx.gear:take(player,id) end
                 ctx:notice(player,"Acquired: "..quantity.." × "..item.Name)
             end, c.InteractionDistance)
         else U.warn("Merchandise pickup missing BasePart or valid ItemId: "..node.Name) end

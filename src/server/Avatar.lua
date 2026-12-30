@@ -180,8 +180,13 @@ function Avatar:session(p)
         and U.canInteract(p,s.Room.Mirror,self.ctx.config.InteractionDistance+4) and self.ctx.profiles:get(p) then return b end
     self.ctx:notice(p,"Return to an authorized hotel mirror.") return nil
 end
-function Avatar:wear(p,slot,id)
-    local b=self:session(p)
+function Avatar:wear(p,slot,id,quick)
+    local b
+    if quick then
+        if self.ctx.panels and self.ctx.panels.hosts[p] or not U.root(p) or U.isDown(p.Character) then return end
+        b=self.baselines[p]
+        if not b or b.Char~=p.Character then self.ctx:notice(p,"Wait for your avatar to load.") return end
+    else b=self:session(p) end
     local data=self.ctx.profiles:get(p)
     if not b or not data or not U.str(slot) or not U.str(id) or not b.Native[slot] then return end
     local old=data.Appearance.Wearing[slot]
@@ -200,7 +205,8 @@ function Avatar:wear(p,slot,id)
         A.add(data,"Wardrobe",1)
     end
     if self.ctx.attendance then self.ctx.attendance:touch(p) end
-    self.ctx:state(p) self:show(p)
+    self.ctx:state(p)
+    if not quick then self:show(p) end
 end
 function Avatar:setColor(p,id)
     local b=self:session(p)

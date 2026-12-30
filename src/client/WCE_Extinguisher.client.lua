@@ -14,25 +14,31 @@ local function stop(tool)
         remote:FireServer("ExtinguisherSpray",false)
     end
 end
-local function target()
+local function target(demo)
     local camera=workspace.CurrentCamera
     if not camera then return end
     local ray
     if UIS.MouseEnabled then ray=mouse.UnitRay
     else local s=camera.ViewportSize ray=camera:ViewportPointToRay(s.X/2,s.Y/2) end
     local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances={player.Character} params.RespectCanCollide=true
+    params.FilterDescendantsInstances={player.Character} params.RespectCanCollide=not demo
     local hit=workspace:Raycast(ray.Origin,ray.Direction*150,params)
     return hit and hit.Position or ray.Origin+ray.Direction*150
 end
 local function bind(tool)
     if not tool:IsA("Tool") or connections[tool] then return end
+    local demo=tool:GetAttribute("WCE_PanelDemo")==true
     local laser=tool:GetAttribute("WCE_LaserGun")==true
-    if not laser and tool:GetAttribute("WCE_Extinguisher")~=true then return end
+    if not demo and not laser and tool:GetAttribute("WCE_Extinguisher")~=true then return end
     local list={}
     connections[tool]=list
     list[#list+1]=tool.Activated:Connect(function()
         if tool.Parent~=player.Character then return end
+        if demo then
+            local gui=player:FindFirstChildOfClass("PlayerGui") local aim=target(true)
+            if gui and aim then remote:FireServer("PanelUse",gui:GetAttribute("WCE_PanelId"),gui:GetAttribute("WCE_PanelRound"),aim) end
+            return
+        end
         if laser then local aim=target() if aim then remote:FireServer("LaserFire",aim) end return end
         if active==tool then return end
         stop() active=tool serial+=1 local token=serial

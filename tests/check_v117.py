@@ -843,7 +843,7 @@ print("PASS: exact ranked user model replacement, stale request discarded, no pl
 ''')
 # Both exact asset manifest and catalog must agree; no synthetic stand references.
 load(r'''
-game={GetService=function()return {}end}
+game={GetService=function()return {FindFirstChild=function()return nil end}end}
 Vector3={new=function()end}
 script={Parent={WaitForChild=function()return nil end}}
 require=function()return {}end
@@ -1005,7 +1005,6 @@ assert(not live:resetStudio(p))
 print("PASS: isolated Studio namespace, lease-checked reset, safe session-only fallback and no live reset")
 ''')
 
-lib.lua_close(st)
 
 # v1.1.14: passive NPC weld must reproduce Tool grip, not R6 accessory axes.
 load(r'''
@@ -1058,3 +1057,83 @@ c0,c1=G.npcGripFrames(tool,hand("Right Arm",2,nil))
 assert(c1==original)
 print("PASS: native R6 grip frame, R15 attachment orientation, missing attachment fallback, isolated per-tool override")
 ''')
+
+# v1.1.15: category manifest / permit linkage and existing stock fallback readiness.
+load(r'''
+game={GetService=function()return {FindFirstChild=function()return nil end}end}
+Vector3={new=function()end}
+script={Parent={WaitForChild=function()return nil end}}
+require=function()return {}end
+local A='''+module("ExactAssets")+r'''
+local c=assert(load('''+literal(lower((ROOT/"src/shared/Config.lua").read_text()))+r'''))()
+local expected={grenades=3,toys=2,coils=3,potions=3}
+for permit,want in pairs(expected) do
+    local n=0
+    assert(c.Permits[permit].Topic.Challenge and not c.Permits[permit].Topic.Cues)
+    for id,item in pairs(c.Items) do
+        if item.Permit==permit then
+            assert(item.GearKind and item.Effect and item.ShopPrice and A.idFor(item)==item.AssetId)
+            n=n+1
+        end
+    end
+    assert(n==want)
+end
+assert(c.Permits.coils.Fee>=800 and c.Permits.coils.Requires=="potions")
+assert(c.Booth.NPCPremiumBudget>=math.ceil(c.Items.fusion_coil.ShopPrice*1.15))
+print("PASS: new catalog, all four permits, training challenges, premium buyers can afford expensive coils")
+''')
+load(r'''
+local created,removed,animations=0,0,0
+local function tool()
+    created=created+1
+    local t={Attrs={},Activated={Connect=function()return {Disconnect=function()end}end}}
+    function t:SetAttribute(k,v)self.Attrs[k]=v end
+    function t:Destroy() self.Parent=nil removed=removed+1 end
+    return t
+end
+game={GetService=function()return {}end}
+Vector3={new=function()end}
+script={Parent={MerchantArt="art",WeaponAnimations="anim"}}
+require=function(n)
+    if n=="art" then return {tool=tool}
+    elseif n=="anim" then return {load=function()animations=animations+1 end,clear=function()end} end
+    return {}
+end
+local G='''+module("MerchGear")+r'''
+local h={Health=100}
+local char={FindFirstChildOfClass=function()return h end}
+local bag={}
+local p={Character=char,FindFirstChildOfClass=function()return bag end}
+local r={Player=p,Tools={}}
+local ctx={config={Items={a={Name="Sword",GearKind="Sword"},b={Name="Coil",GearKind="Coil"},hat={WearSlot="Hat"},pet={GearKind="Pet"}}}}
+local g=setmetatable({ctx=ctx,players={[p]=r}},G)
+local data={Inventory={a=5,b=1,hat=4,pet=1}}
+g:sync(p,data)
+assert(created==2 and r.Tools.a.Model.Parent==bag and r.Tools.b.Model.Parent==bag)
+assert(not r.Tools.hat and not r.Tools.pet and not r.Tool)
+g:sync(p,data) assert(created==2 and removed==0)
+r.Tools.a.Model.Parent=char g:sync(p,data) assert(r.Tool.Id=="a" and animations==1)
+r.Tools.a.Model.Parent=bag r.Tools.b.Model.Parent=char g:sync(p,data) assert(r.Tool.Id=="b" and animations==2)
+data.Inventory.b=nil g:sync(p,data) assert(not r.Tools.b and not r.Tool and removed==1)
+data.Inventory.a=0 g:sync(p,data) assert(not r.Tools.a and removed==2)
+print("PASS: owned usable variants enter backpack immediately, duplicate units do not create duplicate tools, unequipped and sold stock reconciled")
+''')
+load(r'''
+Vector3={new=function()end}
+script={Parent={Util="util"}}
+require=function(k) if k=="util" then return {integer=function(v,a,b)return type(v)=="number" and v%1==0 and v>=a and v<=b end} end return {} end
+local C='''+module("PanelChallenges")+r'''
+local self={}
+local panel={Challenge={Mode="Choice",Correct=2}}
+assert(C.answer(self,panel,2,0)==true and C.answer(self,panel,1,0)==false and C.answer(self,panel,99,0)==nil)
+panel.Challenge={Mode="World",Progress=0}
+assert(C.answer(self,panel,1,0)==nil and panel.Challenge.Progress==0)
+panel.Challenge={Mode="Walk",Progress=0}
+assert(C.answer(self,panel,1,0)==nil)
+panel.Challenge={Mode="Timing",StartAt=10,Period=2,WindowStart=.38,WindowEnd=.72}
+assert(C.answer(self,panel,1,9)==nil and C.answer(self,panel,1,10.99)==true and C.answer(self,panel,1,11.9)==false)
+C.clean(self,panel) assert(not panel.Challenge)
+print("PASS: challenge choice and timing are server-validated; world and walking progress cannot be submitted as answers")
+''')
+
+lib.lua_close(st)

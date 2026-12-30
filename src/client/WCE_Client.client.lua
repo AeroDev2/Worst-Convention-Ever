@@ -752,7 +752,7 @@ close.Modal=false
 local cursorBound=false
 panel:GetPropertyChangedSignal("Visible"):Connect(function()
     close.Modal=panel.Visible
-    playerGui:SetAttribute("WCE_HotbarBlocked",panel.Visible or current=="PanelRound" or placement~=nil)
+    playerGui:SetAttribute("WCE_HotbarBlocked",panel.Visible or placement~=nil)
     refreshRig()
     if panel.Visible and UIS.MouseEnabled then
         if not cursorBound then
@@ -794,7 +794,7 @@ local function permitName(id)
     return names[id] or config.Permits[id].Name
 end
 local function categoryName(cat)
-    local names={Weapon="Medieval weapons",Hat="Hats",Armor="Medieval armor",Laser="Laser guns",Magic="Magical staffs",Fish="Throwable fish",Paint="Spray paint",Space="Space gear",Pet="Pets",Decor="Furnishings",Snack="Snacks",Prize="Prizes"}
+    local names={Weapon="Medieval weapons",Hat="Hats",Armor="Medieval armor",Laser="Laser guns",Magic="Magical staffs",Grenade="Grenades",Toy="Toys",Coil="Coils",Potion="Potions",Fish="Throwable fish",Paint="Spray paint",Space="Space gear",Pet="Pets",Decor="Furnishings",Snack="Snacks",Prize="Prizes"}
     return names[cat] or cat
 end
 local function permitStatus(id)
@@ -890,112 +890,76 @@ end)
 -- captures the cursor, locks the camera or changes zoom. Keyboard responses
 -- work in first person; clickable/touch buttons work normally in third person.
 do
-    local CAS=game:GetService("ContextActionService")
     local card=make("Frame",gui,{Name="WCE_PanelChallenge",AnchorPoint=Vector2.new(.5,1),
-        Position=UDim2.new(.5,0,1,-62),Size=UDim2.new(.96,0,0,132),BackgroundColor3=colors.Bg,
+        Position=UDim2.new(.5,0,1,-100),Size=UDim2.new(.96,0,0,112),BackgroundColor3=colors.Bg,
         BackgroundTransparency=.16,Visible=false,ZIndex=20})
-    make("UISizeConstraint",card,{MaxSize=Vector2.new(620,132)}) corner(card,9)
-    local title=make("TextLabel",card,{Position=UDim2.fromOffset(10,4),Size=UDim2.new(1,-114,0,20),
-        BackgroundTransparency=1,TextColor3=colors.Accent,TextSize=14,Font=Enum.Font.GothamBold,
-        TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=21})
-    local info=make("TextLabel",card,{Position=UDim2.fromOffset(10,25),Size=UDim2.new(1,-20,0,18),
-        BackgroundTransparency=1,TextColor3=colors.Muted,TextSize=11,Font=Enum.Font.GothamMedium,
-        TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,ZIndex=21})
-    local sequence=make("TextLabel",card,{Position=UDim2.fromOffset(10,45),Size=UDim2.new(1,-20,0,29),
-        TextWrapped=true,BackgroundTransparency=1,TextColor3=colors.Ink,TextSize=15,Font=Enum.Font.GothamBold,ZIndex=21})
-    local cancel=make("TextButton",card,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-8,0,5),
-        Size=UDim2.fromOffset(93,22),Text="Abandon",TextColor3=colors.Muted,TextSize=11,
-        Font=Enum.Font.GothamMedium,BackgroundColor3=colors.Surface,ZIndex=22,Modal=false})
+    make("UISizeConstraint",card,{MaxSize=Vector2.new(620,150)}) corner(card,9)
+    local title=make("TextLabel",card,{Position=UDim2.fromOffset(10,4),Size=UDim2.new(1,-112,0,20),BackgroundTransparency=1,
+        TextColor3=colors.Accent,TextSize=14,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=21})
+    local info=make("TextLabel",card,{Position=UDim2.fromOffset(10,25),Size=UDim2.new(1,-20,0,18),BackgroundTransparency=1,
+        TextColor3=colors.Muted,TextSize=11,Font=Enum.Font.GothamMedium,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=21})
+    local prompt=make("TextLabel",card,{Position=UDim2.fromOffset(10,45),Size=UDim2.new(1,-20,0,36),TextWrapped=true,
+        BackgroundTransparency=1,TextColor3=colors.Ink,TextSize=14,Font=Enum.Font.GothamBold,ZIndex=21})
+    local cancel=make("TextButton",card,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-8,0,5),Size=UDim2.fromOffset(93,22),
+        Text="Abandon",TextColor3=colors.Muted,TextSize=11,Font=Enum.Font.GothamMedium,BackgroundColor3=colors.Surface,ZIndex=22,Modal=false})
     corner(cancel,5) cancel.Activated:Connect(closePanel)
-    local row=make("Frame",card,{Position=UDim2.fromOffset(8,80),Size=UDim2.new(1,-16,0,44),
-        BackgroundTransparency=1,ZIndex=21})
     local buttons={}
-    local function cue(i)
+    local function submit(i)
         local r=activeRound
-        if not r or r.Phase~="Answer" or not r.Cues[i] or workspace:GetServerTimeNow()>r.Deadline then return end
-        table.insert(r.Input,i)
-        if #r.Input==#r.Sequence then
-            r.Phase="Submitted"
-            remote:FireServer("PanelAnswer",r.Id,r.Round,r.Input)
-        end
+        if not r or r.Phase~="Answer" or (r.Mode~="Choice" and r.Mode~="Timing") or workspace:GetServerTimeNow()>r.Deadline then return end
+        if r.Mode=="Timing" and workspace:GetServerTimeNow()<(r.StartAt or 0) then return end
+        r.Phase="Submitted"
+        remote:FireServer("PanelAnswer",r.Id,r.Round,i)
         view.RenderChallenge()
     end
-    for i=1,4 do
+    for i=1,3 do
         local index=i
-        local b=make("TextButton",row,{Position=UDim2.new((i-1)*.25,2,0,0),
-            Size=UDim2.new(.25,-4,1,0),TextColor3=colors.Ink,TextSize=13,TextWrapped=true,
-            Font=Enum.Font.GothamBold,BackgroundColor3=colors.Surface,ZIndex=22,Modal=false})
-        corner(b,6) b.Activated:Connect(function() cue(index) end)
-        buttons[i]=b
+        local b=make("TextButton",card,{Position=UDim2.new((i-1)/3,6,0,83),Size=UDim2.new(1/3,-12,0,44),
+            TextColor3=colors.Ink,TextSize=12,TextWrapped=true,Font=Enum.Font.GothamBold,BackgroundColor3=colors.Surface,ZIndex=22,Modal=false})
+        corner(b,6) b.Activated:Connect(function() submit(index) end) buttons[i]=b
     end
-    local clearEntry=make("TextButton",card,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-8,0,47),
-        Size=UDim2.fromOffset(55,25),Text="Clear",TextColor3=colors.Muted,TextSize=11,Font=Enum.Font.GothamMedium,
-        BackgroundColor3=colors.Surface,ZIndex=22,Modal=false,Visible=false})
-    corner(clearEntry,5)
-    local function resetEntry()
-        if activeRound and activeRound.Phase=="Answer" then activeRound.Input={} view.RenderChallenge() end
-    end
-    clearEntry.Activated:Connect(resetEntry)
-    local keys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four}
-    local bound=false
-    local function input(_,inputState,inputObject)
+    local meter=make("Frame",card,{Position=UDim2.fromOffset(10,84),Size=UDim2.new(1,-20,0,8),BackgroundColor3=colors.Surface,ZIndex=22,Visible=false})
+    local zone=make("Frame",meter,{BackgroundColor3=colors.Green,ZIndex=23,BorderSizePixel=0})
+    local cursor=make("Frame",meter,{Size=UDim2.fromOffset(4,12),Position=UDim2.fromScale(0,-.25),BackgroundColor3=colors.Ink,ZIndex=24,BorderSizePixel=0})
+    UIS.InputBegan:Connect(function(input,processed)
+        if processed or UIS:GetFocusedTextBox() or not activeRound or activeRound.Phase~="Answer" then return end
         local r=activeRound
-        if not r or r.Phase~="Answer" or UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-        if inputState==Enum.UserInputState.Begin then
-            if inputObject.KeyCode==Enum.KeyCode.Backspace then resetEntry()
-            else for i,key in ipairs(keys) do if inputObject.KeyCode==key then cue(i) break end end end
+        if r.Mode=="Timing" and input.KeyCode==Enum.KeyCode.F then submit(1)
+        elseif r.Mode=="Choice" then
+            for i,key in ipairs({Enum.KeyCode.J,Enum.KeyCode.K,Enum.KeyCode.L}) do if input.KeyCode==key then submit(i) end end
         end
-        return Enum.ContextActionResult.Sink
-    end
+    end)
     function view.UpdateChallengeTimer()
-        local r=activeRound
-        if not r then return end
-        local left=math.max(0,math.ceil((r.PhaseEnd or 0)-workspace:GetServerTimeNow()))
-        local phase=r.Phase
-        local status=phase=="Gather" and ("Starts in "..left.."s")
-            or phase=="Reveal" and ("Memorize · "..left.."s")
-            or phase=="Answer" and ("Repeat · "..left.."s")
-            or phase=="Feedback" and ("Next · "..left.."s") or "Submitted"
-        local rounds=r.Phase=="Gather" and "Audience gathering" or ("Round "..r.Round.."/"..r.Rounds.." · Mistakes "..r.Failures.."/"..r.MaxFailures)
-        info.Text=rounds.."  |  "..status.."  |  "..tostring(r.NPCs or 0).." NPCs, "..tostring(r.Players or 0).." players"
+        local r=activeRound if not r then return end
+        local t=workspace:GetServerTimeNow()
+        local left=math.max(0,math.ceil((r.PhaseEnd or 0)-t))
+        info.Text=(r.Phase=="Gather" and "Audience gathering" or ("Round "..r.Round.."/"..r.Rounds.." · Mistakes "..r.Failures.."/"..r.MaxFailures))..
+            "  |  "..left.."s"..(r.Goal and ("  |  "..(r.Progress or 0).."/"..r.Goal) or "")
+        if r.Mode=="Timing" and r.Phase=="Answer" then
+            local phase=t>=r.StartAt and ((t-r.StartAt)%r.Period)/r.Period or 0
+            cursor.Position=UDim2.fromScale(phase,-.25)
+        end
     end
+    game:GetService("RunService").RenderStepped:Connect(function() if meter.Visible and card.Visible then view.UpdateChallengeTimer() end end)
     function view.RenderChallenge()
-        local r=activeRound
-        card.Visible=r~=nil
-        if not r then
-            if bound then CAS:UnbindAction("WCE_PanelCues") bound=false end
-            return
-        end
-        if not bound then
-            bound=true
-            CAS:BindActionAtPriority("WCE_PanelCues",input,false,Enum.ContextActionPriority.High.Value,Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Backspace)
-        end
-        title.Text=r.Topic
-        cancel.Text=r.CancelAt and "Confirm?" or "Abandon"
+        local r=activeRound card.Visible=r~=nil
+        if not r then return end
+        title.Text=r.Topic cancel.Text=r.CancelAt and "Confirm?" or "Abandon"
         view.UpdateChallengeTimer()
-        local phase=r.Phase
-        if phase=="Gather" then
-            sequence.Text="Memorize the cues, then repeat them in order. Stay in this room."
-        elseif phase=="Reveal" then
-            local words={} for _,i in ipairs(r.Sequence) do table.insert(words,r.Cues[i]) end
-            sequence.Text=table.concat(words,"  →  ")
-        elseif phase=="Answer" then
-            local words={} for _,i in ipairs(r.Input) do table.insert(words,r.Cues[i]) end
-            for _=#words+1,#r.Sequence do table.insert(words,"—") end
-            sequence.Text=table.concat(words,"  →  ")
-        elseif phase=="Feedback" then
-            sequence.Text=r.Correct and "Correct demonstration!" or "Incorrect. The audience is getting angry."
-        else sequence.Text="The audience is judging…" end
-        clearEntry.Visible=phase=="Answer" and #r.Input>0
-        sequence.Size=UDim2.new(1,clearEntry.Visible and -78 or -20,0,29)
-        sequence.TextColor3=phase=="Feedback" and (r.Correct and colors.Green or colors.Red) or colors.Ink
+        prompt.Text=r.Phase=="Gather" and "Get ready for the live demonstration. Stay in this room." or
+            r.Phase=="Feedback" and (r.Correct and "Demonstration passed!" or "Demonstration failed. The audience is getting angry.") or
+            r.Phase=="Submitted" and "The audience is judging…" or r.Prompt or ""
+        local choice=r.Phase=="Answer" and r.Mode=="Choice"
+        local timing=r.Phase=="Answer" and r.Mode=="Timing"
+        meter.Visible=timing
+        if timing then zone.Position=UDim2.fromScale(r.WindowStart,0) zone.Size=UDim2.fromScale(r.WindowEnd-r.WindowStart,1) end
         for i,b in ipairs(buttons) do
-            b.Visible=phase=="Answer" and r.Cues[i]~=nil
-            if b.Visible then b.Text=(UIS.KeyboardEnabled and tostring(i).."  " or "")..r.Cues[i] end
+            b.Visible=choice and r.Choices and r.Choices[i]~=nil or timing and i==1
+            b.Position=timing and UDim2.new(.33,0,0,100) or UDim2.new((i-1)/3,6,0,83)
+            b.Text=timing and "Fold [F]" or choice and r.Choices and r.Choices[i] and (({"J","K","L"})[i].."  "..r.Choices[i]) or ""
         end
-        -- Keep the non-answer phases compact and leave the view open.
-        local height=phase=="Answer" and 132 or 80
-        card.Size=UDim2.new(.96,0,0,height)
+        prompt.TextColor3=r.Phase=="Feedback" and (r.Correct and colors.Green or colors.Red) or colors.Ink
+        card.Size=UDim2.new(.96,0,0,timing and 150 or choice and 134 or 86)
     end
 end
 -- Optional spectator reactions are small, nonmodal, and never open the
@@ -1277,7 +1241,7 @@ render=function()
                 local id=state.Equipped and state.Equipped[slot]
                 label(content,slot.."  ·  "..(id and config.Items[id] and config.Items[id].Name or "Native avatar"),30,14)
             end
-            label(content,"Change clothing and accessories at your hotel mirror.",35,13,colors.Muted)
+            label(content,"Wear owned items from Inventory, or use your hotel mirror for full customization.",35,13,colors.Muted)
             label(content,"Room furnishings placed: "..tostring(state.PlacedCount or 0),24,13,colors.Muted)
         else
             compactButton(content,"Apply for permits / certification",function() open("Permits",{}) end)
@@ -1292,7 +1256,7 @@ render=function()
         end
         local id=(view.InventoryTab=="Items" or view.InventoryTab=="Equipment") and view.InventoryId
         local item=id and config.Items[id]
-        local footer=actionArea(item and item.GearKind and 100 or 61)
+        local footer=actionArea(item and (item.GearKind or item.WearSlot) and 100 or 61)
         titleAt(footer,item and (item.Name.." · "..(state.Inventory[id] or 0).." owned") or "Convention services",0,22,colors.Ink)
         footerStrip(footer,24,{
             {pendingOffer and "Review offer" or "Trade / give",function()
@@ -1307,6 +1271,9 @@ render=function()
             local b=compactButton(footer,active and (item.GearKind=="Pet" and "Dismiss pet" or "Unequip") or (item.GearKind=="Pet" and "Bring pet along" or "Equip & close"),function()
                 if active then remote:FireServer("GearToggle",id) else remote:FireServer("GearEquip",id) closePanel() end
             end)
+            b.Position=UDim2.fromOffset(0,63)
+        elseif item and item.WearSlot then
+            local b=compactButton(footer,"Wear & close",function() remote:FireServer("QuickWear",id) closePanel() end)
             b.Position=UDim2.fromOffset(0,63)
         end
     elseif current=="RobuxShop" then
@@ -1913,7 +1880,7 @@ render=function()
         local needs=pid~=nil and status~="Pending"
         titleAt(f,topic and (pid and topic.TopicName or ("Reward: $"..config.Panel.Reward.." for a successful panel")) or "Select a topic",0,24,colors.Ink)
         titleAt(f,needs and topic.Meta or data.Blocked or (chosen.Here and "Ready. No fee to host." or "Enter "..chosen.Name.." to start."),25,20,(needs or data.Blocked) and colors.Muted or colors.Green)
-        titleAt(f,config.Panel.Rounds.." demonstrations · Repeat "..config.Panel.Steps.." cues",45,17,colors.Muted)
+        titleAt(f,config.Panel.Rounds.." interactive demonstrations · Equipment loaned when needed",45,17,colors.Muted)
         footerStrip(f,65,{
             {needs and (status=="Granted" and "Already certified" or "Apply · $"..config.Permits[pid].Fee) or (chosen.Here and "Start panel" or "Find room"),function()
                 if needs then
@@ -2195,26 +2162,14 @@ remote.OnClientEvent:Connect(function(kind,data)
         activeRound=data activeRound.Phase="Gather" activeRound.PhaseEnd=data.EndsAt
         open("PanelRound",data) view.RenderAudience()
     elseif kind=="PanelRound" then
-        clearPanelGuide()
-        roundGeneration+=1
-        local gen=roundGeneration
-        local t=workspace:GetServerTimeNow()
-        activeRound=data activeRound.Input={}
-        activeRound.Phase=t<data.RevealAt and "Reveal" or (t<data.Deadline and "Answer" or "Submitted")
-        activeRound.PhaseEnd=activeRound.Phase=="Reveal" and data.RevealAt or data.Deadline
+        clearPanelGuide() roundGeneration+=1
+        activeRound=data activeRound.Phase="Answer" activeRound.PhaseEnd=data.Deadline
+        playerGui:SetAttribute("WCE_PanelId",data.Id) playerGui:SetAttribute("WCE_PanelRound",data.Round)
         open("PanelRound",data) view.RenderAudience()
-        if activeRound.Phase=="Reveal" then
-            task.delay(math.max(0,data.RevealAt-t)+0.03,function()
-                if gen~=roundGeneration or not activeRound then return end
-                activeRound.Phase=workspace:GetServerTimeNow()<data.Deadline and "Answer" or "Submitted"
-                activeRound.PhaseEnd=data.Deadline render()
-            end)
+    elseif kind=="PanelProgress" then
+        if activeRound and activeRound.Id==data.Id and activeRound.Round==data.Round then
+            activeRound.Progress=data.Progress activeRound.Goal=data.Goal view.RenderChallenge()
         end
-        task.delay(math.max(0,data.Deadline-t),function()
-            if gen==roundGeneration and activeRound and activeRound.Phase~="Submitted" then
-                activeRound.Phase="Submitted" render()
-            end
-        end)
     elseif kind=="PanelFeedback" then
         if activeRound and activeRound.Id==data.Id and activeRound.Round==data.Round then
             roundGeneration+=1
@@ -2247,7 +2202,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(0.2)
-        local hideHotbar=panel.Visible or current=="PanelRound" or placement~=nil
+        local hideHotbar=panel.Visible or placement~=nil
         if playerGui:GetAttribute("WCE_HotbarBlocked")~=hideHotbar then playerGui:SetAttribute("WCE_HotbarBlocked",hideHotbar) end
         if not view.RigPending then refreshRig() end
         if earnings.Visible and os.clock()>=earningsUntil then earnings.Visible=false earnedTotal=0 end

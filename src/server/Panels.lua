@@ -1,6 +1,7 @@
 -- WCE v1.1.6 | Room context and automatic audience membership.
 local U=require(script.Parent.Util)
 local A=require(script.Parent.AchievementData)
+local Challenge=require(script.Parent.PanelChallenges)
 local HttpService=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local Panels={}
@@ -20,7 +21,7 @@ end
 local function attendance(panel)
     local npc,players=0,0
     for r in pairs(panel.NPCs) do
-        if r.Panel==panel and r.PanelArrived and r.Root and r.Seat and (r.Root.Position-r.Seat).Magnitude<=5
+        if r.Panel==panel and r.PanelArrived and r.Root and r.Seat and ((r.Root.Position-r.Seat).Magnitude<=5 or r.PracticePanel==panel)
             and (not panel.Stage.Room or U.inside(panel.Stage.Room,r.Root.Position)) then npc+=1 end
     end
     for p in pairs(panel.Attendees) do
@@ -201,7 +202,7 @@ function Panels:start(p,index,permitId,stageId)
         end
         topic=permit.Topic
     end
-    if type(topic.Cues)~="table" or #topic.Cues==0 then ctx:notice(p,"This topic is not configured.") return end
+    if type(topic.Challenge)~="string" then ctx:notice(p,"This topic is not configured.") return end
     local gather=math.max(0,c.Panel.GatherSeconds or 0)
     local panel={Id=HttpService:GenerateGUID(false),Stage=stage,Host=p,Character=p.Character,Topic=topic,PermitId=permitId,
         Rejected={},NextInvite=os.clock()+(c.Panel.InviteRetry or 5),NextRefresh=0,AudienceRadius=c.Panel.AudienceRadius,
@@ -224,21 +225,24 @@ function Panels:round(panel)
     if panel.Stage.Active~=panel then return end
     local c=self.ctx.config.Panel
     panel.Gathering=false panel.Round+=1
-    local sequence={}
-    for _=1,c.Steps do table.insert(sequence,self.rng:NextInteger(1,#panel.Topic.Cues)) end
-    panel.Sequence=sequence
-    panel.RevealAt=workspace:GetServerTimeNow()+c.RevealSeconds
-    panel.Deadline=panel.RevealAt+c.AnswerSeconds
+    local ok,info,why=pcall(Challenge.begin,self,panel)
+    if not ok or not info then
+        self:finish(panel,false,ok and why or "Demonstration setup failed: "..tostring(info),false,true)
+        return
+    end
+    panel.Deadline=workspace:GetServerTimeNow()+c.AnswerSeconds
     panel.Waiting=true
     local npc,players=attendance(panel)
-    self.ctx:send(panel.Host,"PanelRound",{Id=panel.Id,Topic=panel.Topic.Name,Room=roomName(panel.Stage),Round=panel.Round,
-        Rounds=c.Rounds,Failures=panel.Failures,MaxFailures=c.MaxFailures,Sequence=sequence,Cues=panel.Topic.Cues,
-        RevealAt=panel.RevealAt,Deadline=panel.Deadline,NPCs=npc,Players=players})
+    info.Id=panel.Id info.Topic=panel.Topic.Name info.Room=roomName(panel.Stage) info.Round=panel.Round
+    info.Rounds=c.Rounds info.Failures=panel.Failures info.MaxFailures=c.MaxFailures
+    info.Deadline=panel.Deadline info.NPCs=npc info.Players=players
+    self.ctx:send(panel.Host,"PanelRound",info)
     self:refresh(panel)
 end
 function Panels:result(panel,correct)
     if not panel.Waiting or panel.Stage.Active~=panel then return end
     panel.Waiting=false
+    Challenge.clean(self,panel)
     if not correct then panel.Failures+=1 end
     local c=self.ctx.config.Panel
     self:refresh(panel)
@@ -251,19 +255,23 @@ function Panels:result(panel,correct)
         task.delay(delay,function() self:round(panel) end)
     end
 end
-function Panels:answer(p,id,round,answer)
+function Panels:validRound(p,id,round)
     local panel=self.hosts[p]
-    local c=self.ctx.config.Panel
-    if not panel or panel.Id~=id or panel.Round~=round or not panel.Waiting or workspace:GetServerTimeNow()<panel.RevealAt
-        or workspace:GetServerTimeNow()>panel.Deadline+(c.AnswerGrace or 0)
-        or not present(p,panel.Stage,panel.Stage.Host,c.StageRadius,false) or p.Character~=panel.Character then return end
-    if type(answer)~="table" or #answer~=#panel.Sequence then return end
-    local correct=true
-    for i,expected in ipairs(panel.Sequence) do
-        if not U.integer(answer[i],1,#panel.Topic.Cues) or answer[i]~=expected then correct=false end
-    end
+    if not panel or panel.Id~=id or panel.Round~=round or not panel.Waiting
+        or workspace:GetServerTimeNow()>panel.Deadline+(self.ctx.config.Panel.AnswerGrace or 0)
+        or not present(p,panel.Stage,panel.Stage.Host,self.ctx.config.Panel.StageRadius,false) or p.Character~=panel.Character then return end
+    return panel
+end
+function Panels:answer(p,id,round,answer)
+    local panel=self:validRound(p,id,round) if not panel then return end
+    local correct=Challenge.answer(self,panel,answer,workspace:GetServerTimeNow())
+    if correct==nil then return end
     if self.ctx.attendance then self.ctx.attendance:touch(p) end
     self:result(panel,correct)
+end
+function Panels:use(p,id,round,point)
+    local panel=self:validRound(p,id,round)
+    if panel then Challenge.use(self,panel,point) end
 end
 function Panels:react(p,id,positive)
     if type(positive)~="boolean" then return end
@@ -277,12 +285,13 @@ function Panels:react(p,id,positive)
         end
     end
 end
-function Panels:finish(panel,success,reason,quiet)
+function Panels:finish(panel,success,reason,quiet,setupError)
     if panel.Stage.Active~=panel then return end
-    local cancelled=not success and panel.Gathering==true
+    local cancelled=not success and (panel.Gathering==true or setupError==true)
+    Challenge.clean(self,panel)
     local ctx,c=self.ctx,self.ctx.config
     panel.Stage.Active=nil self.hosts[panel.Host]=nil
-    self.cooldowns[panel.Host]=os.clock()+c.Panel.HostCooldown
+    self.cooldowns[panel.Host]=os.clock()+(setupError and 3 or c.Panel.HostCooldown)
     panel.Waiting=false panel.Gathering=false
     local ok,err=pcall(function() ctx.npcs:endPanel(panel,not success and not cancelled) end)
     if not ok then U.warn("Panel cleanup recovered: "..tostring(err)) end
@@ -302,7 +311,7 @@ function Panels:finish(panel,success,reason,quiet)
     elseif not success and not cancelled and data then A.add(data,"PanelFailure",1) end
     if not quiet then
         local headline=success and ("Successful panel! +$"..reward..(approved and " • Permit approved!" or ""))
-            or cancelled and "Panel cancelled before the demonstration. No reward." or "Panel failed. The audience demands a refund in violence."
+            or cancelled and (reason or "Panel cancelled before the demonstration. No reward.") or "Panel failed. The audience demands a refund in violence."
         ctx:send(panel.Host,"PanelResult",{Id=panel.Id,Success=success,Cancelled=cancelled,Topic=panel.Topic.Name,Reward=reward,
             Approved=approved,Reason=reason,Headline=headline,Failures=panel.Failures,Round=panel.Round})
     end
@@ -320,7 +329,8 @@ function Panels:tick()
             if not present(p.Host,stage,stage.Host,self.ctx.config.Panel.StageRadius,false) or p.Host.Character~=p.Character then
                 self:finish(p,false,"You left the panel room or were incapacitated.")
             elseif p.Gathering and t>=p.StartAt then self:round(p)
-            elseif p.Waiting and t>p.Deadline+(self.ctx.config.Panel.AnswerGrace or 0) then self:result(p,false) end
+            elseif p.Waiting and t>p.Deadline+(self.ctx.config.Panel.AnswerGrace or 0) then self:result(p,false)
+            elseif p.Waiting then Challenge.tick(self,p) end
             if stage.Active==p then
                 if now>=p.NextInvite and p.Round<=2 then
                     p.NextInvite=now+(self.ctx.config.Panel.InviteRetry or 5) self:invite(p)

@@ -33,6 +33,31 @@ function W.useSelectedLasers()
     assertEdit()
     return require(script.Parent.LaserKitSetup).importSelected(require(script.Parent.MerchantArt))
 end
+-- Run once outside Play. Imports remain ordinary editable place instances.
+function W.toys()
+    assertEdit() return require(script.Parent.ToyKitSetup).import(require(script.Parent.ExactAssets))
+end
+function W.useSelectedToys()
+    assertEdit() return require(script.Parent.ToyKitSetup).importSelected(require(script.Parent.ExactAssets))
+end
+function W.update1115()
+    assertEdit()
+    local assets=require(script.Parent.ExactAssets)
+    local keys={"SpaceHelmet","SuspiciousSoda","StaffVisor","TerribleHat","MeteorStaff","WoodlandStaff","IceStaff","WindStaff",
+        "IncendiaryGrenade","SmokeGrenade","BurstGrenade","ToyBear","ToyDuck","FusionCoil","SpeedCoil","GravityCoil","GrowPotion","ShrinkPotion","HealPotion"}
+    local ready,missing=0,{}
+    for _,key in ipairs(keys) do
+        local ok,result=pcall(assets.importOne,key,false)
+        if ok and result then ready+=1 else table.insert(missing,key) warn("[WCE Setup] "..key.." unavailable: "..tostring(result)) end
+    end
+    local laserOK,laserCount=pcall(W.lasers)
+    if not laserOK or not laserCount or laserCount==0 then warn("[WCE Setup] Laser pack not installed; the existing LaserGun is still offered if ready.") end
+    local toyOK,toyCount=pcall(W.toys)
+    if not toyOK or toyCount==0 then warn("[WCE Setup] Toys pack failed or yielded no recognizable items; see individual fallback results.") end
+    print("[WCE Setup v1.1.15] Ready "..ready.."/"..#keys.." requested/replacement assets. Save the place.")
+    if #missing>0 then warn("[WCE Setup] Still missing: "..table.concat(missing,", ")..". Insert original via Toolbox, select it and use ExactAssets.adoptSelected with its named key.") end
+    return ready,#keys,toyOK and toyCount or 0
+end
 function W.update1112()
     assertEdit()
     local assets=require(script.Parent.ExactAssets)

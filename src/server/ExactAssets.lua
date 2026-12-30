@@ -1,10 +1,11 @@
--- WCE v1.1.5 | exact, developer-selected Creator Store assets. No invented substitutes.
+-- WCE v1.1.5 | exact, developer-selected Creator Store assets. Preferred assets with explicit Creator Store fallbacks.
 local RS=game:GetService("ReplicatedStorage")
 local SS=game:GetService("ServerStorage")
 local Run=game:GetService("RunService")
 local A={}
 local REV=2
 local LASER_PACK=119516335440824
+local TOY_PACK=329903824
 local V=Vector3.new
 A.Manifest={
     {Name="Wizard",Id=9868942034,Kind="Rig",Required=true},
@@ -17,21 +18,42 @@ A.Manifest={
     {Name="SprayCan",Id=24352070,Kind="Tool",Item="spray_can",Size=1.2},
     {Name="ConventionCat",Id=7128039262,Kind="Pet",Item="convention_cat",Size=2.2},
     {Name="KnightHelmet",Id=8252836184,Kind="Hat",Item="knight_helmet",Size=2.2},
-    {Name="SpaceHelmet",Id=26943926,Kind="Hat",Item="space_helmet",Size=2.3},
+    {Name="SpaceHelmet",Id=26943926,Alternates={524276830,29822695},Kind="Hat",Item="space_helmet",Size=2.3},
     {Name="SuitOfficials",Id=11330911907,Kind="Official"},
     {Name="SuitOfficialsAlternate",Id=18153353322,Kind="Official",OptionalService=true}, -- The Businessman
     {Name="ShopOfficialFallback",Id=134041291704759,Kind="Official",OptionalService=true}, -- Shop NPC V3
-    {Name="SuspiciousSoda",Id=38858219,Kind="Tool",Item="suspicious_soda",Size=1.1,MachineProduct=true},
+    {Name="SuspiciousSoda",Id=38858219,Alternates={9298756218,134267177},Kind="Tool",Item="suspicious_soda",Size=1.1,MachineProduct=true},
     {Name="StockRedCap",Id=48474313,Kind="Hat",Item="stock_red_cap",Size=1.9},
     {Name="StockVisor",Id=2646473721,Kind="Hat",Item="stock_visor",Size=1.9},
-    {Name="StaffVisor",Id=7643409,Kind="Hat"},
-    {Name="MeteorStaff",Id=7009496785,Kind="Tool",Item="meteor_staff"},
-    {Name="WoodlandStaff",Id=10452348262,Kind="Tool",Item="woodland_staff"},
-    {Name="IceStaff",Id=7894228999,Kind="Tool",Item="ice_staff"},
-    {Name="WindStaff",Id=2779544337,Kind="Tool",Item="wind_staff"},
-    {Name="TerribleHat",Id=691531752,Kind="Hat",Item="terrible_hat",Size=2.4},
+    {Name="StaffVisor",Id=7643409,Alternates={2646473721},Kind="Hat"},
+    {Name="MeteorStaff",Id=7009496785,Alternates={35931767,33551116},Kind="Tool",Item="meteor_staff"},
+    {Name="WoodlandStaff",Id=10452348262,Alternates={23458545},Kind="Tool",Item="woodland_staff"},
+    {Name="IceStaff",Id=7894228999,Alternates={29523741,13622367996},Kind="Tool",Item="ice_staff"},
+    {Name="WindStaff",Id=2779544337,Alternates={10815709188},Kind="Tool",Item="wind_staff"},
+    {Name="TerribleHat",Id=691531752,Alternates={48474313},Kind="Hat",Item="terrible_hat",Size=2.4},
+    {Name="IncendiaryGrenade",Id=1191163916,Kind="Tool",Item="incendiary_grenade",Alternates={74796788}},
+    {Name="SmokeGrenade",Id=5727059278,Kind="Tool",Item="smoke_grenade",Alternates={25634367}},
+    {Name="BurstGrenade",Id=6393767252,Kind="Tool",Item="bounce_grenade",Alternates={74796788}},
+    {Name="ToyBear",Id=329903824,Kind="Tool",Item="toy_bear",Alternates={4708429939},Match="bear"},
+    {Name="ToyDuck",Id=329903824,Kind="Tool",Item="toy_duck",Alternates={66779955},Match="duck"},
+    {Name="FusionCoil",Id=15914747847,Kind="Tool",Item="fusion_coil",Alternates={12751718391}},
+    {Name="SpeedCoil",Id=5003973095,Kind="Tool",Item="speed_coil",Alternates={12403904845}},
+    {Name="GravityCoil",Id=12844140259,Kind="Tool",Item="gravity_coil",Alternates={35008371}},
+    {Name="GrowPotion",Id=10599872585,Kind="Tool",Item="grow_potion",Alternates={7209520398},Match="grow",MatchAlternates=true},
+    {Name="ShrinkPotion",Id=10599872585,Kind="Tool",Item="shrink_potion",Alternates={7209520398},Match="shrink",MatchAlternates=true},
+    {Name="HealPotion",Id=11460137833,Kind="Tool",Item="heal_potion",Alternates={17548316662}},
 }
 local byName,byId={},{}
+local function sourceIds(def)
+    local ids={def.Id}
+    if def.AlternateId then table.insert(ids,def.AlternateId) end
+    for _,id in ipairs(def.Alternates or {}) do table.insert(ids,id) end
+    return ids
+end
+local function allowedId(def,id)
+    for _,candidate in ipairs(sourceIds(def)) do if candidate==id then return true end end
+    return false
+end
 for _,def in ipairs(A.Manifest) do byName[def.Name]=def byId[def.Id]=def if def.AlternateId then byId[def.AlternateId]=def end end
 local function folder(parent,name)
     local f=parent:FindFirstChild(name)
@@ -124,12 +146,12 @@ local function visibleGeometry(root)
 end
 local function sourceMatches(def,x)
     local id=x:GetAttribute("WCE_SourceAssetId")
-    return id==def.Id or (def.AlternateId~=nil and id==def.AlternateId)
+    return allowedId(def,id)
 end
 local function copyDefinition(def) local t={} for k,v in pairs(def) do t[k]=v end return t end
 local function actualDefinition(def,x)
     local id=x and x:GetAttribute("WCE_SourceAssetId")
-    if def.AlternateId and id==def.AlternateId then
+    if id and id~=def.Id and allowedId(def,id) then
         local copy=copyDefinition(def) copy.Id=id return copy
     end
     return def
@@ -183,6 +205,7 @@ function A.template(name)
     if not d and type(name)=="string" and name:match("^kit_laser_%d+_%d+$") then
         d={Name=name,Id=LASER_PACK,Kind="Tool"}
     end
+    if not d and type(name)=="string" and name:match("^kit_toy_%d+_%d+$") then d={Name=name,Id=TOY_PACK,Kind="Tool"} end
     if not d then return nil end
     local p=getFolder(d)
     local x=p and p:FindFirstChild(name)
@@ -202,8 +225,9 @@ function A.idFor(item)
     if item and item.HatKit==true then return 4919187225 end
     if item and item.LaserKit==true then return LASER_PACK end
     if item and item.WeaponKit==true then return 927060151 end
+    if item and item.ToyKit==true then return TOY_PACK end
     local d=item and byName[item.Template]
-    if d and d.AlternateId then local x=A.template(d.Name) if x then return x:GetAttribute("WCE_SourceAssetId") end end
+    if d and (d.AlternateId or d.Alternates) then local x=A.template(d.Name) if x then return x:GetAttribute("WCE_SourceAssetId") end end
     return d and d.Id
 end
 function A.itemReady(item)
@@ -222,8 +246,8 @@ function A.itemReady(item)
             and x:GetAttribute("WCE_AssetRevision")==REV and m:GetAttribute("WCE_AssetRevision")==REV
             and x:GetAttribute("WCE_KitKey")==item.Template and m:GetAttribute("WCE_KitKey")==item.Template
     end
-    if item.WeaponKit==true or item.LaserKit==true then
-        local id=item.LaserKit and LASER_PACK or 927060151
+    if item.WeaponKit==true or item.LaserKit==true or item.ToyKit==true then
+        local id=item.ToyKit and TOY_PACK or item.LaserKit and LASER_PACK or 927060151
         local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
         local displays=assets and assets:FindFirstChild("StandDisplays")
         local x=A.template(item.Template)
@@ -235,16 +259,10 @@ function A.itemReady(item)
     end
     if byName[item.Template] then
         if not A.ready(item.Template) then return false end
-        if item.GearKind=="Magic" then
+        if item.GearKind and byName[item.Template].Item then
             local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
             local f=assets and assets:FindFirstChild("StandDisplays")
             local m=f and f:FindFirstChild(byName[item.Template].Item)
-            return m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_SourceAssetId")==A.idFor(item) and m:GetAttribute("WCE_AssetRevision")==REV
-        end
-        if item.GearKind=="Fish" then
-            local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
-            local f=assets and assets:FindFirstChild("StandDisplays")
-            local m=f and f:FindFirstChild("throwable_fish")
             return m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_SourceAssetId")==A.idFor(item) and m:GetAttribute("WCE_AssetRevision")==REV
         end
         -- Exact hats must have a real display as well as their wearable.
@@ -253,7 +271,7 @@ function A.itemReady(item)
             local f=assets and assets:FindFirstChild("StandDisplays")
             local def=byName[item.Template]
             local m=f and f:FindFirstChild(def.Item or item.Template)
-            return m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_SourceAssetId")==def.Id
+            return m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_SourceAssetId")==A.idFor(item)
                 and m:GetAttribute("WCE_AssetRevision")==REV
         end
         return true
@@ -326,6 +344,17 @@ local function findHandle(model)
     return model:FindFirstChildWhichIsA("BasePart",true)
 end
 local function rootTool(source,def)
+    if def.Match then
+        local function matches(o) return string.find(string.lower(o.Name),def.Match,1,true)~=nil end
+        local matched=first(source,function(o) return o:IsA("Tool") and matches(o) and o:FindFirstChildWhichIsA("BasePart",true) end)
+        if not matched then
+            matched=first(source,function(o) return (o:IsA("Model") or o:IsA("BasePart")) and matches(o)
+                and (o:IsA("BasePart") or o:FindFirstChildWhichIsA("BasePart",true))
+                and not o:FindFirstChildWhichIsA("Tool",true) and not (o.Name:lower():find("pack",1,true) or o.Name:lower():find(" and ",1,true)) end)
+        end
+        if not matched then return nil,"pack variant not found: "..def.Match end
+        source=matched
+    end
     local proper=first(source,function(o) return o:IsA("Tool") and o:FindFirstChild("Handle") and o.Handle:IsA("BasePart") end)
     local tool
     if proper then
@@ -474,7 +503,7 @@ local function build(def,source)
     if def.Kind=="Rig" then target,why=rootRig(source)
     elseif def.Kind=="Official" then target,why=rootOfficial(source)
     elseif def.Kind=="Tool" then target,why=rootTool(source,def)
-    elseif def.Kind=="Hat" then target,why=rootHat(source,def.Name=="StockRedCap" or def.Name=="StockVisor" or def.Name=="StaffVisor")
+    elseif def.Kind=="Hat" then target,why=rootHat(source,true)
     else
         target,why=geometry(source)
         if target and not fit(target,def.Size,false) then target:Destroy() return nil,"invalid visual size" end
@@ -614,6 +643,22 @@ function A.kitWeapon(source,key,kind)
     end
     return tool,m
 end
+-- Individual imported artifacts only; no kit wrapper or generated toy art.
+function A.kitToy(source,key)
+    local def={Name=key,Id=TOY_PACK,Kind="Tool"}
+    local tool,why=build(def,source)
+    if not tool then return nil,why end
+    local display,reason=geometry(tool)
+    if not display or not fit(display,nil,false) then
+        tool:Destroy() if display then display:Destroy() end
+        return nil,reason or "invalid toy display"
+    end
+    for _,o in ipairs({tool,display}) do
+        o.Name=key tag(o,def,"Creator Store toy kit")
+        o:SetAttribute("WCE_KitKey",key) o:SetAttribute("WCE_WeaponKind","Toy")
+    end
+    return tool,display
+end
 local function archive(old,key)
     if not old then return end
     local backup=folder(SS,"WCE_Asset_Backups_v1_0_7_1")
@@ -695,15 +740,16 @@ function A.importOne(key,force)
             warn("[WCE Exact Assets] "..def.Name.." template exists, but display unavailable: "..tostring(why))
             return false
         end
-        print("[WCE Exact Assets] ALREADY EXACT "..def.Name.." ID="..tostring(current:GetAttribute("WCE_SourceAssetId")))
+        print("[WCE Exact Assets] ALREADY READY "..def.Name.." ID="..tostring(current:GetAttribute("WCE_SourceAssetId")))
         return true
     end
     local failures={}
     local original=def
-    local ids=def.AlternateId and {def.Id,def.AlternateId} or {def.Id}
-    if type(key)=="number" and key==def.AlternateId then ids={key} end
+    local ids=sourceIds(def)
+    if type(key)=="number" and allowedId(def,key) then ids={key} end
     for _,id in ipairs(ids) do
         def=copyDefinition(original) def.Id=id
+        if id~=original.Id and not original.MatchAlternates then def.Match=nil end
     for _,method in ipairs(loadMethods(def.Id)) do
         local loaded,source=pcall(method.fn)
         if loaded and typeof(source)=="Instance" then
@@ -742,7 +788,9 @@ function A.importOne(key,force)
     -- Marketplace hats may be blocked by model insertion but still load as
     -- their genuine avatar accessory. This is a Roblox asset extraction, not
     -- a hand-designed fallback hat or character.
-    if def.Name=="StockRedCap" or def.Name=="StockVisor" or def.Name=="StaffVisor" then
+    if def.Kind=="Hat" then
+      for _,id in ipairs(ids) do
+        def=copyDefinition(original) def.Id=id
         local desc=Instance.new("HumanoidDescription") desc.HatAccessory=tostring(def.Id)
         local made,rig=pcall(function()
             return game:GetService("Players"):CreateHumanoidModelFromDescriptionAsync(desc,Enum.HumanoidRigType.R6)
@@ -758,7 +806,17 @@ function A.importOne(key,force)
             else table.insert(failures,"Avatar accessory validation: "..tostring(converted and why or target)) end
         else table.insert(failures,"Avatar accessory load: "..tostring(rig)) end
     end
-    warn("[WCE Exact Assets] MISSING "..def.Name.." ID="..tostring(def.Id).." — no substitution. "..table.concat(failures," | "))
+      end
+    def=original
+    local reuse=({StaffVisor="StockVisor",TerribleHat="StockRedCap"})[def.Name]
+    local existing=reuse and A.template(reuse)
+    if existing and allowedId(def,existing:GetAttribute("WCE_SourceAssetId")) then
+        local actual=copyDefinition(def) actual.Id=existing:GetAttribute("WCE_SourceAssetId")
+        local target=existing:Clone()
+        local result,ready=commit(actual,target,f,"Previously imported Creator Store accessory")
+        if result and ready then return true end
+    end
+    warn("[WCE Exact Assets] MISSING "..def.Name.." ID="..tostring(def.Id).." — preferred and approved alternatives failed. "..table.concat(failures," | "))
     return false
 end
 function A.importOfficials()
@@ -806,8 +864,8 @@ function A.adoptSelected(key)
     local ok,customId=pcall(function() return source.SourceAssetId end)
     -- Roblox may not expose SourceAssetId or use it on the outer wrapper.
     -- A positive, readable conflicting ID must not be falsely certified.
-    if ok and type(customId)=="number" and customId>0 and customId==def.AlternateId then
-        def=copyDefinition(def) def.Id=customId
+    if ok and type(customId)=="number" and customId>0 and allowedId(def,customId) then
+        local d=copyDefinition(def) d.Id=customId if customId~=def.Id and not def.MatchAlternates then d.Match=nil end def=d
     elseif type(key)=="number" and key==def.AlternateId then
         def=copyDefinition(def) def.Id=key
         if ok and type(customId)=="number" and customId>0 and customId~=key then error("Selection source does not match alternate fish ID.") end
@@ -855,10 +913,10 @@ function A.status()
     if official then print("[WCE Officials] Selected "..key.." ID="..tostring(official:GetAttribute("WCE_SourceAssetId"))) end
     print(string.format("[WCE Exact Assets] Original requested assets ready: %d/%d",good,required))
     local magic,visor,missing=A.magicStatus()
-    print("[WCE Magic] Purchasable exact staffs: "..magic.."/4; staff visor: "..(visor and "READY" or "MISSING"))
+    print("[WCE Magic] Purchasable staffs (including approved alternatives): "..magic.."/4; staff visor: "..(visor and "READY" or "MISSING"))
     if magic<4 or not visor then
         warn("[WCE Magic] "..table.concat(missing,", ")..(not visor and "; missing StaffVisor" or "")..
-            ". Stop Play, run WorldSetup.update1112() in Studio Edit mode, then save the place. Read import failure details if still unavailable.")
+            ". Stop Play, run WorldSetup.update1115() in Studio Edit mode, then save the place. Read import failure details if still unavailable.")
     end
     return good,required
 end
@@ -890,6 +948,7 @@ function A.tool(name)
     local def=byName[name]
     if not def and type(name)=="string" and name:match("^kit_weapon_%d+_%d+$") then def={Name=name,Id=927060151,Kind="Tool"} end
     if not def and type(name)=="string" and name:match("^kit_laser_%d+_%d+$") then def={Name=name,Id=LASER_PACK,Kind="Tool"} end
+    if not def and type(name)=="string" and name:match("^kit_toy_%d+_%d+$") then def={Name=name,Id=TOY_PACK,Kind="Tool"} end
     if not def or def.Kind~="Tool" then return nil end
     local src=A.template(name)
     if not src then return nil end

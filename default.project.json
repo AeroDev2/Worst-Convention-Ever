@@ -339,6 +339,18 @@
         "PlayerLook": {
           "$path": "src/server/PlayerLook.lua",
           "$ignoreUnknownInstances": true
+        },
+        "MerchActions": {
+          "$path": "src/server/MerchActions.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "PanelChallenges": {
+          "$path": "src/server/PanelChallenges.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ToyKitSetup": {
+          "$path": "src/server/ToyKitSetup.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

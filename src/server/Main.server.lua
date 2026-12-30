@@ -414,6 +414,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="StartPanel" then ctx.panels:start(player,a,b,d)
     elseif action=="AttendPanel" then ctx.panels:attend(player,a)
     elseif action=="PanelCancel" then ctx.panels:cancel(player,a)
+    elseif action=="PanelUse" then ctx.panels:use(player,a,b,d)
     elseif action=="PanelAnswer" then ctx.panels:answer(player,a,b,d)
     elseif action=="PanelReact" then ctx.panels:react(player,a,b)
     elseif action=="HotelGuest" then ctx.hotel:guest(player,a,b)
@@ -427,6 +428,9 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="GearToggle" then ctx.gear:toggle(player,a)
     elseif action=="GearEquip" then ctx.gear:take(player,a)
     elseif action=="StandPickup" then ctx.booths:pickupDisplay(player,a)
+    elseif action=="QuickWear" then
+        local item=U.str(a) and Config.Items[a]
+        if item and item.WearSlot then ctx.avatar:wear(player,item.WearSlot,a,true) end
     elseif action=="AvatarWear" then ctx.avatar:wear(player,a,b)
     elseif action=="AvatarColor" then ctx.avatar:setColor(player,a)
     elseif action=="JobAction" then ctx.jobs:act(player,a)

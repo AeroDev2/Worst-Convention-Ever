@@ -105,6 +105,7 @@ function M:pickup(scene,drop,p)
     drop.Part:Destroy()
     if drop.Visual then drop.Visual:Destroy() end
     self.ctx:state(p)
+    if self.ctx.gear and self.ctx.config.Items[drop.Item].GearKind then self.ctx.gear:take(p,drop.Item) end
     self.ctx:notice(p,"Recovered: "..self.ctx.config.Items[drop.Item].Name)
     if self.ctx.attendance then self.ctx.attendance:touch(p) end
 end

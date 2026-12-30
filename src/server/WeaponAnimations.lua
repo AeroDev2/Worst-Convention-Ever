@@ -14,12 +14,13 @@ local function track(animator,id,priority,loop)
 end
 function W.load(ctx,e,item,hum)
     local mode=item.GearKind
-    e.AttackDuration=({Sword=.72,Polearm=.70,Gun=.4,Laser=.35,Fish=.48,Magic=.60})[mode]
+    e.AttackDuration=({Sword=.72,Polearm=.70,Gun=.4,Laser=.35,Fish=.48,Magic=.60,Grenade=.48})[mode]
     e.AttackWeight=(mode=="Sword" or mode=="Polearm") and .96 or .72
     if not e.AttackDuration and not e.NPC then return end
     local cfg=ctx.config.WeaponAnimations or {}
     local rig=hum.RigType==Enum.HumanoidRigType.R15 and "R15" or "R6"
-    local id=cfg[mode] and cfg[mode][rig]
+    local clips=cfg[mode] or (mode=="Grenade" and cfg.Fish)
+    local id=clips and clips[rig]
     local override=e.Model:GetAttribute("WCE_AttackAnimation"..rig)
     if type(override)=="number" and override>0 then id=override end
     if type(id)~="number" or id<=0 then
