@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.9 setup and test instructions](docs/v1.1.9.md) — left-hand collapsible HUD, tutorial wording, and movement-compatible unarmed combat.
+
 [v1.1.8 setup and test instructions](docs/v1.1.8.md) — aim-and-spray extinguisher, editable collapsible StarterGui, walk-in hotel doors, fast travel, moving rig changes and the exact Laser Weapons pack. Run the Edit-mode setup after sync.
 
 [v1.1.7.1 elevator startup hotfix](docs/v1.1.7.1.md) — safe platform isolation, explicit elevator and leaderboard readiness, existing vs newly generated event marker counts.
@@ -35,7 +37,7 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (68 ModuleScripts and Main Script) |
+| src/server/ | ServerScriptService/WCE (70 ModuleScripts and Main Script) |
 | src/shared/ | ReplicatedStorage/WCE (5 ModuleScripts) |
 | src/client/ | StarterPlayer/StarterPlayerScripts (3 WCE LocalScripts) |
 

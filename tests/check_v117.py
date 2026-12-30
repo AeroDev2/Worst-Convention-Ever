@@ -367,4 +367,126 @@ t:remove(p)
 assert(t.last[p]==nil)
 print("PASS: only whitelisted travel, own claimed room only, cooldown and active-job gate, successful arrival and fall-state reset")
 ''')
+load(r'''
+Color3={fromRGB=function(...)return {...}end}
+Vector2={new=function(x,y)return {X=x,Y=y}end}
+UDim2={new=function(xs,xo,ys,yo)return {X={Scale=xs,Offset=xo},Y={Scale=ys,Offset=yo}}end}
+local function node(cls,children)
+    local o=children or {} o.Attrs={}
+    function o:IsA(c)return c==cls end
+    function o:FindFirstChild(n)return self[n]end
+    function o:SetAttribute(k,v)self.Attrs[k]=v end
+    function o:GetAttribute(k)return self.Attrs[k]end
+    return o
+end
+local function row(cls,names)
+    local o=node("Frame")
+    for _,n in ipairs(names) do o[n]=node(cls) end
+    return o
+end
+local dock=node("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,18),Size=UDim2.new(.7,0,0,226),AbsoluteSize=Vector2.new(294,226)})
+dock.CollapseArrow=node("TextButton",{AnchorPoint=Vector2.new(0,0),Position=UDim2.new(0,-29,0,4),Text="›"})
+dock.HUD=node("Frame",{Clock=node("TextLabel"),Room=node("TextLabel"),WalletRow=row("TextLabel",{"Cash","Earnings"}),MenuRow=row("TextButton",{"Inventory","Panels","Business"}),Links=row("TextButton",{"Guide","Attendance"}),Footer=row("TextButton",{"Travel","Rig"})})
+local gui=node("ScreenGui",{Dock=dock}) gui:SetAttribute("WCE_HUDTemplate",1)
+local H=assert(load('''+literal(lower((ROOT/"src/shared/HUDTemplate.lua").read_text()))+r'''))()
+assert(H.valid(gui))
+local oldSize=dock.Size
+assert(H.migrate(gui)==gui and gui:GetAttribute("WCE_HUDTemplate")==2)
+assert(dock.AnchorPoint.X==0 and dock.Position.X.Scale==0 and dock.Position.X.Offset==12 and dock.Position.Y.Offset==18 and dock.Size==oldSize)
+assert(dock.CollapseArrow.Position.X.Scale==1 and dock.CollapseArrow.Position.X.Offset==0 and dock.CollapseArrow.Text=="‹")
+assert(dock.HUD.Links.Guide.Text=="Tutorial")
+assert(H.collapsePosition(dock,dock.Position).X.Offset==-294)
+dock.AbsoluteSize=Vector2.new(196,226)
+assert(H.collapsePosition(dock,dock.Position).X.Offset==-196)
+dock.AnchorPoint=Vector2.new(.25,0)
+assert(H.collapsePosition(dock,dock.Position).X.Offset==-147)
+dock.Position=UDim2.new(0,24,0,18)
+H.migrate(gui) assert(dock.Position.X.Offset==24)
+print("PASS: actual HUD migration to left, preserved styling and Y, right-edge tab, responsive collapse, one-time migration")
+''')
+load(r'''
+local mt={}
+function mt.__sub(a,b)return Vector3.new(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+function mt.__index(a,k)
+    local mag=math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z)
+    if k=="Magnitude" then return mag end
+    if k=="Unit" then return Vector3.new(a.X/mag,a.Y/mag,a.Z/mag) end
+    if k=="Dot" then return function(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end end
+end
+Vector3={new=function(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end}
+local v=Vector3.new
+workspace={}
+local function model(x,y,z)
+    local m={Attrs={}}
+    function m:GetAttribute(k)return self.Attrs[k] end
+    function m:IsDescendantOf()return true end
+    m.Root={Position=v(x,y,z),CFrame={LookVector=v(1,0,0)},AssemblyLinearVelocity=v(16,0,0)}
+    function m.Root:IsDescendantOf()return true end
+    m.Hum={Health=100,Sit=false}
+    function m.Hum:TakeDamage(d)self.Health=self.Health-d end
+    return m
+end
+local p={Character=model(0,0,0)}
+local q={Character=model(4,0,0)}
+local players={p,q}
+game={GetService=function()return {GetPlayers=function()return players end}end}
+local audio,reports,plays,queue=0,0,{},{}
+local blocked={}
+local anim={play=function(_,m,kind)plays[#plays+1]={Model=m,Kind=kind}end,stop=function()end,prepare=function()end}
+script={Parent={Util="util",EventAudio="audio",PunchAnimations="anim"}}
+require=function(n)
+    if n=="util" then return {root=function(p)return p.Character.Root,p.Character.Hum end,isDown=function(m)return m.Attrs.Down end,isClear=function(_,b)return not blocked[b]end,warn=function(e)error(e)end}
+    elseif n=="audio" then return {play=function()audio=audio+1 end}
+    elseif n=="anim" then return {new=function()return anim end} end
+end
+local now=100
+os.clock=function()return now end
+task={delay=function(_,f)queue[#queue+1]=f end}
+local function flush()local old=queue queue={} for _,f in ipairs(old)do f()end end
+local P='''+module("Punch")+r'''
+local npc=model(2,0,0) local farther=model(3,0,0) local behind=model(-1,0,0)
+local above=model(1,4,0) local far=model(6,0,0) local fixed=model(.5,0,0)
+local records={}
+for _,m in ipairs({npc,farther,behind,above,far,fixed})do records[#records+1]={Model=m,Root=m.Root,Hum=m.Hum,Fixed=m==fixed}end
+local hotel={}
+local cfg={Enabled=true,Range=5,MinDot=.45,VerticalRange=3,Cooldown=.75,Windup=.15,NPCDamage=6,PlayerDamage=0,ReportInterval=6}
+local ctx={config={Punch=cfg},profiles={get=function()return {}end},hotel={anyRoomAt=function(_,pos)return hotel[pos]end},npcs={records=records},staff={staff={},report=function()reports=reports+1 end}}
+local s=P.new(ctx)
+local tool={Parent=p.Character}
+local r={Tool=tool,Connections={}}
+s.players[p]=r
+assert(s:findTarget(p,p.Character.Root,p.Character).Model==npc)
+blocked[npc.Root.Position]=true
+assert(s:findTarget(p,p.Character.Root,p.Character).Model==farther)
+blocked[npc.Root.Position]=nil
+assert(s:attack(p,r,tool) and not s:attack(p,r,tool))
+assert(npc.Hum.Health==100) -- windup not instant hit
+p.Character.Root.Position=v(.2,0,0) -- allowed to move during punch
+flush()
+assert(npc.Hum.Health==94 and q.Character.Hum.Health==100 and farther.Hum.Health==100 and audio==1 and reports==1)
+assert(plays[1].Kind=="Punch" and plays[2].Kind=="Hit" and plays[2].Model==npc)
+assert(p.Character.Root.AssemblyLinearVelocity.X==16)
+now=101
+hotel[npc.Root.Position]=true farther.Attrs.Down=true
+assert(s:attack(p,r,tool)) flush()
+assert(q.Character.Hum.Health==100 and audio==2 and plays[#plays].Model==q.Character and reports==1)
+now=102
+hotel[p.Character.Root.Position]=true
+assert(not s:attack(p,r,tool))
+hotel[p.Character.Root.Position]=nil
+ctx.jobs={shifts={[p]={}}} assert(not s:attack(p,r,tool))
+ctx.jobs.shifts[p]=nil
+p.Character.Hum.Sit=true assert(not s:attack(p,r,tool)) p.Character.Hum.Sit=false
+assert(not s:attack(p,r,{Parent=p.Character}))
+assert(s:attack(p,r,tool)) tool.Parent={} flush() assert(audio==2)
+now=103 tool.Parent=p.Character
+assert(s:attack(p,r,tool)) q.Character.Root.Position=v(-4,0,0) flush() assert(audio==2)
+now=107 q.Character.Root.Position=v(4,0,0)
+assert(s:attack(p,r,tool)) flush() assert(audio==3 and reports==2)
+local A='''+module("PunchAnimations")+r'''
+assert(A.motionWeight("Punch")>0 and A.motionWeight("Hit")>0 and A.motionWeight("Punch")+A.motionWeight("Hit")<1)
+print("PASS: server melee nearest valid target, wall and range gates, moving hit, cooldown, windup revalidation, NPC damage, non-damaging PvP, hotel/minigame/seat safety, staff report throttle, partial action weights")
+''')
+assert 'Skip anytime.' in (ROOT/"src/server/Welcome.lua").read_text()
+assert 'No fee, no commitment' not in (ROOT/"src/server/Welcome.lua").read_text()
 lib.lua_close(st)

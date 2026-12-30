@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.8
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.9
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -145,6 +145,7 @@ if not template.valid(gui) then
     gui=template.create(playerGui,gui and "WCE_HUDFallback" or "WorstConventionEver")
     warn("[WCE HUD] Using fallback; run WorldSetup.hud() in Edit mode and keep the named controls intact.")
 end
+template.migrate(gui) -- also correct existing saved v1.1.8 HUD copies without overwriting the map
 local dock=gui:WaitForChild("Dock")
 local hud=dock:WaitForChild("HUD")
 local arrow=dock:WaitForChild("CollapseArrow")
@@ -155,12 +156,12 @@ local hudCollapsed=false
 local openPosition=dock.Position
 local slide
 local function slideTarget()
-    return hudCollapsed and UDim2.new(1,dock.AbsoluteSize.X,openPosition.Y.Scale,openPosition.Y.Offset) or openPosition
+    return hudCollapsed and template.collapsePosition(dock,openPosition) or openPosition
 end
 arrow.Activated:Connect(function()
     hudCollapsed=not hudCollapsed
     if slide then slide:Cancel() end
-    arrow.Text=hudCollapsed and "‹" or "›"
+    arrow.Text=hudCollapsed and "›" or "‹"
     slide=TweenService:Create(dock,TweenInfo.new(.24,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{Position=slideTarget()})
     slide:Play()
     if guideRefresh then guideRefresh() end
@@ -204,17 +205,27 @@ guideTitle.Font=Enum.Font.GothamBold
 local guideText=label(guideCard,"",65,14,colors.Ink)
 guideText.TextScaled=true
 make("UITextSizeConstraint",guideText,{MinTextSize=11,MaxTextSize=14})
+local guideBeside=false
 local function fitGuide()
     local v=gui.AbsoluteSize
-    if v.X>=545 then
-        guideCard.AnchorPoint=Vector2.new(0,0) guideCard.Position=UDim2.fromOffset(12,64)
-        guideCard.Size=UDim2.fromOffset(math.min(294,math.max(190,v.X-340)),151)
+    local size=dock.AbsoluteSize
+    local x=math.max(12,openPosition.X.Scale*v.X+openPosition.X.Offset-dock.AnchorPoint.X*size.X)
+    local y=math.max(12,openPosition.Y.Scale*v.Y+openPosition.Y.Offset-dock.AnchorPoint.Y*size.Y)
+    local below=y+size.Y+8
+    guideCard.AnchorPoint=Vector2.zero
+    -- Normal desktop layout is beneath the HUD, not covering it. On
+    -- short/wide screens use the space beside the HUD instead.
+    guideBeside=below+151>v.Y and v.X-x-size.X-48>=165
+    if guideBeside then
+        guideCard.Position=UDim2.fromOffset(x+size.X+36,y)
+        guideCard.Size=UDim2.fromOffset(math.min(294,v.X-x-size.X-48),151)
     else
-        guideCard.AnchorPoint=Vector2.zero guideCard.Position=UDim2.fromOffset(12,math.max(64,math.min(dock.AbsoluteSize.Y+22,v.Y-165)))
-        guideCard.Size=UDim2.new(0.7,0,0,151)
+        guideCard.Position=UDim2.fromOffset(x,math.min(below,math.max(y,v.Y-155)))
+        guideCard.Size=UDim2.new(.7,0,0,151)
     end
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitGuide)
+dock:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitGuide)
 fitGuide()
 local guideActions=make("Frame",guideCard,{Size=UDim2.new(1,0,0,32),BackgroundTransparency=1})
 local guidePrimary=make("TextButton",guideActions,{Size=UDim2.new(0.56,-3,1,0),Text="Start",BackgroundColor3=colors.Surface,
@@ -248,11 +259,32 @@ local function notice(message,event)
         if id==toastId then toast.Visible=false end
     end)
 end
-local announcement=make("TextLabel",gui,{AnchorPoint=Vector2.new(0,0),Position=UDim2.fromOffset(12,12),
+local announcement=make("TextLabel",gui,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,12),
     Size=UDim2.new(0.55,0,0,45),BackgroundTransparency=1,TextColor3=colors.Accent,TextStrokeColor3=Color3.new(0,0,0),
-    TextStrokeTransparency=0.22,TextSize=12,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,
+    TextStrokeTransparency=0.22,TextSize=12,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right,
     TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.GothamMedium,Visible=false,ZIndex=40})
 make("UISizeConstraint",announcement,{MaxSize=Vector2.new(275,45)})
+local function fitAnnouncement()
+    local v=gui.AbsoluteSize
+    local remaining=v.X-(openPosition.X.Scale*v.X+openPosition.X.Offset+(1-dock.AnchorPoint.X)*dock.AbsoluteSize.X+38)
+    if remaining<150 and not hudCollapsed then
+        -- Narrow portrait: avoid covering the left-hand HUD and keep above
+        -- floor-cash and ordinary bottom-right notices.
+        announcement.AnchorPoint=Vector2.new(1,1)
+        announcement.Position=UDim2.new(1,-12,1,-90)
+        announcement.Size=UDim2.new(.55,0,0,45)
+    else
+        announcement.AnchorPoint=Vector2.new(1,0)
+        local y=guideBeside and guideCard.Visible and math.min(v.Y-45,guideCard.Position.Y.Offset+156) or 12
+        announcement.Position=UDim2.new(1,-12,0,math.max(0,y))
+        announcement.Size=UDim2.fromOffset(math.min(275,math.max(150,remaining-12)),45)
+    end
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitAnnouncement)
+dock:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitAnnouncement)
+guideCard:GetPropertyChangedSignal("Visible"):Connect(fitAnnouncement)
+arrow.Activated:Connect(fitAnnouncement)
+fitAnnouncement()
 local announcements={}
 local announcing=false
 local function announce(message)
@@ -386,7 +418,7 @@ guideRefresh=function()
         end
     end
     if not g then return end
-    guideTitle.Text=g.Step==0 and "Tutorial: How to make money" or (g.Step==6 and "Your next objective" or ("Make money • "..g.Step.."/5"))
+    guideTitle.Text=g.Step==0 and "Tutorial: How to make money" or (g.Step==6 and "Your next objective" or ("Tutorial • "..g.Step.."/5"))
     guideText.Text=g.Text or ""
     if g.Step==3 and not g.Paused then guideText.Text=guideText.Text.." +$"..tostring(g.SamplePay) end
     if g.Step==6 then guidePrimary.Text="Explore" guideSecondary.Text="Hide"

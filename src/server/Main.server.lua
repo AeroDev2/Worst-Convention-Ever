@@ -195,6 +195,8 @@ ctx.staffAccess=StaffAccess.new(ctx)
 ctx.elevators=Elevators.new(ctx)
 local travelOK,travel=pcall(function() return require(script.Parent.Travel).new(ctx) end)
 if travelOK then ctx.travel=travel else U.warn("Fast travel unavailable: "..tostring(travel)) end
+local punchOK,punch=pcall(function() return require(script.Parent.Punch).new(ctx) end)
+if punchOK then ctx.punch=punch else U.warn("Optional fist combat unavailable: "..tostring(punch)) end
 function ctx.npcUse(rig,target,humanoid)
     if ctx.gear and ctx.gear:npcAttack(rig,target,humanoid) then return true end
     for id,count in pairs(rig.Owned) do
@@ -407,6 +409,10 @@ local function playerAdded(player)
         ctx.avatar:watch(player)
         if ctx.rigs then ctx.rigs:watch(player) end
         ctx.gear:join(player)
+        if ctx.punch then
+            local ok,err=pcall(ctx.punch.join,ctx.punch,player)
+            if not ok then U.warn("Fists join recovered: "..tostring(err)) end
+        end
         ctx:state(player)
         ctx.hotel:status(player,true)
         ctx:send(player,"Clock",ctx.hour)
@@ -422,6 +428,10 @@ Players.PlayerRemoving:Connect(function(player)
     end
     if ctx.rigs then ctx.rigs:remove(player) end
     if ctx.travel then ctx.travel:remove(player) end
+    if ctx.punch then
+        local ok,err=pcall(ctx.punch.remove,ctx.punch,player)
+        if not ok then U.warn("Fists cleanup recovered: "..tostring(err)) end
+    end
     rate[player]=nil
     ctx.profiles:release(player)
 end)

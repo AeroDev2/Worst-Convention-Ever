@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.8
+-- Worst Convention Ever | v1.1.9
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.8",
+    Version = "v1.1.9",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -198,6 +198,10 @@ local C = {
         tiny_trophy = {Name="Award for attending the convention", Category="Decor", SellPrice=16, ShopPrice=22, Template="TinyTrophy", Permit="furnishings", NPCShop=false, Decor={Surface="Table",X=1,Z=1,H=1.75,Color={217,184,70}}},
     },
 
+    -- Unarmed combat is deliberately lightweight. Existing player-on-player
+    -- health-damage policy is unchanged by default; a hit can still react.
+    Punch={Enabled=true,Range=5,MinDot=.45,VerticalRange=3,Cooldown=.75,Windup=.15,NPCDamage=6,PlayerDamage=0,
+        AttackSeconds=.54,HitSeconds=.30,ReportInterval=6},
     Gear = {SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},
@@ -205,6 +209,7 @@ local C = {
         Flood={Id=9120589946,Volume=0.32,Range=55,Loop=true},
         Quake={Id=9114222177,Volume=0.25,Range=0,Loop=true},
         Sword={Id=9119746751,Volume=0.42,Range=55},
+        Punch={Id=132504023010884,Volume=0.38,Range=32},
         Spill={Id=9113708113,Volume=0.55,Range=46},
         Drink={Id=9113708113,Volume=0.18,Range=18}, -- provisional can sound; replace with authored drink SFX
         Laser={Id=9118792735,Volume=0.4,Range=55},

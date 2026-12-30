@@ -1,4 +1,4 @@
--- WCE v1.1.8 | Edit-mode-only setup for map artwork, no game logic installer.
+-- WCE v1.1.9 | Edit-mode-only setup for map artwork, no game logic installer.
 local RunService=game:GetService("RunService")
 local Config=require(game:GetService("ReplicatedStorage").WCE.Config)
 local Platforms=require(script.Parent.PlatformSetup)
@@ -13,6 +13,17 @@ function W.hud()
     local gui=template.create(game:GetService("StarterGui"))
     print("[WCE HUD] Editable layout: "..gui:GetFullName())
     return gui
+end
+function W.combatAnimations()
+    assertEdit()
+    return require(script.Parent.PunchAnimations).setup()
+end
+function W.update119()
+    assertEdit()
+    local gui=W.hud()
+    local f=W.combatAnimations()
+    print("[WCE Setup v1.1.9] HUD migrated; editable combat slots: "..f:GetFullName())
+    return gui,f
 end
 function W.lasers()
     assertEdit()

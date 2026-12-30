@@ -1,4 +1,4 @@
--- WCE v1.1.8: the permanent HUD is a Studio-owned StarterGui template.
+-- WCE v1.1.9: the permanent HUD is a Studio-owned StarterGui template.
 -- Invoked once by WorldSetup.hud() in Edit mode. Fallback only for old places.
 local H={}
 local bg=Color3.fromRGB(29,27,39)
@@ -31,7 +31,7 @@ function H.valid(gui)
     local dock=gui:FindFirstChild("Dock")
     local hud=dock and dock:FindFirstChild("HUD")
     local arrow=dock and dock:FindFirstChild("CollapseArrow")
-    if not dock or not dock:IsA("Frame") or not hud or not hud:IsA("Frame") or not arrow or not arrow:IsA("GuiButton") then return false end
+    if not dock or not dock:IsA("Frame") or not hud or not hud:IsA("Frame") or not arrow or not arrow:IsA("TextButton") then return false end
     for _,name in ipairs({"Clock","Room"}) do
         local label=hud:FindFirstChild(name)
         if not label or not label:IsA("TextLabel") then return false end
@@ -41,22 +41,44 @@ function H.valid(gui)
         if not row or not row:IsA("Frame") then return false end
         for _,name in ipairs(names) do
             local child=row:FindFirstChild(name)
-            if not child or not child:IsA(rowName=="WalletRow" and "TextLabel" or "GuiButton") then return false end
+            if not child or not child:IsA(rowName=="WalletRow" and "TextLabel" or "TextButton") then return false end
         end
     end
     return true
 end
+-- One-time migration of the saved v1.1.8 right-hand template.
+-- Change only anchor, horizontal placement, arrow and requested copy.
+function H.migrate(gui)
+    assert(H.valid(gui),"Invalid WCE HUD")
+    if (tonumber(gui:GetAttribute("WCE_HUDTemplate")) or 0)>=2 then return gui end
+    local dock=gui.Dock
+    local y=dock.Position.Y
+    dock.AnchorPoint=Vector2.new(0,dock.AnchorPoint.Y)
+    dock.Position=UDim2.new(0,12,y.Scale,y.Offset)
+    local arrow=dock.CollapseArrow
+    arrow.AnchorPoint=Vector2.new(0,arrow.AnchorPoint.Y)
+    arrow.Position=UDim2.new(1,0,arrow.Position.Y.Scale,arrow.Position.Y.Offset)
+    arrow.Text="‹"
+    dock.HUD.Links.Guide.Text="Tutorial"
+    gui:SetAttribute("WCE_HUDTemplate",2)
+    return gui
+end
+function H.collapsePosition(dock,openPosition)
+    -- Leftmost edge slides to -width; only the tab on its right remains.
+    local x=-dock.AbsoluteSize.X*(1-dock.AnchorPoint.X)
+    return UDim2.new(0,x,openPosition.Y.Scale,openPosition.Y.Offset)
+end
 function H.create(parent,name)
-    -- Do not replace or reshape a builder's existing HUD.
+    -- Preserve a builder's layout; only migrate the prior template once.
     name=name or "WorstConventionEver"
     local existing=parent:FindFirstChild(name)
     if existing then
         assert(H.valid(existing),"Existing WorstConventionEver ScreenGui is not the WCE HUD template. Rename it or migrate explicitly.")
-        return existing
+        return H.migrate(existing)
     end
     local gui=new("ScreenGui",nil,name,{ResetOnSpawn=false,DisplayOrder=15,IgnoreGuiInset=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
-    gui:SetAttribute("WCE_HUDTemplate",1)
-    local dock=new("Frame",gui,"Dock",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,12),Size=UDim2.new(.7,0,0,226),BackgroundTransparency=1,ClipsDescendants=false})
+    gui:SetAttribute("WCE_HUDTemplate",2)
+    local dock=new("Frame",gui,"Dock",{AnchorPoint=Vector2.new(0,0),Position=UDim2.new(0,12,0,12),Size=UDim2.new(.7,0,0,226),BackgroundTransparency=1,ClipsDescendants=false})
     new("UISizeConstraint",dock,"SizeLimit",{MaxSize=Vector2.new(294,226)})
     local hud=new("Frame",dock,"HUD",{Size=UDim2.fromScale(1,1),BackgroundColor3=bg,BackgroundTransparency=.07})
     corner(hud)
@@ -72,11 +94,11 @@ function H.create(parent,name)
     local menu=row(hud,"MenuRow",39,4)
     button(menu,"Inventory","Inventory",0,.37) button(menu,"Panels","Panels [P]",.37,.30) button(menu,"Business","Business",.67,.33)
     local links=row(hud,"Links",34,5)
-    button(links,"Guide","Make money",0,.58,14) button(links,"Attendance","Attendance",.58,.42)
+    button(links,"Guide","Tutorial",0,.58,14) button(links,"Attendance","Attendance",.58,.42)
     local footer=row(hud,"Footer",30,6)
     button(footer,"Travel","Travel",0,.61,14) button(footer,"Rig","Rig: R6 ↔",.61,.39,12)
-    local tab=new("TextButton",dock,"CollapseArrow",{Position=UDim2.fromOffset(-29,4),Size=UDim2.fromOffset(29,31),
-        Text="›",TextColor3=ink,TextSize=24,Font=Enum.Font.GothamBold,BackgroundColor3=bg,BackgroundTransparency=.08,ZIndex=3})
+    local tab=new("TextButton",dock,"CollapseArrow",{Position=UDim2.new(1,0,0,4),Size=UDim2.fromOffset(29,31),
+        Text="‹",TextColor3=ink,TextSize=24,Font=Enum.Font.GothamBold,BackgroundColor3=bg,BackgroundTransparency=.08,ZIndex=3})
     corner(tab,6)
     gui.Parent=parent
     return gui

@@ -280,6 +280,14 @@
           "$path": "src/server/Util.lua",
           "$ignoreUnknownInstances": true
         },
+        "Punch": {
+          "$path": "src/server/Punch.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "PunchAnimations": {
+          "$path": "src/server/PunchAnimations.lua",
+          "$ignoreUnknownInstances": true
+        },
         "WeaponAnimations": {
           "$path": "src/server/WeaponAnimations.lua",
           "$ignoreUnknownInstances": true
