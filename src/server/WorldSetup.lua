@@ -1,4 +1,4 @@
--- WCE v1.1.7.1 | Edit-mode-only setup for map artwork, no game logic installer.
+-- WCE v1.1.8 | Edit-mode-only setup for map artwork, no game logic installer.
 local RunService=game:GetService("RunService")
 local Config=require(game:GetService("ReplicatedStorage").WCE.Config)
 local Platforms=require(script.Parent.PlatformSetup)
@@ -6,6 +6,30 @@ local Art=require(script.Parent.TimeBoardArt)
 local W={}
 local function assertEdit()
     assert(RunService:IsStudio() and not RunService:IsRunning(),"Run this from Studio's Command Bar in Edit mode")
+end
+function W.hud()
+    assertEdit()
+    local template=require(game:GetService("ReplicatedStorage").WCE.HUDTemplate)
+    local gui=template.create(game:GetService("StarterGui"))
+    print("[WCE HUD] Editable layout: "..gui:GetFullName())
+    return gui
+end
+function W.lasers()
+    assertEdit()
+    return require(script.Parent.LaserKitSetup).import(require(script.Parent.MerchantArt))
+end
+function W.useSelectedLasers()
+    assertEdit()
+    return require(script.Parent.LaserKitSetup).importSelected(require(script.Parent.MerchantArt))
+end
+function W.update118()
+    assertEdit()
+    local ok,gui=pcall(W.hud)
+    if not ok then warn("[WCE HUD] "..tostring(gui)) end
+    local good,n=pcall(W.lasers)
+    if not good then warn("[WCE Laser Pack] "..tostring(n)) end
+    print("[WCE Setup v1.1.8] HUD: "..(ok and gui:GetFullName() or "not configured").."; exact laser pairs: "..tostring(good and n or 0))
+    return ok and good and n>0
 end
 function W.elevators()
     assertEdit()

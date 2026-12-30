@@ -1,4 +1,4 @@
--- WCE v1.1.7 | R6 native default; optional best-effort session rig selection.
+-- WCE v1.1.8 | R6 native default; optional best-effort session rig selection.
 -- Never write Humanoid.RigType on a live character or manufacture a custom avatar.
 local U=require(script.Parent.Util)
 local R={}
@@ -29,8 +29,8 @@ function R:allowed(p,automatic)
     local char,hum,root=parts(p)
     if not self.ctx.profiles:get(p) or not char or not hum or not root or hum.Health<=0 or U.isDown(char) then return false end
     if not automatic then
-        if hum.Sit or hum.SeatPart or hum.FloorMaterial==Enum.Material.Air or root.AssemblyLinearVelocity.Magnitude>7 then
-            return false,"Stand still on the floor before changing rigs."
+        if hum.Sit or hum.SeatPart or hum.FloorMaterial==Enum.Material.Air then
+            return false,"Wait until you are back on the floor and out of your seat."
         end
         if (self.ctx.jobs and self.ctx.jobs.shifts[p]) or (self.ctx.panels and self.ctx.panels.hosts[p]) or
             (self.ctx.machines and self.ctx.machines.attempts[p]) then return false,"Finish your current activity first." end
@@ -49,6 +49,15 @@ function R:switch(p,s,wanted,automatic)
     if h.RigType.Name==wanted then self:status(p,s) return end
     s.Busy=true s.Last=os.clock() self:status(p,s)
     local previous=root.CFrame local health=h.Health local oldHeight=height(h,char,root)
+    local velocity=root.AssemblyLinearVelocity
+    -- Capture the final position at removal so walking during the yielding
+    -- avatar load does not rewind the player to the button-click position.
+    local connection=p.CharacterRemoving:Connect(function(old)
+        if old==char and root.Parent and h.Health>0 then
+            previous=root.CFrame health=h.Health velocity=root.AssemblyLinearVelocity
+            oldHeight=height(h,char,root)
+        end
+    end)
     local ok,err=pcall(function()
         assert(p:HasAppearanceLoaded(),"Character appearance is not loaded")
         local starter=game:GetService("StarterPlayer")
@@ -59,6 +68,7 @@ function R:switch(p,s,wanted,automatic)
         -- current description (which could accidentally bake in game clothes).
         p:LoadCharacterWithAvatarRulesAsync({AvatarRules={AvatarBodyRules={AvatarType=Enum.GameAvatarType[wanted]}}})
     end)
+    connection:Disconnect()
     if self.players[p]~=s then return end
     local new,nh,nr=parts(p)
     local changed=new and new~=char and nh and nr
@@ -69,6 +79,11 @@ function R:switch(p,s,wanted,automatic)
         local moved=pcall(function()
             new:PivotTo(target*nr.CFrame:ToObjectSpace(new:GetPivot()))
             nh.Health=math.min(health,nh.MaxHealth)
+            local horizontal=Vector3.new(velocity.X,0,velocity.Z)
+            local limit=math.max(16,nh.WalkSpeed*1.5)
+            if horizontal.Magnitude>limit then horizontal=horizontal.Unit*limit end
+            nr.AssemblyLinearVelocity=horizontal
+            if self.ctx.ragdolls then self.ctx.ragdolls:resetFall(new) end
             -- A rig change is not a fresh survival life or immunity reward.
             if not automatic then for _,obj in ipairs(new:GetChildren()) do if obj:IsA("ForceField") then obj:Destroy() end end end
         end)
@@ -95,9 +110,8 @@ function R:watch(p)
         if s.Busy or not s.Preferred then return end
         local h=char:FindFirstChildOfClass("Humanoid")
         if h and h.RigType.Name~=s.Preferred then
-            -- AvatarBodyRules cannot reliably change the native rig type. Do
-            -- not force a second spawn or loop if the experience is configured
-            -- incorrectly. The place's Avatar Settings control its first spawn.
+            -- The place's Avatar Settings control the first spawn. Do not
+            -- reload automatically just because the default is misconfigured.
             if not s.ManualPreference then
                 if not s.DefaultWarning then
                     s.DefaultWarning=true

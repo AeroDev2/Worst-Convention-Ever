@@ -4,6 +4,7 @@ local SS=game:GetService("ServerStorage")
 local Run=game:GetService("RunService")
 local A={}
 local REV=2
+local LASER_PACK=119516335440824
 local V=Vector3.new
 A.Manifest={
     {Name="Wizard",Id=9868942034,Kind="Rig",Required=true},
@@ -174,6 +175,9 @@ function A.template(name)
     if not d and type(name)=="string" and name:match("^kit_weapon_%d+_%d+$") then
         d={Name=name,Id=927060151,Kind="Tool"}
     end
+    if not d and type(name)=="string" and name:match("^kit_laser_%d+_%d+$") then
+        d={Name=name,Id=LASER_PACK,Kind="Tool"}
+    end
     if not d then return nil end
     local p=getFolder(d)
     local x=p and p:FindFirstChild(name)
@@ -191,6 +195,7 @@ end
 function A.ready(name) return A.template(name)~=nil end
 function A.idFor(item)
     if item and item.HatKit==true then return 4919187225 end
+    if item and item.LaserKit==true then return LASER_PACK end
     if item and item.WeaponKit==true then return 927060151 end
     local d=item and byName[item.Template]
     if d and d.AlternateId then local x=A.template(d.Name) if x then return x:GetAttribute("WCE_SourceAssetId") end end
@@ -212,15 +217,16 @@ function A.itemReady(item)
             and x:GetAttribute("WCE_AssetRevision")==REV and m:GetAttribute("WCE_AssetRevision")==REV
             and x:GetAttribute("WCE_KitKey")==item.Template and m:GetAttribute("WCE_KitKey")==item.Template
     end
-    if item.WeaponKit==true then
+    if item.WeaponKit==true or item.LaserKit==true then
+        local id=item.LaserKit and LASER_PACK or 927060151
         local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
         local displays=assets and assets:FindFirstChild("StandDisplays")
         local x=A.template(item.Template)
         local m=displays and displays:FindFirstChild(item.Template)
         return x~=nil and x:GetAttribute("WCE_WeaponKind")==item.GearKind and x:GetAttribute("WCE_KitKey")==item.Template
             and m~=nil and m:IsA("Model") and m.Archivable and m:GetAttribute("WCE_KitKey")==item.Template
-            and m:GetAttribute("WCE_SourceAssetId")==927060151 and m:GetAttribute("WCE_AssetRevision")==REV
-            and m:GetAttribute("WCE_WeaponKind")==item.GearKind
+            and m:GetAttribute("WCE_SourceAssetId")==id and m:GetAttribute("WCE_AssetRevision")==REV
+            and m:GetAttribute("WCE_WeaponKind")==item.GearKind and m:FindFirstChildWhichIsA("BasePart",true)~=nil
     end
     if byName[item.Template] then
         if not A.ready(item.Template) then return false end
@@ -510,11 +516,12 @@ local function axesBySize(size)
     return axes[1][1],axes[3][1],axes[1][2]
 end
 function A.kitWeapon(source,key,kind)
-    if type(key)~="string" or not key:match("^kit_weapon_%d+_%d+$")
-        or not ({Sword=true,Polearm=true,Gun=true})[kind] then return nil,"invalid key or kind" end
+    local laser=kind=="Laser"
+    if type(key)~="string" or not key:match(laser and "^kit_laser_%d+_%d+$" or "^kit_weapon_%d+_%d+$")
+        or not ({Sword=true,Polearm=true,Gun=true,Laser=true})[kind] then return nil,"invalid key or kind" end
     local tool
     local shot
-    if kind=="Gun" then
+    if kind=="Gun" or laser then
         for _,o in ipairs(source:GetDescendants()) do
             local name=o.Name:lower()
             if o:IsA("Sound") and (name:find("fire",1,true) or name:find("shot",1,true) or name:find("shoot",1,true)) and o.SoundId:match("^rbxassetid://%d+$") then
@@ -581,9 +588,9 @@ function A.kitWeapon(source,key,kind)
     end
     m:PivotTo(CFrame.new()*final:ToObjectSpace(m:GetPivot()))
     m.WorldPivot=CFrame.new()
-    local def={Id=927060151,Kind="Tool",Name=key}
+    local def={Id=laser and LASER_PACK or 927060151,Kind="Tool",Name=key}
     for _,o in ipairs({tool,m}) do
-        o.Name=key tag(o,def,"Creator Store Medieval Chinese Weapon Set")
+        o.Name=key tag(o,def,laser and "Creator Store Laser Weapons pack" or "Creator Store Medieval Chinese Weapon Set")
         o:SetAttribute("WCE_KitKey",key) o:SetAttribute("WCE_WeaponKind",kind)
     end
     tool:SetAttribute("WCE_GripReview",inferred)
@@ -845,6 +852,7 @@ end
 function A.tool(name)
     local def=byName[name]
     if not def and type(name)=="string" and name:match("^kit_weapon_%d+_%d+$") then def={Name=name,Id=927060151,Kind="Tool"} end
+    if not def and type(name)=="string" and name:match("^kit_laser_%d+_%d+$") then def={Name=name,Id=LASER_PACK,Kind="Tool"} end
     if not def or def.Kind~="Tool" then return nil end
     local src=A.template(name)
     if not src then return nil end
@@ -854,7 +862,7 @@ function A.tool(name)
     local h=tool:FindFirstChild("Handle")
     if n<1 or n>64 or not h or not h:IsA("BasePart") then tool:Destroy() return nil end
     weldAssembly(tool,h)
-    tool.CanBeDropped=false tool.RequiresHandle=true
+    tool.CanBeDropped=false tool.RequiresHandle=true tool.ManualActivationOnly=false tool.Enabled=true
     return tool
 end
 return A

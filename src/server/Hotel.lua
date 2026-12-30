@@ -10,6 +10,9 @@ end
 function Hotel.new(ctx)
     local self=setmetatable({ctx=ctx,rooms={},assignments={},sessions={},controls={},safeState={}},Hotel)
     local c=ctx.config
+    local doorsOK,doors=pcall(function() return require(script.Parent.HotelDoors).find(ctx.map.HotelRooms) end)
+    if doorsOK then self.doorSystem=doors else U.warn("Hotel door binding unavailable: "..tostring(doors)) end
+    local physicalCount=0
     for _,model in ipairs(U.children(ctx.map.HotelRooms)) do
         local id=model:GetAttribute("RoomId")
         local door,exit=U.part(model,"Door"),U.part(model,"Exit")
@@ -19,20 +22,11 @@ function Hotel.new(ctx)
             local room={Id=id,Model=model,Door=door,Exit=exit,Inside=inside,Outside=outside,Bounds=bounds,Owner=nil,
                 Trusted={},Invites={},Control=U.part(model,"Control"),Mirror=U.part(model,"Mirror")}
             self.rooms[id]=room
-            U.prompt(door,"Enter room","Room "..id,function(p)
-                if not ctx.profiles:get(p) then return end
-                if not self:canAccess(p,room) then ctx:notice(p,"This room is private. Ask its owner for access.") return end
-                if self:teleport(p,room.Inside) then
-                    local invite=room.Invites[tostring(p.UserId)]
-                    if invite then invite.Entered=true invite.Character=p.Character end
-                end
-            end,c.InteractionDistance)
-            U.prompt(exit,"Leave room","Room "..id,function(p)
-                local root=U.root(p)
-                if root and U.inside(room.Bounds,root.Position) then
-                    if self:teleport(p,room.Outside) then room.Invites[tostring(p.UserId)]=nil end
-                end
-            end,c.InteractionDistance)
+            if self.doorSystem then
+                local ok,bound=pcall(self.doorSystem.bind,self.doorSystem,self,room)
+                if ok and bound then physicalCount+=1
+                elseif not ok then U.warn("Hotel door "..id.." recovered: "..tostring(bound)) end
+            end
             if room.Control and U.inside(bounds,room.Control.Position) then
                 U.prompt(room.Control,"Manage room","Your hotel haven",function(p) self:openControl(p,room) end,c.InteractionDistance)
             else U.warn("Room "..id.." has no valid Control marker; owner management unavailable.") end
@@ -43,6 +37,7 @@ function Hotel.new(ctx)
             else U.warn("Room "..id.." has no valid Mirror marker; customization unavailable.") end
         else U.warn("Invalid or duplicate hotel room: "..model:GetFullName()) end
     end
+    print("[WCE Hotel] Physical walk-in doors ready: "..physicalCount.." / "..count(self.rooms))
     for _,desk in ipairs(U.children(ctx.map.ReceptionDesks)) do
         if desk:IsA("BasePart") then
             Counter.prompt(desk,"Check in","Hotel reception",function(p)
@@ -110,6 +105,10 @@ function Hotel:status(p,force)
     end
 end
 function Hotel:checkRooms()
+    if self.doorSystem then
+        local ok,err=pcall(self.doorSystem.tick,self.doorSystem)
+        if not ok and not self.DoorTickWarned then self.DoorTickWarned=true U.warn("Hotel door update failed: "..tostring(err)) end
+    end
     for _,room in pairs(self.rooms) do
         for key,invite in pairs(room.Invites) do
             local p=invite.Player

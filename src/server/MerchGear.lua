@@ -186,11 +186,12 @@ function G:equip(r,id,character)
         tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and "Click to drink one soda" or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
         local backpack=p:FindFirstChildOfClass("Backpack")
         if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end
+        if item.GearKind=="Laser" then tool:SetAttribute("WCE_LaserGun",true) tool.ToolTip="Aim and click to fire" end
         tool.Parent=backpack hum:EquipTool(tool)
-        e.Conn=tool.Activated:Connect(function()
+        if item.GearKind~="Laser" then e.Conn=tool.Activated:Connect(function()
             local ok,err=pcall(function() self:use(r) end)
             if not ok then U.warn("Merchandise action recovered: "..tostring(err)) end
-        end)
+        end) end
     elseif passive then
         tool.Parent=character
         -- Adding a welded assembly must not switch ownership to a nearby client.
@@ -261,7 +262,7 @@ function G:paintMark(hit)
     p.Material=Enum.Material.SmoothPlastic p.Transparency=.18
     table.insert(self.paint,p)
 end
-function G:effect(kind,root,finish,hit,e)
+function G:effect(kind,root,finish,hit,e,origin)
     if kind=="Gun" then
         local id=e.Model:GetAttribute("WCE_ShotSoundId")
         if type(id)=="string" and id:match("^rbxassetid://%d+$") then
@@ -269,7 +270,7 @@ function G:effect(kind,root,finish,hit,e)
             snd.Parent=root snd:Play() Debris:AddItem(snd,4)
         end
     else Audio.play(self.ctx,kind=="Polearm" and "Sword" or kind,root,4) end
-    local from=root.Position+root.CFrame.LookVector*1.4+V(0,.3,0)
+    local from=origin or root.Position+root.CFrame.LookVector*1.4+V(0,.3,0)
     if kind=="Gun" then
         local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
         if muzzle and muzzle:IsA("Attachment") and (muzzle.WorldPosition-root.Position).Magnitude<8 then
@@ -432,7 +433,15 @@ function G:fishTick(now)
         end
     end
 end
-function G:use(r,npcTarget,ambient)
+function G:fireLaser(p,point)
+    local r=self.players[p]
+    local e=r and r.Tool
+    local item=e and self.ctx.config.Items[e.Id]
+    if not item or item.GearKind~="Laser" or e.Character~=p.Character or typeof(point)~="Vector3"
+        or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
+    return self:use(r,nil,false,point)
+end
+function G:use(r,npcTarget,ambient,aimPoint)
     local e=r.Tool if not e then return false end
     local character=e.Character
     local hum,root=living(character)
@@ -471,6 +480,13 @@ function G:use(r,npcTarget,ambient)
     local limit=distances[kind] if not limit then return false end
     local from=root.Position+V(0,.25,0)
     local aim=root.CFrame.LookVector
+    if kind=="Laser" then
+        local muzzle=e.Model:FindFirstChild("WCE_Muzzle",true) or e.Model:FindFirstChild("Muzzle",true)
+        local handle=e.Model:FindFirstChild("Handle",true)
+        local barrel=muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or handle and handle:IsA("BasePart") and handle.Position
+        if barrel and (barrel-root.Position).Magnitude<8 and not U.firstBlocker(root.Position,barrel,{character}) then from=barrel end
+        if aimPoint then local delta=aimPoint-from if delta.Magnitude<.05 then return false end aim=delta.Unit end
+    end
     if npcTarget then
         local th,tr=living(npcTarget)
         if not th or (tr.Position-from).Magnitude>limit or self.ctx.hotel:anyRoomAt(tr.Position) then return false end
@@ -489,7 +505,7 @@ function G:use(r,npcTarget,ambient)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
     if kind=="Sword" or kind=="Polearm" or kind=="Gun" then WeaponAnim.play(e) end
-    self:effect(kind,root,finish,hit,e)
+    self:effect(kind,root,finish,hit,e,kind=="Laser" and from or nil)
     local th,tr=living(target)
     if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
         (npcTarget and target==npcTarget or r.Player and not Players:GetPlayerFromCharacter(target) and target:GetAttribute("WCE_EventActor")~=true) then

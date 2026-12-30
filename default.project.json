@@ -27,6 +27,10 @@
         "WeaponKitCatalog": {
           "$path": "src/shared/WeaponKitCatalog.lua",
           "$ignoreUnknownInstances": true
+        },
+        "HUDTemplate": {
+          "$path": "src/shared/HUDTemplate.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -299,6 +303,18 @@
         "WorldSetup": {
           "$path": "src/server/WorldSetup.lua",
           "$ignoreUnknownInstances": true
+        },
+        "HotelDoors": {
+          "$path": "src/server/HotelDoors.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Travel": {
+          "$path": "src/server/Travel.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "LaserKitSetup": {
+          "$path": "src/server/LaserKitSetup.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -314,6 +330,10 @@
         },
         "WCE_InteractionSFX": {
           "$path": "src/client/WCE_InteractionSFX.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_Extinguisher": {
+          "$path": "src/client/WCE_Extinguisher.client.lua",
           "$ignoreUnknownInstances": true
         }
       }

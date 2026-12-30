@@ -11,7 +11,7 @@ local Chaos = {}
 Chaos.__index = Chaos
 
 function Chaos.new(ctx)
-    local self = setmetatable({ctx = ctx, rng = Random.new(), fires = {}, floods = {}, tools = {}, quakeUntil = 0}, Chaos)
+    local self = setmetatable({ctx = ctx, rng = Random.new(), fires = {}, floods = {}, tools = {}, sprays={}, quakeUntil = 0}, Chaos)
     local c = ctx.config
     self.targets, self.floodZones = {}, {}
     self.targets=FireProps.targets(ctx)
@@ -58,7 +58,8 @@ function Chaos:give(player)
         return
     end
     tool.Name = "Fire Extinguisher"
-    tool.ToolTip = "Equip and approach a fire"
+    tool.ToolTip = "Hold fire to spray • aim at flames"
+    tool:SetAttribute("WCE_Extinguisher",true)
     tool.RequiresHandle = true
     tool.CanBeDropped = false
     for _, child in ipairs(tool:GetDescendants()) do
@@ -66,17 +67,11 @@ function Chaos:give(player)
     end
     self.tools[player] = tool
     tool.Parent = backpack
-    tool.Activated:Connect(function()
-        if self.tools[player]~=tool or tool.Parent~=player.Character then return end
-        local root=U.root(player) if not root then return end
-        local best,dist=nil,self.ctx.config.InteractionDistance+2
-        for part in pairs(self.fires) do
-            local d=(root.Position-part.Position).Magnitude
-            if d<=dist and U.canInteract(player,part,self.ctx.config.InteractionDistance+2) then best,dist=part,d end
-        end
-        if best then self:extinguish(player,best) end
+    tool.Unequipped:Connect(function() self:stopSpray(player) end)
+    tool.AncestryChanged:Connect(function()
+        if tool.Parent~=player.Character then self:stopSpray(player) end
     end)
-    self.ctx:notice(player, "Equip your extinguisher and approach a fire.")
+    self.ctx:notice(player, "Equip, aim and hold fire to spray the extinguisher.")
 end
 
 function Chaos:fire(part)
@@ -97,34 +92,99 @@ function Chaos:fire(part)
     smoke.Name="WCE_ChaosSmoke" smoke.Size=math.clamp(part.Size.Magnitude*.7,2,10)
     smoke.Opacity=.3 smoke.RiseVelocity=4 smoke.Parent=part record.Smoke=smoke
     record.Sound=Audio.play(self.ctx,"Fire",part,c.Events.FireDuration+2,true)
-    record.Prompt=U.prompt(part,"Extinguish","Unexplained fire",function(player) self:extinguish(player,part) end,c.InteractionDistance)
     return true
 end
 
+-- Fire can only be extinguished by server-validated spray contact. The
+-- proximity prompt and old "nearest fire" activation path are gone.
 function Chaos:extinguish(player,part)
     local c=self.ctx.config
     local record=self.fires[part]
-    if not record or record.Expires<=os.clock() or not U.canInteract(player,part,c.InteractionDistance+2) then return false end
     local data,tool=self.ctx.profiles:get(player),self.tools[player]
-    if not data or not tool or tool.Parent~=player.Character then
-        self.ctx:notice(player,"Equip a fire extinguisher first.") return false
-    end
-    -- Remove the record before any reward. Two clients cannot claim the same fire.
+    if not record or record.Expires<=os.clock() or not data or not tool or tool.Parent~=player.Character then return false end
     self:clearFire(part)
-    local handle=U.part(tool,"Handle")
-    Audio.play(self.ctx,"Extinguish",handle,3)
-    if handle then
-        local puff=Instance.new("Smoke")
-        puff.Name="WCE_ExtinguisherPuff" puff.Color=Color3.fromRGB(233,236,237)
-        puff.Size=3 puff.Opacity=.35 puff.RiseVelocity=5 puff.Parent=handle
-        Debris:AddItem(puff,1.4)
-    end
     local reward=math.min(c.Events.ExtinguishReward,c.MaxMoney-data.Money)
     data.Money+=reward
     A.add(data,"FireOut",1)
     if self.ctx.attendance then self.ctx.attendance:touch(player) end
     self.ctx:state(player) self.ctx:notice(player,"Crisis mildly reduced. +$"..reward)
     return true
+end
+
+local function finiteVector(v)
+    return typeof(v)=="Vector3" and v.X==v.X and v.Y==v.Y and v.Z==v.Z and v.Magnitude<1000000
+end
+-- Ray-test each real fire against a small cone and a solid obstruction ray.
+-- ParticleEmitters are visual only; the server's cone is the agent hit volume.
+function Chaos:agentHit(origin,aim,part,range,exclude)
+    if not part:IsDescendantOf(workspace) then return false end
+    local projected=origin+aim*math.clamp((part.Position-origin):Dot(aim),0,range)
+    local point=part:GetClosestPointOnSurface(projected)
+    local delta=point-origin
+    if delta.Magnitude<.03 or delta.Magnitude>range or delta.Unit:Dot(aim)<.90 then return false end
+    local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances=exclude params.RespectCanCollide=true params.IgnoreWater=true
+    local hit=workspace:Raycast(origin,delta+delta.Unit*.12,params)
+    return hit==nil or hit.Instance==part
+end
+function Chaos:stopSpray(p)
+    local record=self.sprays[p]
+    if record then
+        Audio.stop(record.Sound) record.Sound=nil record.Active=false
+    end
+end
+function Chaos:spray(p,aimPoint)
+    if aimPoint==false then self:stopSpray(p) return end
+    if not finiteVector(aimPoint) then return end
+    local tool=self.tools[p]
+    local root=U.root(p)
+    if not root or U.isDown(p.Character) or not tool or tool.Parent~=p.Character or not self.ctx.profiles:get(p) then self:stopSpray(p) return end
+    local handle=U.part(tool,"Handle")
+    if not handle or (handle.Position-root.Position).Magnitude>8 then return end
+    local now=os.clock()
+    local r=self.sprays[p]
+    if not r or r.Tool~=tool then
+        if r then self:stopSpray(p) end
+        r={Tool=tool,Last=-math.huge} self.sprays[p]=r
+    end
+    if now-r.Last<.19 then return end
+    local delta=aimPoint-handle.Position
+    if delta.Magnitude<.05 then return end
+    local aim=delta.Unit
+    local origin=handle.Position+aim*math.min(.65,handle.Size.Magnitude*.25)
+    if U.firstBlocker(root.Position,origin,{p.Character}) then self:stopSpray(p) return end
+    r.Last=now r.Active=true
+    local range=self.ctx.config.Events.SprayRange or 16
+    -- Use actual tool geometry, not a client-reported origin or hit object.
+    local nozzle=handle:FindFirstChild("WCE_SprayNozzle")
+    if not nozzle then
+        nozzle=Instance.new("Attachment") nozzle.Name="WCE_SprayNozzle" nozzle.Parent=handle
+        local e=Instance.new("ParticleEmitter") e.Name="WCE_Agent"
+        e.Texture="rbxasset://textures/particles/smoke_main.dds"
+        e.Enabled=false e.Rate=0 e.EmissionDirection=Enum.NormalId.Front
+        e.Color=ColorSequence.new(Color3.fromRGB(248,249,250),Color3.fromRGB(207,215,220))
+        e.Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,.12),NumberSequenceKeypoint.new(.65,.34),NumberSequenceKeypoint.new(1,1)})
+        e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,.45),NumberSequenceKeypoint.new(1,2.8)})
+        e.Lifetime=NumberRange.new(.35,.55) e.Speed=NumberRange.new(range*1.65,range*2)
+        e.SpreadAngle=Vector2.new(12,12) e.Drag=2 e.Parent=nozzle
+    end
+    local emitter=nozzle:FindFirstChild("WCE_Agent")
+    nozzle.CFrame=handle.CFrame:ToObjectSpace(CFrame.lookAt(origin,origin+aim))
+    if emitter then emitter:Emit(13) end
+    if not r.Sound or not r.Sound.Parent then r.Sound=Audio.play(self.ctx,"Extinguish",handle,60,true) end
+    for part,fire in pairs(self.fires) do
+        if self:agentHit(origin,aim,part,range,{p.Character}) then
+            -- Several pulses of contact are required; missing a target for a
+            -- moment resets its exposure. Multiple players cannot double-claim.
+            if now-(fire.LastSpray or -math.huge)>.6 then fire.Exposure=0 end
+            fire.LastSpray=now fire.Exposure=(fire.Exposure or 0)+1
+            if fire.Exposure>=(self.ctx.config.Events.SprayPulses or 3) then self:extinguish(p,part) end
+        end
+    end
+    local token=now
+    task.delay(.6,function()
+        if self.sprays[p]==r and r.Last==token then self:stopSpray(p) end
+    end)
 end
 
 function Chaos:clearFire(part)
@@ -229,6 +289,7 @@ end
 function Chaos:remove(player)
     local tool = self.tools[player]
     if tool then tool:Destroy() end
+    self:stopSpray(player) self.sprays[player]=nil
     self.tools[player] = nil
 end
 return Chaos

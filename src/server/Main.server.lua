@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.7.1
+-- Worst Convention Ever | bootstrap v1.1.8
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -96,6 +96,18 @@ ctx.assetReady=MerchantArt.itemReady
 ctx.assetId=MerchantArt.idFor
 local artOK,artErr=pcall(MerchantArt.prepare,ctx)
 if not artOK then U.warn("Merch art preparation recovered: "..tostring(artErr)) end
+do
+    local total,ready=0,0
+    for _,item in pairs(Config.Items) do
+        if item.LaserKit then
+            total+=1
+            local ok,available=pcall(ctx.assetReady,item)
+            if ok and available then ready+=1 end
+        end
+    end
+    print("[WCE Laser Pack] Exact catalog ready: "..ready.." / "..total.." variants")
+    if ready==0 then U.warn("Exact laser pack not installed. Run WorldSetup.lasers() in Studio Edit mode.") end
+end
 -- Restocking is optional, never a prerequisite for player profiles,
 -- circulation, hotel, events, or the rest of the gameplay server.
 local restockOK,restockResult=pcall(function()
@@ -181,6 +193,8 @@ ctx.soloCrowd=SoloCrowd.new(ctx)
 ctx.monetization=Monetization.new(ctx,MonetizationCatalog)
 ctx.staffAccess=StaffAccess.new(ctx)
 ctx.elevators=Elevators.new(ctx)
+local travelOK,travel=pcall(function() return require(script.Parent.Travel).new(ctx) end)
+if travelOK then ctx.travel=travel else U.warn("Fast travel unavailable: "..tostring(travel)) end
 function ctx.npcUse(rig,target,humanoid)
     if ctx.gear and ctx.gear:npcAttack(rig,target,humanoid) then return true end
     for id,count in pairs(rig.Owned) do
@@ -334,7 +348,10 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         elseif action=="PanelCancel" then ctx.panels:cancel(player,a) end
         return
     end
-    if action=="ElevatorRequest" then ctx.elevators:act(player,a,b)
+    if action=="ExtinguisherSpray" then ctx.chaos:spray(player,a)
+    elseif action=="LaserFire" then ctx.gear:fireLaser(player,a)
+    elseif action=="FastTravel" then if ctx.travel then ctx.travel:go(player,a) end
+    elseif action=="ElevatorRequest" then ctx.elevators:act(player,a,b)
     elseif action=="Monetization" then ctx.monetization:act(player,a,b)
     elseif action=="GuideAction" then ctx.welcome:act(player,a,b)
     elseif action=="ClaimRoom" then ctx.hotel:claim(player,a)
@@ -404,6 +421,7 @@ Players.PlayerRemoving:Connect(function(player)
         if not ok then U.warn("Cleanup "..name.." failed: "..tostring(err)) end
     end
     if ctx.rigs then ctx.rigs:remove(player) end
+    if ctx.travel then ctx.travel:remove(player) end
     rate[player]=nil
     ctx.profiles:release(player)
 end)

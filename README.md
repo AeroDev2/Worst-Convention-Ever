@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.8 setup and test instructions](docs/v1.1.8.md) — aim-and-spray extinguisher, editable collapsible StarterGui, walk-in hotel doors, fast travel, moving rig changes and the exact Laser Weapons pack. Run the Edit-mode setup after sync.
+
 [v1.1.7.1 elevator startup hotfix](docs/v1.1.7.1.md) — safe platform isolation, explicit elevator and leaderboard readiness, existing vs newly generated event marker counts.
 
 [v1.1.7 setup and test instructions](docs/v1.1.7.md) — five-story physical elevator, throwable fish physics, native R6 preference, landing ragdolls and the exact Creator Store time board. Run the one-time Studio setup command after sync.
@@ -33,9 +35,9 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (65 ModuleScripts and Main Script) |
-| src/shared/ | ReplicatedStorage/WCE (4 ModuleScripts) |
-| src/client/ | StarterPlayer/StarterPlayerScripts (2 WCE LocalScripts) |
+| src/server/ | ServerScriptService/WCE (68 ModuleScripts and Main Script) |
+| src/shared/ | ReplicatedStorage/WCE (5 ModuleScripts) |
+| src/client/ | StarterPlayer/StarterPlayerScripts (3 WCE LocalScripts) |
 
 The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
 

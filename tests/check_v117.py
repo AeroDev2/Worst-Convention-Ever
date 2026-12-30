@@ -202,4 +202,169 @@ weld.Enabled=true
 assert(P.externalPart(root)==wall)
 print("PASS: named floor self-entry ignored; edit-mode dry run; static links isolated only; other geometry intact; unexplained/dynamic links refused; departure guard")
 ''')
+# v1.1.8 checks use actual implementation functions with minimal engine mocks.
+load(r'''
+local mt={}
+local function v(x,y,z) return setmetatable({X=x,Y=y,Z=z},mt) end
+mt.__add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
+mt.__sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+mt.__mul=function(a,b)return v(a.X*b,a.Y*b,a.Z*b)end
+mt.__index=function(a,k)
+    if k=="Magnitude" then return math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) end
+    if k=="Unit" then local m=a.Magnitude return v(a.X/m,a.Y/m,a.Z/m) end
+    if k=="Dot" then return function(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end end
+end
+Vector3={new=v,zero=v(0,0,0)}
+game={GetService=function()return {}end}
+workspace={Raycast=function(self)return self.Hit end}
+Enum={RaycastFilterType={Exclude=1}}
+RaycastParams={new=function()return {}end}
+script={Parent={AchievementData="ach",Util="util",EventAudio="audio"}}
+local rewards=0
+require=function(name) if name=="ach" then return {add=function()rewards=rewards+1 end}
+    elseif name=="audio" then return {stop=function()end}
+    else return {} end end
+local Chaos='''+module("Chaos")+r'''
+local p={Character={}}
+local part={Position=v(10,0,0),IsDescendantOf=function()return true end,GetClosestPointOnSurface=function(self)return self.Position end}
+local data={Money=400}
+local c=setmetatable({ctx={config={Events={ExtinguishReward=15},MaxMoney=100000},profiles={get=function()return data end},state=function()end,notice=function()end},
+    fires={},tools={[p]={Parent=p.Character}},sprays={}},Chaos)
+assert(c:agentHit(v(0,0,0),v(1,0,0),part,16,{}))
+workspace.Hit={Instance={}}
+assert(not c:agentHit(v(0,0,0),v(1,0,0),part,16,{}))
+workspace.Hit={Instance=part}
+assert(c:agentHit(v(0,0,0),v(1,0,0),part,16,{}))
+assert(not c:agentHit(v(0,0,0),v(0,0,1),part,16,{}))
+assert(not c:agentHit(v(0,0,0),v(1,0,0),part,8,{}))
+local destroyed=0
+c.fires[part]={Expires=os.clock()+100,Effect={Destroy=function()destroyed=destroyed+1 end}}
+c.tools[p].Parent={}
+assert(not c:extinguish(p,part) and data.Money==400)
+c.tools[p].Parent=p.Character
+assert(c:extinguish(p,part) and destroyed==1 and data.Money==415 and rewards==1)
+assert(not c:extinguish(p,part) and data.Money==415)
+local D='''+module("HotelDoors")+r'''
+local a={Model={},Closed={Base={Position=v(1,0,0)}}}
+local b={Model={},Closed={Base={Position=v(7,0,0)}}}
+local candidates={b,a}
+assert(D.choose(candidates,{},v(0,0,0))==a)
+assert(D.choose(candidates,{[a.Model]=true},v(0,0,0))==nil)
+assert(D.choose(candidates,{},v(6,0,0),b.Model)==b)
+assert(D.choose(candidates,{},v(0,0,0),b.Model)==nil)
+print("PASS: extinguisher range, direction, obstruction and no duplicate/unequipped reward; physical door proximity and one-to-one matching")
+''')
+load(r'''
+local function obj(name,cls,kids,attributes)
+    local o={Name=name,ClassName=cls,Children=kids or {},Attrs=attributes or {}}
+    function o:IsA(c) return c==self.ClassName or c=="BasePart" and self.ClassName=="Part" end
+    function o:GetChildren() return self.Children end
+    function o:GetAttribute(k) return self.Attrs[k] end
+    function o:FindFirstChildWhichIsA(cls,recursive)
+        for _,child in ipairs(self.Children) do
+            if child:IsA(cls) then return child end
+            if recursive then local result=child:FindFirstChildWhichIsA(cls,true) if result then return result end end
+        end
+    end
+    return o
+end
+game={GetService=function()return {}end}
+local K='''+module("LaserKitSetup")+r'''
+local gun=obj("Laser Rifle","Model",{obj("barrel","Part")})
+local pistol=obj("Pistol","Tool",{obj("Handle","Part")})
+local group=obj("Laser Weapons pack","Model",{gun,pistol})
+local found=K.candidates({group},false)
+assert(#found==2 and found[1]==gun and found[2]==pistol)
+local strange=obj("Mk IV","Model",{obj("Shape","Part")},{WCE_WeaponKind="Laser"})
+assert(K.candidates({strange},true)[1]==strange)
+local a=obj("kit_laser_101_102","StringValue",nil,{WCE_SourceAssetId=119516335440824,WholesaleBase=120}) a.Value="Laser Rifle"
+local b=obj("kit_laser_201_202","StringValue",nil,{WCE_SourceAssetId=119516335440824,WholesaleBase=110}) b.Value="Pistol"
+local counterfeit=obj("kit_laser_999_999","StringValue",nil,{WCE_SourceAssetId=1}) counterfeit.Value="Wrong"
+local folder=obj("LaserPackCatalog","Folder",{a,b,counterfeit})
+script={Parent={FindFirstChild=function(_,n)if n=="LaserPackCatalog" then return folder end end,WaitForChild=function(_,n)return n end}}
+require=function() return {} end
+local c=assert(load('''+literal(lower((ROOT/"src/shared/Config.lua").read_text()))+r'''))()
+assert(c.Items[a.Name].Category=="Laser" and c.Items[b.Name].GearKind=="Laser" and c.Items[a.Name].Template==a.Name)
+assert(c.Items[a.Name].Permit=="lasers" and c.Items[a.Name].ShopPrice==120 and c.Items[a.Name].LongDisplay and c.Items[a.Name].LaserKit)
+assert(not c.Items[counterfeit.Name] and c.Permits.lasers.Requires=="medieval_weapons")
+-- Real permit, category planning and commit rather than just catalog flags.
+local rules='''+module("StandRules")+r'''
+local tuning='''+module("CrowdTuning")+r'''
+script={Parent={Util="util",CounterAccess="counter",CrowdTuning="tuning",StandRules="rules"}}
+require=function(n)
+    if n=="util" then return {str=function(s)return type(s)=="string"end,integer=function(n,lo,hi)return type(n)=="number" and n>=lo and n<=hi and n%1==0 end}
+    elseif n=="rules" then return rules elseif n=="tuning" then return tuning else return {} end
+end
+local Permits='''+module("Permits")+r'''
+local Shops='''+module("Shops")+r'''
+local p={} local d={Money=2000,Inventory={},Permits={}}
+local ctx={config=c,profiles={get=function()return d end},notice=function()end,state=function()end,assetReady=function(item)return item.LaserKit end}
+ctx.permits=setmetatable({ctx=ctx,sessions={}},Permits)
+local shops=setmetatable({ctx=ctx,sessions={}},Shops)
+assert(not shops:plan(p,d,nil,"Laser",5))
+assert(not ctx.permits:apply(p,"lasers",true) and d.Money==2000)
+d.Permits.medieval_weapons="Granted"
+assert(ctx.permits:apply(p,"lasers",true) and d.Permits.lasers=="Pending")
+assert(not shops:plan(p,d,nil,"Laser",5))
+assert(ctx.permits:panelSuccess(p,"lasers"))
+assert(d.Permits.lasers=="Granted" and ctx.permits:canSell(d,a.Name))
+local plan=assert(shops:plan(p,d,nil,"Laser",5))
+assert(plan.Units==5 and plan.Variants==2)
+assert(not shops:commit(p,d,plan,"wrong"))
+assert(shops:commit(p,d,plan,plan.Key))
+assert(d.Inventory[a.Name]+d.Inventory[b.Name]==5 and d.Money==1850-plan.Cost)
+local stand={Listings={}}
+assert(not rules.block(c,stand,a.Name))
+stand.Listings[a.Name]={Quantity=1}
+assert(not rules.block(c,stand,b.Name) and rules.categories(c,stand).Laser==1)
+print("PASS: pack wrapper separated; exact provenance catalog; permit prerequisite, pending certification, granted category wholesale, validated mixed purchase and stand listing category")
+''')
+load(r'''
+local root={AssemblyLinearVelocity={Magnitude=16}}
+local hum={Health=100,Sit=false,FloorMaterial="Concrete"}
+local p={Character={FindFirstChildOfClass=function()return hum end,FindFirstChild=function()return root end}}
+script={Parent={Util="util"}}
+require=function()return {isDown=function()return false end}end
+Enum={Material={Air="Air"}}
+local R='''+module("RigChoice")+r'''
+local r=R.new({profiles={get=function()return {}end}})
+assert(r:allowed(p,false))
+hum.FloorMaterial="Air";assert(not r:allowed(p,false))
+hum.FloorMaterial="Concrete";hum.Sit=true;assert(not r:allowed(p,false))
+hum.Sit=false;r.ctx.jobs={shifts={[p]={}}};assert(not r:allowed(p,false))
+print("PASS: moving grounded rig switch permitted; midair/seated/active shift blocked")
+''')
+load(r'''
+local root={Position={},CFrame={ToObjectSpace=function()return 1 end}}
+local hum={Sit=false}
+local p={Character={GetPivot=function()return 1 end,PivotTo=function(self,t)self.Moved=t end}}
+local other={}
+local room={Owner=p,Inside={}}
+local notices,arrived,reset=0,0,0
+script={Parent={Util="util"}}
+require=function()return {root=function()return root,hum end,isDown=function()return false end} end
+local tnow=100
+os.clock=function()return tnow end
+local T='''+module("Travel")+r'''
+local ctx={config={TravelCooldown=8},profiles={get=function(_,p)return p and {} end},
+    hotel={assignments={},status=function()end},notice=function()notices=notices+1 end,
+    send=function(_,_,kind,id)assert(kind=="TravelResult") arrived=arrived+1 end,
+    ragdolls={resetFall=function()reset=reset+1 end}}
+local t=T.new(ctx)
+function t:clearPosition(player,marker,room) return marker and 42 end
+function t:candidates(id) return {{}} end
+assert(not t:go(p,"arbitrary position") and not t:go(p,"Hotel") and arrived==0)
+ctx.hotel.assignments[p]={Owner=other,Inside={}}
+assert(not t:go(p,"Hotel") and arrived==0)
+ctx.hotel.assignments[p]=room
+assert(t:go(p,"Hotel") and arrived==1 and reset==1 and p.Character.Moved==42)
+assert(not t:go(p,"DealersDen"))
+tnow=109 ctx.jobs={shifts={[p]={}}}
+assert(not t:go(p,"DealersDen"))
+ctx.jobs.shifts[p]=nil
+assert(t:go(p,"PanelRoom1") and arrived==2)
+t:remove(p)
+assert(t.last[p]==nil)
+print("PASS: only whitelisted travel, own claimed room only, cooldown and active-job gate, successful arrival and fall-state reset")
+''')
 lib.lua_close(st)

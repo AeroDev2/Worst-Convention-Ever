@@ -1,10 +1,12 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.6
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.8
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local player=Players.LocalPlayer
+local TweenService=game:GetService("TweenService")
 local shared=ReplicatedStorage:WaitForChild("WCE")
+if not game:IsLoaded() then game.Loaded:Wait() end
 local config=require(shared:WaitForChild("Config"))
 local remote=shared:WaitForChild("Gameplay")
 local state={Money=0,OwnsHotel=false,Inventory={},Permits={},PeerEnabled=false}
@@ -133,19 +135,39 @@ end
 local function layout(o,gap)
     return make("UIListLayout",o,{Padding=UDim.new(0,gap or 6),SortOrder=Enum.SortOrder.LayoutOrder})
 end
-local gui=make("ScreenGui",player:WaitForChild("PlayerGui"),{Name="WorstConventionEver",ResetOnSpawn=false,
-    DisplayOrder=15,IgnoreGuiInset=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
-local hud=make("Frame",gui,{Position=UDim2.fromOffset(12,12),Size=UDim2.new(0.7,0,0,190),
-    BackgroundColor3=colors.Bg,BackgroundTransparency=0.07})
-make("UISizeConstraint",hud,{MaxSize=Vector2.new(294,190)})
-corner(hud) pad(hud,10) layout(hud,3)
-local walletRow=make("Frame",hud,{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1})
-local cash=label(walletRow,"Account loading…",28,21,colors.Green)
-cash.TextWrapped=false cash.Size=UDim2.new(1,0,1,0)
-local earnings=label(walletRow,"",28,16,colors.Green)
-earnings.Visible=false earnings.Font=Enum.Font.GothamBold
-earnings.Size=UDim2.new(.45,0,1,0)
-make("UIStroke",earnings,{Color=Color3.new(0,0,0),Thickness=1.2,Transparency=.18})
+-- Static controls normally arrive from StarterGui. The dynamic panels below
+-- continue to create their own data-driven contents.
+local playerGui=player:WaitForChild("PlayerGui")
+local template=require(shared:WaitForChild("HUDTemplate"))
+local gui=playerGui:WaitForChild("WorstConventionEver",2)
+if not template.valid(gui) then
+    if gui and gui:IsA("ScreenGui") then gui.Enabled=false end
+    gui=template.create(playerGui,gui and "WCE_HUDFallback" or "WorstConventionEver")
+    warn("[WCE HUD] Using fallback; run WorldSetup.hud() in Edit mode and keep the named controls intact.")
+end
+local dock=gui:WaitForChild("Dock")
+local hud=dock:WaitForChild("HUD")
+local arrow=dock:WaitForChild("CollapseArrow")
+local walletRow=hud:WaitForChild("WalletRow")
+local cash=walletRow:WaitForChild("Cash")
+local earnings=walletRow:WaitForChild("Earnings")
+local hudCollapsed=false
+local openPosition=dock.Position
+local slide
+local function slideTarget()
+    return hudCollapsed and UDim2.new(1,dock.AbsoluteSize.X,openPosition.Y.Scale,openPosition.Y.Offset) or openPosition
+end
+arrow.Activated:Connect(function()
+    hudCollapsed=not hudCollapsed
+    if slide then slide:Cancel() end
+    arrow.Text=hudCollapsed and "‹" or "›"
+    slide=TweenService:Create(dock,TweenInfo.new(.24,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{Position=slideTarget()})
+    slide:Play()
+    if guideRefresh then guideRefresh() end
+end)
+dock:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    if hudCollapsed then if slide then slide:Cancel() end dock.Position=slideTarget() end
+end)
 local earnedTotal,earningsUntil=0,0
 local function showEarnings(delta)
     if delta<=0 then return end
@@ -161,25 +183,17 @@ local function placeEarnings()
 end
 cash:GetPropertyChangedSignal("TextBounds"):Connect(placeEarnings)
 walletRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeEarnings)
-local clock=label(hud,"Convention time —",22,15,colors.Accent)
-local room=label(hud,"Hotel —",30,14,colors.Muted)
-local menuRow=make("Frame",hud,{Size=UDim2.new(1,0,0,39),BackgroundTransparency=1})
-local inventoryButton=button(menuRow,"Inventory",nil)
-inventoryButton.Size=UDim2.new(.37,-3,1,0)
-inventoryButton.TextSize=13
-local panelsButton=button(menuRow,"Panels [P]",nil)
-panelsButton.Size=UDim2.new(.30,-4,1,0) panelsButton.Position=UDim2.new(.37,2,0,0)
-local businessButton=button(menuRow,"Business",nil)
-businessButton.Size=UDim2.new(.33,-3,1,0) businessButton.Position=UDim2.new(.67,3,0,0)
-businessButton.TextSize=13
-panelsButton.TextSize=13
-local links=make("Frame",hud,{Size=UDim2.new(1,0,0,34),BackgroundTransparency=1})
-local guideButton=make("TextButton",links,{Size=UDim2.new(0.58,-3,1,0),Text="Make money",TextColor3=colors.Ink,
-    TextSize=14,Font=Enum.Font.GothamBold,BackgroundColor3=colors.Surface})
-corner(guideButton)
-local attendanceButton=make("TextButton",links,{Position=UDim2.new(0.58,3,0,0),Size=UDim2.new(0.42,-3,1,0),
-    Text="Attendance",TextColor3=colors.Ink,TextSize=13,Font=Enum.Font.GothamBold,BackgroundColor3=colors.Surface})
-corner(attendanceButton)
+local clock=hud:WaitForChild("Clock")
+local room=hud:WaitForChild("Room")
+local menuRow=hud:WaitForChild("MenuRow")
+local inventoryButton=menuRow:WaitForChild("Inventory")
+local panelsButton=menuRow:WaitForChild("Panels")
+local businessButton=menuRow:WaitForChild("Business")
+local links=hud:WaitForChild("Links")
+local guideButton=links:WaitForChild("Guide")
+local attendanceButton=links:WaitForChild("Attendance")
+local footer=hud:WaitForChild("Footer")
+local travelButton=footer:WaitForChild("Travel")
 if not config.Welcome.Enabled then guideButton.Visible=false attendanceButton.Position=UDim2.new() attendanceButton.Size=UDim2.fromScale(1,1) end
 local guideCard=make("Frame",gui,{Position=UDim2.fromOffset(12,210),Size=UDim2.new(0.7,0,0,151),
     BackgroundColor3=colors.Bg,BackgroundTransparency=0.12,Visible=false})
@@ -192,11 +206,11 @@ guideText.TextScaled=true
 make("UITextSizeConstraint",guideText,{MinTextSize=11,MaxTextSize=14})
 local function fitGuide()
     local v=gui.AbsoluteSize
-    if v.Y<410 and v.X>=545 then
-        guideCard.AnchorPoint=Vector2.new(1,0) guideCard.Position=UDim2.new(1,-12,0,12)
-        guideCard.Size=UDim2.fromOffset(math.min(294,math.max(190,v.X-330)),151)
+    if v.X>=545 then
+        guideCard.AnchorPoint=Vector2.new(0,0) guideCard.Position=UDim2.fromOffset(12,64)
+        guideCard.Size=UDim2.fromOffset(math.min(294,math.max(190,v.X-340)),151)
     else
-        guideCard.AnchorPoint=Vector2.zero guideCard.Position=UDim2.fromOffset(12,math.min(210,math.max(12,v.Y-165)))
+        guideCard.AnchorPoint=Vector2.zero guideCard.Position=UDim2.fromOffset(12,math.max(64,math.min(dock.AbsoluteSize.Y+22,v.Y-165)))
         guideCard.Size=UDim2.new(0.7,0,0,151)
     end
 end
@@ -234,9 +248,9 @@ local function notice(message,event)
         if id==toastId then toast.Visible=false end
     end)
 end
-local announcement=make("TextLabel",gui,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,172),
+local announcement=make("TextLabel",gui,{AnchorPoint=Vector2.new(0,0),Position=UDim2.fromOffset(12,12),
     Size=UDim2.new(0.55,0,0,45),BackgroundTransparency=1,TextColor3=colors.Accent,TextStrokeColor3=Color3.new(0,0,0),
-    TextStrokeTransparency=0.22,TextSize=12,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right,
+    TextStrokeTransparency=0.22,TextSize=12,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,
     TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.GothamMedium,Visible=false,ZIndex=40})
 make("UISizeConstraint",announcement,{MaxSize=Vector2.new(275,45)})
 local announcements={}
@@ -358,7 +372,7 @@ end
 local guideTarget
 guideRefresh=function()
     local g=guideData
-    local show=g and guideShow and not panel.Visible and not activeRound and config.Welcome.Enabled
+    local show=g and guideShow and not hudCollapsed and not panel.Visible and not activeRound and config.Welcome.Enabled
     guideCard.Visible=show==true
     local target=show and not g.Paused and g.Step>0 and g.Step<4 and g.Target or nil
     if target~=guideTarget then
@@ -676,16 +690,13 @@ local function refreshRig()
     if not view.RigPending then view.RigButton.Text=view.Rig and ("Rig: "..view.Rig.." ↔") or "Rig —" end
     view.RigButton.Visible=not panel.Visible
 end
-view.RigButton=compactButton(gui,"Rig —",function()
+view.RigButton=footer:WaitForChild("Rig")
+view.RigButton.Activated:Connect(function()
     if view.RigPending or not loaded or not view.Rig then return end
     view.RigPending=true view.RigSerial=(view.RigSerial or 0)+1 local serial=view.RigSerial view.RigButton.Text="Switching…"
     remote:FireServer("RigToggle",view.Rig=="R6" and "R15" or "R6")
     task.delay(20,function() if view.RigPending and view.RigSerial==serial then view.RigPending=false refreshRig() end end)
 end)
-view.RigButton.AnchorPoint=Vector2.new(1,0)
-view.RigButton.Position=UDim2.new(1,-12,0,12)
-view.RigButton.Size=UDim2.fromOffset(99,28)
-view.RigButton.TextSize=12
 player.CharacterAdded:Connect(function(char)
     task.spawn(function()
         char:WaitForChild("Humanoid",8)
@@ -987,6 +998,13 @@ render=function()
         button(content,"Apply for permits / certification",function() open("Permits",{}) end)
         button(content,"Manage my dealer stand",function() view.BoothDetails=false boothRestocking=false remote:FireServer("OpenOwnedStand") end)
         label(content,"Claim or rent a table in the dealers den. Manage it from here after claiming.",45,13,colors.Muted)
+    elseif current=="Travel" then
+        header.Text="Fast travel"
+        button(content,state.Room and ("My hotel room • "..state.Room) or "My hotel room • check in first",function() remote:FireServer("FastTravel","Hotel") end,state.Room~=nil and state.Room~=false)
+        for _,destination in ipairs({{"DealersDen","Dealers den"},{"PanelRoom1","Panel room 1"},{"PanelRoom2","Panel room 2"}}) do
+            local id=destination[1]
+            button(content,destination[2],function() remote:FireServer("FastTravel",id) end)
+        end
     elseif current=="GuideGoals" then
         header.Text="What do you want to do next?"
         label(content,"This is only a suggestion. You can change direction whenever you like.",59,15,colors.Muted)
@@ -1848,6 +1866,10 @@ render=function()
 
     end
 end
+travelButton.Activated:Connect(function()
+    if not loaded or activeRound then return end
+    if current=="Travel" then closePanel() else open("Travel",{}) end
+end)
 inventoryButton.Activated:Connect(function()
     if not loaded then notice("Your account is loading.") return end
     if current=="PanelRound" and activeRound then notice("Finish your demonstration first.") return end
@@ -2005,7 +2027,7 @@ remote.OnClientEvent:Connect(function(kind,data)
         state=data loaded=true updateHUD() placeEarnings()
         if current=="Booth" then
             if not boothEditing then render() end
-        elseif current=="Inventory" or current=="Dealer" or current=="Trade" or current=="Permits" or current=="Shop" or current=="RobuxShop" or current=="PanelHost" then render() end
+        elseif current=="Inventory" or current=="Dealer" or current=="Trade" or current=="Permits" or current=="Shop" or current=="RobuxShop" or current=="PanelHost" or current=="Travel" then render() end
     elseif kind=="PanelRoomContext" then
         view.RoomContext=data.Id and data or nil
     elseif kind=="PanelAttending" then
@@ -2017,6 +2039,8 @@ remote.OnClientEvent:Connect(function(kind,data)
             local changed=roomSignature(panelData)~=roomSignature(data)
             panelData=data if changed then render() end
         end
+    elseif kind=="TravelResult" then
+        if current=="Travel" then closePanel() end
     elseif kind=="RigStatus" then
         view.RigPending=data.Busy==true
         if view.RigPending then view.RigButton.Text="Switching…" else refreshRig() end

@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.7
+-- Worst Convention Ever | v1.1.8
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.7.1",
+    Version = "v1.1.8",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -40,6 +40,7 @@ local C = {
     RoomCheckInterval = 0.5,
     HotelAccess = {MaxTrusted=20, MaxInvites=12, InviteSeconds=120, ControlSeconds=300},
     Decor = {Grid=0.5, MaxPlaced=48, MaxIndex=200, MaxTemplateParts=64, EditSeconds=300},
+    TravelCooldown=8,
     DefaultRig = "R6", -- also set the place Avatar Settings to R6 for the first native spawn
     Avatar = {MirrorSeconds=180, Slots={"Hat","Shirt","Pants"}, BodyColors={
         mint={Name="Questionable Mint",R=112,G=209,B=163},
@@ -216,7 +217,7 @@ local C = {
         FirstDelay = 45,
         MinDelay = 65, MaxDelay = 125,
         FireDuration = 95, MaxFires = 4, FireRadius = 9, FireDamage = 5,
-        ExtinguishReward = 15,
+        ExtinguishReward = 15, SprayRange=16, SprayPulses=3,
         FloodDuration = 42, FloodDamage = 3,
         EarthquakeDuration = 13, EarthquakeImpulse = 16,
     },
@@ -257,6 +258,25 @@ if weaponOK and type(weaponKit)=="table" then
             C.Items[id]={Name=entry.Name,Category="Weapon",Permit="medieval_weapons",GearKind=entry.Kind,
                 WeaponKit=true,AssetId=927060151,Template=id,ShopPrice=prices[entry.Kind],SellPrice=prices[entry.Kind],
                 DisplayLimit=1,LongDisplay=true}
+        end
+    end
+end
+-- The exact laser pack is imported in Studio Edit mode. Its persistent
+-- StringValue catalog is map-owned, so Rojo never overwrites builder imports.
+local laserOK,laserCatalog=pcall(function() return script.Parent:FindFirstChild("LaserPackCatalog") end)
+if laserOK and laserCatalog then
+    local n=0
+    for _,entry in ipairs(laserCatalog:GetChildren()) do
+        if n>=24 then break end
+        local id=entry.Name
+        if entry:IsA("StringValue") and id:match("^kit_laser_%d+_%d+$") and #entry.Value>0 and #entry.Value<=120
+            and entry:GetAttribute("WCE_SourceAssetId")==119516335440824 and not C.Items[id] then
+            local price=entry:GetAttribute("WholesaleBase")
+            if type(price)~="number" or price~=price then price=110 end
+            price=math.clamp(math.floor(price),95,160)
+            C.Items[id]={Name=entry.Value,Category="Laser",Permit="lasers",GearKind="Laser",LaserKit=true,
+                AssetId=119516335440824,Template=id,ShopPrice=price,SellPrice=math.floor(price*.82),DisplayLimit=1,LongDisplay=true}
+            n+=1
         end
     end
 end
