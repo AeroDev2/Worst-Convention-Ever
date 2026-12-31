@@ -1,29 +1,32 @@
--- v1.1.23 | ReplicatedFirst: do not require ordinary replicated modules here.
+-- v1.1.24 | ReplicatedFirst: do not require ordinary replicated modules here.
 -- Milestones are observed, never time-simulated. This GUI is initial-join only.
 local Players=game:GetService("Players")
 local First=game:GetService("ReplicatedFirst")
 local RS=game:GetService("ReplicatedStorage")
 local Tween=game:GetService("TweenService")
 local Run=game:GetService("RunService")
-local player=Players.LocalPlayer
-while not player do task.wait() player=Players.LocalPlayer end
-local playerGui=player:WaitForChild("PlayerGui")
 local started=os.clock()
 
+-- Prepare a tiny, opaque, asset-free cover before waiting for PlayerGui.
+-- A normal Frame does not depend on a CanvasGroup render texture. The
+-- client engine must create PlayerGui before any ScreenGui can be drawn.
 local gui=Instance.new("ScreenGui")
 gui.Name="WCE_Loading" gui.ResetOnSpawn=false gui.IgnoreGuiInset=true
 gui.DisplayOrder=10000
 pcall(function() gui.ScreenInsets=Enum.ScreenInsets.None end)
-local background=Instance.new("CanvasGroup")
+local background=Instance.new("Frame")
 background.Name="Backdrop" background.Size=UDim2.fromScale(1,1)
 background.BackgroundColor3=Color3.fromRGB(17,17,23)
+background.BackgroundTransparency=0
 background.BorderSizePixel=0 background.Active=true background.Parent=gui
-local shade=Instance.new("Frame")
-shade.Name="Shade" shade.Size=UDim2.fromScale(1,1) shade.BorderSizePixel=0
-shade.BackgroundColor3=Color3.new(1,1,1) shade.Parent=background
-local gradient=Instance.new("UIGradient")
-gradient.Color=ColorSequence.new(Color3.fromRGB(29,27,38),Color3.fromRGB(11,12,17))
-gradient.Rotation=120 gradient.Parent=shade
+
+local player=Players.LocalPlayer
+while not player do task.wait() player=Players.LocalPlayer end
+local playerGui=player:WaitForChild("PlayerGui")
+gui.Parent=playerGui -- the dark cover is available at the first possible UI frame
+print(string.format("[WCE Startup] Opaque loading cover v1.1.24 mounted after %.2fs.",os.clock()-started))
+
+-- Build the remaining lightweight text and progress bar after mounting.
 local content=Instance.new("Frame")
 content.Name="Content" content.AnchorPoint=Vector2.new(.5,.5)
 content.Position=UDim2.fromScale(.5,.5) content.Size=UDim2.new(.82,0,0,218)
@@ -54,10 +57,13 @@ local percent=label("Percent","5%",157,24,13,accent,Enum.Font.GothamMedium)
 percent.TextXAlignment=Enum.TextXAlignment.Right
 local hint=label("Detail","",184,52,13,muted,Enum.Font.Gotham)
 hint.TextYAlignment=Enum.TextYAlignment.Top
-gui.Parent=playerGui
--- Replace Roblox's default screen only once our opaque screen exists.
+-- Let at least one rendered frame pass with the custom cover installed
+-- before removing the engine loading screen. Never wait for map assets.
+Run.RenderStepped:Wait()
+Run.RenderStepped:Wait()
+if gui.Parent~=playerGui then return end
 First:RemoveDefaultLoadingScreen()
-print("[WCE Startup] Loading screen v1.1.23 visible.")
+print("[WCE Startup] Loading screen v1.1.24 visible.")
 
 local function progress(loaded,boot,join,hud,synced,character)
     -- 5: screen created. 20: initial replication. 20: four server phases.
@@ -103,7 +109,17 @@ while gui.Parent and player.Parent==Players do
         status.Text="Ready"
         print("[WCE Startup] Loading screen complete.")
         task.wait(.22)
-        Tween:Create(background,TweenInfo.new(.40,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{GroupTransparency=1}):Play()
+        -- Fade ordinary GUI objects in place; no offscreen CanvasGroup is
+        -- necessary for the cover or transition.
+        local info=TweenInfo.new(.40,Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+        Tween:Create(background,info,{BackgroundTransparency=1}):Play()
+        for _,obj in ipairs(background:GetDescendants()) do
+            if obj:IsA("TextLabel") then
+                Tween:Create(obj,info,{TextTransparency=1}):Play()
+            elseif obj:IsA("Frame") and obj.BackgroundTransparency<1 then
+                Tween:Create(obj,info,{BackgroundTransparency=1}):Play()
+            end
+        end
         task.wait(.42)
         gui:Destroy()
         break

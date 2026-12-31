@@ -1842,4 +1842,54 @@ assert(#selected==2 and selected[1]==byKey.Extra1 and selected[2]==byKey.Extra2)
 assert(install()==5 and #models==5 and clones==2 and placements==2 and #selected==2)
 print("PASS: five-slot installer reuses existing art including missing provenance; selects both extras; rerun neither duplicates nor moves models")
 ''')
+
+# v1.1.24: execute the first-render handoff with fake GUI and render services.
+# The cover exists before the PlayerGui wait and is mounted before its content;
+# the default Roblox screen is removed only after render frames.
+loading=(ROOT/"src/first/WCE_Loading.client.lua").read_text()
+prefix=loading[:loading.index("local function progress(")]
+load(r'''
+local playerGui={Name="PlayerGui"}
+local created={}
+local player={}
+local root,cover
+local waited,frames,removed=0,0,false
+local function instance(cls)
+    local o={Class=cls}
+    function o:Clone()return instance(cls)end
+    created[#created+1]=o
+    if cls=="ScreenGui" then root=o end
+    if cls=="Frame" and not cover then cover=o end
+    if cls=="TextLabel" then assert(root.Parent==playerGui,"cover must already be visible")end
+    assert(cls~="CanvasGroup","avoid offscreen render texture for earliest cover")
+    return o
+end
+function player:WaitForChild(n)
+    assert(n=="PlayerGui" and root and cover and cover.Parent==root)
+    assert(cover.BackgroundTransparency==0 and root.Parent==nil)
+    waited=waited+1
+    return playerGui
+end
+local service={Players={LocalPlayer=player},ReplicatedFirst={},ReplicatedStorage={},TweenService={},RunService={RenderStepped={}}}
+function service.RunService.RenderStepped:Wait()
+    frames=frames+1
+    assert(root.Parent==playerGui and cover.BackgroundTransparency==0 and not removed)
+end
+function service.ReplicatedFirst:RemoveDefaultLoadingScreen()
+    assert(waited==1 and frames==2 and root.Parent==playerGui)
+    removed=true
+end
+local env=setmetatable({game={GetService=function(_,n)return service[n]end},
+    Instance={new=instance},Color3={fromRGB=function(...)return {...}end},
+    Vector2={new=function(...)return {...}end},UDim={new=function(...)return {...}end},
+    UDim2={fromScale=function(...)return {...}end,fromOffset=function(...)return {...}end,new=function(...)return {...}end},
+    Enum={ScreenInsets={None=1},Font={GothamBold=1,GothamMedium=2,Gotham=3},
+        TextXAlignment={Left=1,Right=2},TextYAlignment={Top=1}},
+    os={clock=function()return 0 end},print=function()end},{__index=_G})
+assert(load('''+literal(lower(prefix))+r''',"loading cover","t",env))()
+assert(removed and frames==2 and cover.Class=="Frame")
+print("PASS: early opaque frame created before PlayerGui, mounted before content, engine screen removed after rendering handoff")
+''')
+assert 'GroupTransparency=1' not in loading
+assert 'Tween:Create(background,info,{BackgroundTransparency=1})' in loading
 lib.lua_close(st)

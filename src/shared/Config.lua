@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.23
+-- Worst Convention Ever | v1.1.24
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.23",
+    Version = "v1.1.24",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
