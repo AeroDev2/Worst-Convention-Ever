@@ -69,7 +69,7 @@ function B.new(ctx)
                 title.TextScaled=true title.Font=Enum.Font.GothamBold title.Text=kind=="Local" and "ATTENDEES HERE" or (kind=="Global" and "ALL-TIME ATTENDANCE" or "THIS WEEK • UTC")
                 title.Parent=frame
                 local label=Instance.new("TextLabel") label.Size=UDim2.new(1,-16,0.81,-8) label.Position=UDim2.new(0,8,0.18,0)
-                label.BackgroundTransparency=1 label.TextColor3=Color3.fromRGB(235,233,243)
+                label.BackgroundTransparency=1 label.TextColor3=Color3.fromRGB(255,255,220)
                 label.TextScaled=true label.TextWrapped=false label.TextXAlignment=Enum.TextXAlignment.Left
                 label.TextYAlignment=Enum.TextYAlignment.Top label.Font=Enum.Font.GothamMedium
                 label.Text="Waiting for attendees…" label.Parent=frame
@@ -129,12 +129,13 @@ function B:send(p)
     local d=self.ctx.profiles:get(p)
     if not d then return end
     local a=d.Attendance
-    local daily=a.Day==D.day(os.time()) and a.DaySeconds or 0
+    local now=os.time()
+    local daily=a.Day==D.day(now) and a.DaySeconds or 0
     local week=a.Week==D.week(os.time()) and a.WeekSeconds or 0
     local title=a.Days>=100 and "Practically a Resident" or a.Days>=30 and "Convention Regular"
         or a.Days>=7 and "Questionable Dedication" or a.Days>=2 and "Returning Customer" or "Attendee"
     self.ctx:send(p,"Attendance",{Total=a.Total,Week=week,Days=a.Days,Title=title,Daily=math.min(daily,self.cfg.QualifySeconds),
-        Qualify=self.cfg.QualifySeconds,Qualified=a.LastQualified==D.day(os.time()),
+        Qualify=self.cfg.QualifySeconds,Qualified=a.LastQualified==D.day(now),Return=D.returnStatus(d,self.ctx.config,now),
         Active=self.live[p] and self.live[p].Active or false})
 end
 function B:sample(p,r,now,wall)
@@ -159,6 +160,13 @@ function B:sample(p,r,now,wall)
         if r.Active and elapsed>0 then
             local newDay=D.active(d,wall,elapsed,self.cfg.QualifySeconds)
             if newDay then self.ctx:notice(p,"Attendance recorded! "..d.Attendance.Days.." qualifying days.") end
+        end
+        local fresh,paid=D.returnReward(d,self.ctx.config,wall)
+        if fresh or paid>0 then
+            self.ctx:state(p)
+            if fresh then
+                self.ctx:notice(p,"Return streak: "..d.Attendance.ReturnStreak.." visits!"..(paid>0 and "  +$"..paid or ""))
+            elseif paid>0 then self.ctx:notice(p,"Return reward: +$"..paid) end
         end
         -- Deferred rewards retry even at a later visit; same snapshot as claims.
         local gifts=D.grant(d,self.ctx.config)

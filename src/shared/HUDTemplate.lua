@@ -3,7 +3,7 @@
 local H={}
 local bg=Color3.fromRGB(29,27,39)
 local surface=Color3.fromRGB(44,41,56)
-local ink=Color3.fromRGB(255,255,200)
+local ink=Color3.fromRGB(255,255,220)
 local muted=Color3.fromRGB(188,184,199)
 local accent=Color3.fromRGB(251,191,65)
 local green=Color3.fromRGB(106,225,145)
@@ -119,13 +119,13 @@ function H.create(parent,name)
     local cash=label(wallet,"Cash","Account loading…",28,21,green) cash.TextWrapped=false cash.Size=UDim2.fromScale(1,1)
     local earnings=label(wallet,"Earnings","",28,16,green)
     earnings.Visible=false earnings.Font=Enum.Font.GothamBold earnings.Size=UDim2.new(.45,0,1,0)
-    new("UIStroke",earnings,"Stroke",{Color=Color3.new(0,0,0),Thickness=1.2,Transparency=.18})
+    new("UIStroke",earnings,"Stroke",{Color=Color3.fromRGB(30,0,30),Thickness=1.2,Transparency=.18})
     label(hud,"Clock","09:00  •  Dealers open",22,15,accent,2)
     label(hud,"Room","Hotel not purchased",30,14,muted,3)
     local menu=row(hud,"MenuRow",39,4)
     button(menu,"Inventory","Inventory",0,.37) button(menu,"Panels","Panels [P]",.37,.30) button(menu,"Business","Business",.67,.33)
     local links=row(hud,"Links",34,5)
-    button(links,"Guide","Tutorial",0,.58,14) button(links,"Attendance","Attendance",.58,.42)
+    button(links,"Guide","Tutorial",0,.58,14) button(links,"Attendance","Rewards",.58,.42)
     local footer=row(hud,"Footer",30,6)
     button(footer,"Travel","Travel",0,.61,14) button(footer,"Rig","Rig: R6 ↔",.61,.39,12)
     local tab=new("TextButton",dock,"CollapseArrow",{Position=UDim2.new(1,0,0,4),Size=UDim2.fromOffset(29,31),
@@ -136,7 +136,7 @@ function H.create(parent,name)
     gui.WalletDock.BackgroundTransparency=1
     cash.Font=Enum.Font.GothamMedium
     pcall(function() cash.FontFace=Font.new("rbxasset://fonts/families/GothamSSm.json",Enum.FontWeight.SemiBold) end)
-    new("UIStroke",cash,"Stroke",{Color=Color3.new(0,0,0),Thickness=1.5,Transparency=.10})
+    new("UIStroke",cash,"Stroke",{Color=Color3.fromRGB(30,0,30),Thickness=1.5,Transparency=.10})
     gui.Parent=parent
     return gui
 end

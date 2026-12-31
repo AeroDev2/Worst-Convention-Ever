@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.27
+-- Worst Convention Ever | bootstrap v1.1.28
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.27 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.27" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.28 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.28" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -619,6 +619,25 @@ task.spawn(function()
     end
 end)
 print("[WCE] " .. Config.Version .. " started. Persistent profiles: " .. tostring(ctx.profiles.persistent))
+-- World UI in WCEMap (including imported leaderboard surfaces) can still
+-- contain legacy colors. Palette work is isolated from profile startup.
+task.defer(function()
+    local ok,err=pcall(function()
+        local theme=require(shared.UITheme)
+        for _,obj in ipairs(base:GetDescendants()) do
+            if obj:IsA("SurfaceGui") or obj:IsA("BillboardGui") then theme.normalize(obj) end
+        end
+        base.DescendantAdded:Connect(function(obj)
+            if obj:IsA("SurfaceGui") or obj:IsA("BillboardGui") then
+                task.defer(function() if obj.Parent then theme.normalize(obj) end end)
+            elseif (obj:IsA("GuiObject") or obj:IsA("UIStroke") or obj:IsA("UIGradient"))
+                and (obj:FindFirstAncestorWhichIsA("SurfaceGui") or obj:FindFirstAncestorWhichIsA("BillboardGui")) then
+                theme.normalizeObject(obj)
+            end
+        end)
+    end)
+    if not ok then U.warn("World UI palette: "..tostring(err)) end
+end)
 -- Lights are independent of account bootstrap and never replace map assets during Play.
 task.defer(function()
     local ok,err=pcall(function() require(script.Parent.CeilingLights).start(Config.CeilingLights) end)

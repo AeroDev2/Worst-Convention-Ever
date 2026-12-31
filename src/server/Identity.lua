@@ -17,7 +17,7 @@ end
 local function label(parent,name,pos,size,text,color,fontsize)
     local l=Instance.new("TextLabel")
     l.Name=name l.Position=pos l.Size=size l.BackgroundTransparency=1
-    l.Text=text l.RichText=false l.TextColor3=color l.TextStrokeTransparency=0.35
+    l.Text=text l.RichText=false l.TextColor3=color l.TextStrokeColor3=Color3.fromRGB(30,0,30) l.TextStrokeTransparency=0.35
     l.TextSize=fontsize l.Font=Enum.Font.GothamBold
     l.TextTruncate=Enum.TextTruncate.AtEnd
     l.Parent=parent
@@ -120,7 +120,7 @@ function I:refresh(model)
         gui.Adornee=head gui.AlwaysOnTop=false gui.LightInfluence=0
         gui.Size=UDim2.fromOffset(180,24)
         gui:SetAttribute("WCE_Kind",kind)
-        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),title,Color3.fromRGB(238,249,255),15)
+        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),title,Color3.fromRGB(255,255,220),15)
         gui.Parent=model
     end
     gui.MaxDistance=player and self.cfg.PlayerDistance or self.cfg.NPCDistance

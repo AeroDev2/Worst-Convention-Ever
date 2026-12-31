@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.28 return rewards and signature UI](docs/v1.1.28.md) — forgiving streak calendar, shared cream/plum UI palette, larger broad-side item previews, hover names and an actual hotbar drag preview.
+
 [v1.1.27 ceiling fixtures and compact HUD](docs/v1.1.27.md) — Edit-mode light replacement, automatic night lighting, lower music mix, authored wallet recovery, square close-up inventory and movable menu controls.
 
 [v1.1.26 menu input hotfix](docs/v1.1.26.md) — direct menu callbacks, dedicated inventory shortcut, editable StarterGui topbar, and basic inventory recovery.

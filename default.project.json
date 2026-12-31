@@ -47,6 +47,10 @@
         "AccountInbox": {
           "$path": "src/shared/AccountInbox.lua",
           "$ignoreUnknownInstances": true
+        },
+        "UITheme": {
+          "$path": "src/shared/UITheme.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -455,6 +459,10 @@
         "MenuControls": {
           "$path": "src/client/MenuControls.lua",
           "$ignoreUnknownInstances": true
+        },
+        "ReturnCalendar": {
+          "$path": "src/client/ReturnCalendar.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -475,6 +483,10 @@
       },
       "WCE_InventoryDock": {
         "$path": "src/ui/WCE_InventoryDock.rbxmx",
+        "$ignoreUnknownInstances": true
+      },
+      "WCE_ReturnCalendar": {
+        "$path": "src/ui/WCE_ReturnCalendar.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }

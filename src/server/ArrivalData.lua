@@ -32,7 +32,11 @@ function D.clean(data,old)
     data.Attendance={Total=number(a.Total,0,MAX_SECONDS,0),Week=number(a.Week,0,100000,-1),
         WeekSeconds=number(a.WeekSeconds,0,7*86400,0),Day=number(a.Day,0,1000000,-1),
         DaySeconds=number(a.DaySeconds,0,86400,0),LastQualified=number(a.LastQualified,0,1000000,-1),
-        Days=number(a.Days,0,100000,0),Claims=claims}
+        Days=number(a.Days,0,100000,0),Claims=claims,
+        ReturnStreak=number(a.ReturnStreak,0,100000,0),
+        ReturnBest=number(a.ReturnBest,0,100000,0),
+        ReturnLastDay=number(a.ReturnLastDay,0,1000000,-1),
+        ReturnPending=number(a.ReturnPending,0,MAX_SECONDS,0)}
     data.LastSpillAt=number(old.LastSpillAt,0,MAX_SECONDS,0)
 end
 function D.start(d)
@@ -90,6 +94,51 @@ function D.active(d,now,seconds,qualify)
         return true
     end
     return false
+end
+-- Repeatable return rewards share the authoritative profile and active-day
+-- qualification. Lifetime attendance and one-time milestones remain independent.
+function D.returnReward(d,c,now)
+    local a=d.Attendance
+    local rewards=c.Attendance.ReturnCash
+    if type(rewards)~="table" or #rewards==0 then return false,0 end
+    local today=D.day(now)
+    local last=a.ReturnLastDay or -1
+    local fresh=false
+    if a.LastQualified==today and last<today then
+        local grace=c.Attendance.ReturnGraceDays or 1
+        local previous=a.ReturnStreak or 0
+        local streak=last>=0 and today-last<=grace+1 and previous+1 or 1
+        a.ReturnStreak=math.min(100000,streak)
+        a.ReturnBest=math.max(a.ReturnBest or 0,a.ReturnStreak)
+        a.ReturnLastDay=today
+        local reward=rewards[(a.ReturnStreak-1)%#rewards+1]
+        if U.integer(reward,1,c.MaxMoney) then
+            a.ReturnPending=math.min(MAX_SECONDS,(a.ReturnPending or 0)+reward)
+        end
+        fresh=true
+    end
+    -- The earned visit and pending money are recorded together. A capped
+    -- wallet cannot lose the reward; the balance is paid when space opens.
+    local amount=math.max(0,math.min(a.ReturnPending or 0,c.MaxMoney-d.Money))
+    if amount>0 then
+        d.Money+=amount
+        a.ReturnPending-=amount
+    end
+    return fresh,amount
+end
+function D.returnStatus(d,c,now)
+    local a=d.Attendance
+    local today=D.day(now)
+    local last=a.ReturnLastDay or -1
+    local gap=today-last
+    local grace=c.Attendance.ReturnGraceDays or 1
+    local streak=last>=0 and gap<=grace+1 and (a.ReturnStreak or 0) or 0
+    local recorded=last==today and streak>0
+    local rewards=c.Attendance.ReturnCash or {}
+    local index=#rewards>0 and ((math.max(1,streak+(recorded and 0 or 1))-1)%#rewards+1) or 1
+    return {Streak=streak,Best=a.ReturnBest or 0,Recorded=recorded,Index=index,
+        GraceEnding=last>=0 and gap==grace+1 and streak>0 and not recorded,
+        Pending=a.ReturnPending or 0,Day=today,Rewards=rewards,GraceDays=grace}
 end
 function D.grant(d,c)
     local granted={}

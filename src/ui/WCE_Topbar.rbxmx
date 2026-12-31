@@ -55,9 +55,9 @@
           <string name="Text">⚙</string>
           <float name="TextSize">23</float>
           <Color3 name="TextColor3">
-            <R>1</R>
-            <G>1</G>
-            <B>0.7843137254901961</B>
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
           </Color3>
           <Color3 name="BackgroundColor3">
             <R>0.12941176470588237</R>
@@ -98,9 +98,9 @@
           <string name="Text">⇄</string>
           <float name="TextSize">23</float>
           <Color3 name="TextColor3">
-            <R>1</R>
-            <G>1</G>
-            <B>0.7843137254901961</B>
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
           </Color3>
           <Color3 name="BackgroundColor3">
             <R>0.12941176470588237</R>
@@ -176,9 +176,9 @@
           <string name="Text">R$</string>
           <float name="TextSize">17</float>
           <Color3 name="TextColor3">
-            <R>1</R>
-            <G>1</G>
-            <B>0.7843137254901961</B>
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
           </Color3>
           <Color3 name="BackgroundColor3">
             <R>0.12941176470588237</R>

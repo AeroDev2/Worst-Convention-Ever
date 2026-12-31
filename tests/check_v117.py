@@ -47,7 +47,7 @@ def nodes(node,prefix=()):
     for name,child in node.items():
         if not name.startswith("$"): nodes(child,(*prefix,name))
 nodes(project["tree"])
-assert set(paths.values())==set(files)|{ROOT/"src/ui/WCE_Topbar.rbxmx",ROOT/"src/ui/WCE_InventoryDock.rbxmx"}
+assert set(paths.values())==set(files)|set(ROOT.glob("src/ui/*.rbxmx"))
 assert paths["StarterGui/WCE_Topbar"]==ROOT/"src/ui/WCE_Topbar.rbxmx"
 assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
@@ -2136,4 +2136,82 @@ assert "slot.Holder.LayoutOrder=i" in hotbar and "SelectedScale" in hotbar and "
 assert "CFrame.Angles(0,0,-math.pi/4)" in (ROOT/"src/client/ItemPreview.lua").read_text()
 assert "H.copyWalletStyle" in (ROOT/"src/shared/HUDTemplate.lua").read_text()
 print("PASS: 60% local music master, square item cards, fixed-layout expanding toolbar, diagonal crop, late wallet-style recovery")
+# v1.1.28: test the real persistent reward functions using authoritative dates.
+load(r'''
+local U={integer=function(v,lo,hi)return type(v)=="number" and v==v and v%1==0 and v>=lo and v<=hi end,
+    str=function(v)return type(v)=="string" and #v>0 end}
+script={Parent={Util="util"}} require=function()return U end
+local D='''+module("ArrivalData")+r'''
+local c={MaxMoney=1000,MaxItemCount=10,Items={},Attendance={ReturnCash={15,20,25,30,35,45,70},
+    ReturnGraceDays=1,Rewards={{Key="lifetime",Day=2,Cash=25}}}}
+local day=20000
+local function wall(i)return (day+i)*86400+10 end
+local d={Money=400,Inventory={}}
+D.clean(d,nil)
+assert(d.Attendance.ReturnStreak==0 and d.Attendance.ReturnLastDay==-1)
+local function qualify(i)
+    for _=1,7 do assert(not D.active(d,wall(i),15,120)) end
+    assert(D.active(d,wall(i),15,120))
+    return D.returnReward(d,c,wall(i))
+end
+local fresh,paid=qualify(0)
+assert(fresh and paid==15 and d.Money==415 and d.Attendance.ReturnStreak==1)
+assert(D.returnStatus(d,c,wall(0)).Recorded and D.returnStatus(d,c,wall(0)).Index==1)
+local a,b=D.returnReward(d,c,wall(0))
+assert(not a and b==0 and d.Money==415)
+assert(D.returnStatus(d,c,wall(1)).Index==2)
+assert(D.returnStatus(d,c,wall(2)).GraceEnding and D.returnStatus(d,c,wall(2)).Streak==1)
+fresh,paid=qualify(2) -- missed one day
+assert(fresh and paid==20 and d.Attendance.ReturnStreak==2 and d.Attendance.Days==2)
+assert(#D.grant(d,c)==1 and d.Attendance.Claims.lifetime and #D.grant(d,c)==0)
+assert(D.returnStatus(d,c,wall(5)).Streak==0)
+fresh,paid=qualify(5) -- missed two consecutive days
+assert(fresh and paid==15 and d.Attendance.ReturnStreak==1 and d.Attendance.ReturnBest==2 and d.Attendance.Days==3)
+for i=6,11 do qualify(i) end
+assert(d.Attendance.ReturnStreak==7 and D.returnStatus(d,c,wall(11)).Index==7)
+assert(D.returnStatus(d,c,wall(12)).Index==1)
+d.Money=1000
+fresh,paid=qualify(12)
+assert(fresh and paid==0 and d.Attendance.ReturnPending==15 and d.Attendance.ReturnStreak==8)
+local saved={Attendance=d.Attendance,Guide=d.Guide}
+local copy={Money=1000,Inventory={}}
+D.clean(copy,saved)
+assert(copy.Attendance.ReturnStreak==8 and copy.Attendance.ReturnPending==15)
+copy.Money=990
+fresh,paid=D.returnReward(copy,c,wall(12))
+assert(not fresh and paid==10 and copy.Attendance.ReturnPending==5)
+copy.Money=990
+fresh,paid=D.returnReward(copy,c,wall(12))
+assert(not fresh and paid==5 and copy.Attendance.ReturnPending==0)
+local legacy={Money=400,Inventory={}}
+D.clean(legacy,{Attendance={Days=32,LastQualified=day,Day=day,DaySeconds=120,Claims={lifetime=true}}})
+fresh,paid=D.returnReward(legacy,c,wall(0))
+assert(fresh and paid==15 and legacy.Attendance.Days==32 and legacy.Attendance.Claims.lifetime)
+assert(not D.returnReward(legacy,c,wall(-1)))
+print("PASS: active day qualification, single payout, one missed day grace, reset after two, best/lifetime preservation, cycle rollover, wallet cap & migration")
+''')
+load(r'''
+Color3={fromRGB=function(r,g,b)return {R=r/255,G=g/255,B=b/255}end}
+local T=assert(load('''+literal(lower((ROOT/"src/shared/UITheme.lua").read_text()))+r'''))()
+local function same(c,r,g,b)return c.R==r/255 and c.G==g/255 and c.B==b/255 end
+assert(same(T.White,255,255,220) and same(T.Black,30,0,30))
+for _,v in ipairs({{245,241,237},{255,255,200},{255,255,255},{235,233,243}}) do
+    assert(T.ink(Color3.fromRGB(table.unpack(v)))==T.White)
+end
+assert(T.ink(Color3.fromRGB(0,0,0))==T.Black)
+local green=Color3.fromRGB(106,225,145)
+assert(T.ink(green)==green)
+print("PASS: signature palette normalizes legacy whites/black without recoloring wallet green")
+''')
+calendar=ET.parse(ROOT/"src/ui/WCE_ReturnCalendar.rbxmx").getroot().find("Item")
+assert prop(calendar,"Enabled")=="false" and prop(calendar,"ResetOnSpawn")=="false"
+cal=child(calendar,"ReturnCalendar")
+row=child(cal,"Rewards")
+for i in range(1,8):
+    tile=child(row,"Day"+str(i))
+    for n in ("Day","Amount","Status","Outline"): child(tile,n)
+assert 'PreviewQuarterTurn=true' in (ROOT/"src/shared/Config.lua").read_text()
+assert 'name.Visible=permit' in inventory and 'card.MouseEnter' in inventory
+assert 'WCE_DragItemId' in inventory and 'Name="DragPreviewSlot"' in hotbar and 'Preview.source(id,item,player,shared)' in hotbar
+print("PASS: authored seven-slot return calendar, hover-only item names and shared drag preview path")
 lib.lua_close(st)

@@ -1,4 +1,4 @@
--- WCE v1.1.13 | Native Tools with a lightweight actual-geometry hotbar.
+-- WCE v1.1.28 | Native Tools with a lightweight actual-geometry hotbar.
 -- No copy of CoreGui or fake thumbnail images. If the custom view fails,
 -- return the native Backpack GUI rather than leaving tools inaccessible.
 local Players=game:GetService("Players")
@@ -11,14 +11,16 @@ local config=require(shared:WaitForChild("Config"))
 local cfg=config.Hotbar
 if not cfg or not cfg.Enabled then return end
 local guiParent=player:WaitForChild("PlayerGui")
+local Theme=require(shared:WaitForChild("UITheme"))
 local V=Vector3.new
 local function create(class,parent,props)
     local o=Instance.new(class)
     for k,v in pairs(props or {}) do o[k]=v end
+    Theme.normalizeObject(o)
     o.Parent=parent
     return o
 end
-local Ink=Color3.fromRGB(255,255,200)
+local Ink=Theme.White
 local Accent=Color3.fromRGB(251,191,65)
 local Muted=Color3.fromRGB(188,184,199)
 local gui=create("ScreenGui",guiParent,{Name="WCE_Hotbar",ResetOnSpawn=false,DisplayOrder=10,
@@ -41,10 +43,12 @@ local dragTarget=create("TextLabel",gui,{Name="DragTarget",AnchorPoint=Vector2.n
     Text="Release over toolbar to add",BackgroundColor3=Color3.fromRGB(44,41,56),BackgroundTransparency=.1,
     TextColor3=Accent,TextSize=13,Font=Enum.Font.GothamMedium,Visible=false})
 local tip=create("TextLabel",gui,{Name="ToolName",AnchorPoint=Vector2.new(.5,1),
-    Position=UDim2.new(.5,0,1,-rowHeight-8),Size=UDim2.new(.92,0,0,20),
+    Position=UDim2.new(.5,0,1,-rowHeight-8),Size=UDim2.new(.92,0,0,30),
     BackgroundTransparency=1,TextColor3=Ink,TextStrokeTransparency=.25,TextSize=13,
-    Font=Enum.Font.GothamMedium,TextTruncate=Enum.TextTruncate.AtEnd,Visible=false})
+    Font=Enum.Font.GothamMedium,TextWrapped=true,TextScaled=true,Visible=false})
+create("UITextSizeConstraint",tip,{MinTextSize=9,MaxTextSize=13})
 local ordered,slots={},{}
+local ghost,ghostId
 local connections,characterConnections,backpackConnections={},{},{}
 local backpack,character
 local queued,customReady=false,false
@@ -58,13 +62,15 @@ local function blocked()
     return guiParent:GetAttribute("WCE_HotbarBlocked")==true
 end
 local shownWidth=0
+local Preview=require(script.Parent:WaitForChild("ItemPreview"))
 local function refreshVisibility()
     gui.Enabled=customReady and (#ordered>0 or guiParent:GetAttribute("WCE_InventoryDragging")==true) and not blocked()
     guiParent:SetAttribute("WCE_HotbarWidth",gui.Enabled and shownWidth or 0)
     if not gui.Enabled then tip.Visible=false hovered=nil end
 end
 local function sizeBar()
-    local content=math.max(guiParent:GetAttribute("WCE_InventoryDragging")==true and width or 0,#ordered*width+math.max(0,#ordered-1)*5)+2*gutter
+    local count=#ordered+(ghost and 1 or 0)
+    local content=math.max(guiParent:GetAttribute("WCE_InventoryDragging")==true and width or 0,count*width+math.max(0,count-1)*5)+2*gutter
     -- Reserve space on both sides for the adjacent authored inventory button.
     local available=math.max(width+2*gutter,gui.AbsoluteSize.X-110)
     local w=math.min(content,available)
@@ -74,8 +80,8 @@ local function sizeBar()
     bar.ScrollingEnabled=content>w
     bar.ScrollBarThickness=content>w and 3 or 0
     local dragging=guiParent:GetAttribute("WCE_InventoryDragging")==true
-    dragTarget.Visible=dragging
-    bar.BackgroundTransparency=dragging and .45 or 1
+    dragTarget.Visible=dragging and ghost~=nil
+    bar.BackgroundTransparency=dragging and ghost~=nil and .45 or 1
     bar.BackgroundColor3=Color3.fromRGB(44,41,56)
     if gui.Enabled then guiParent:SetAttribute("WCE_HotbarWidth",shownWidth) end
 end
@@ -85,7 +91,6 @@ local function disconnect(list)
 end
 -- Clone visible geometry only. No source scripts, joints, prompts, sounds,
 -- physical forces, particle emitters or actual Tool are inserted into the UI.
-local Preview=require(script.Parent:WaitForChild("ItemPreview"))
 local function choose(tool)
     if guiParent:GetAttribute("WCE_InventoryOpen")==true then return end
     if not customReady or blocked() or UIS:GetFocusedTextBox() or not tool then return end
@@ -115,25 +120,18 @@ local function buildSlot(tool)
         AutoButtonColor=true,BorderSizePixel=0,Active=true,Selectable=true})
     create("UICorner",b,{CornerRadius=UDim.new(0,8)})
     local stroke=create("UIStroke",b,{Color=Muted,Thickness=1,Transparency=.55})
-    local viewport=create("ViewportFrame",b,{Name="Item",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-21),
+    local viewport=create("ViewportFrame",b,{Name="Item",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),
         BackgroundTransparency=1,Ambient=Color3.fromRGB(205,205,205),LightColor=Color3.fromRGB(255,244,230),
         LightDirection=V(-1,-1,-1),Active=false})
     local number=create("TextLabel",b,{Position=UDim2.fromOffset(5,3),Size=UDim2.fromOffset(16,16),BackgroundTransparency=1,
         Text="",TextColor3=Ink,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3})
-    create("UIStroke",number,{Color=Color3.fromRGB(15,13,20),Thickness=1.5,Transparency=0})
-    local name=create("TextLabel",b,{Position=UDim2.new(0,4,1,-23),Size=UDim2.new(1,-8,0,21),BackgroundTransparency=1,
-        Text=tool.Name,TextColor3=Ink,TextSize=11,Font=Enum.Font.GothamMedium,TextWrapped=true,TextScaled=true,ZIndex=2})
-    create("UITextSizeConstraint",name,{MinTextSize=8,MaxTextSize=11})
-    create("UIStroke",name,{Color=Color3.fromRGB(15,13,20),Thickness=1.2,Transparency=.1})
-    local slot={Holder=holder,Button=b,Stroke=stroke,Number=number,Name=name,View=viewport,Connections={}}
+    create("UIStroke",number,{Color=Theme.Black,Thickness=1.5,Transparency=0})
+    local fallback=create("TextLabel",b,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
+        Text=tool:GetAttribute("WCE_Fists")==true and "✊" or "◇",TextColor3=Ink,TextSize=26,Font=Enum.Font.GothamBold,Visible=false})
+    local slot={Holder=holder,Button=b,Stroke=stroke,Number=number,View=viewport,Connections={}}
     slots[tool]=slot
     local function artwork()
-        viewport:ClearAllChildren() viewport.CurrentCamera=nil
-        name.Position=UDim2.new(0,4,1,-21) name.Size=UDim2.new(1,-8,0,19)
-        local shown=Preview.draw(tool,viewport,width-4,height-21)
-        if not shown then
-            name.Position=UDim2.fromOffset(5,17) name.Size=UDim2.new(1,-10,1,-21)
-        end
+        fallback.Visible=not Preview.draw(tool,viewport,width-4,height-4)
     end
     artwork()
     local artQueued=false
@@ -148,11 +146,45 @@ local function buildSlot(tool)
     table.insert(slot.Connections,b.Activated:Connect(function() choose(tool) end))
     table.insert(slot.Connections,b.MouseEnter:Connect(function() hovered=tool tip.Text=tool.Name tip.Visible=gui.Enabled end))
     table.insert(slot.Connections,b.MouseLeave:Connect(function() if hovered==tool then hovered=nil tip.Visible=false end end))
-    table.insert(slot.Connections,tool:GetPropertyChangedSignal("Name"):Connect(function() name.Text=tool.Name if hovered==tool then tip.Text=tool.Name end end))
+    table.insert(slot.Connections,tool:GetPropertyChangedSignal("Name"):Connect(function() if hovered==tool then tip.Text=tool.Name end end))
     table.insert(slot.Connections,tool:GetPropertyChangedSignal("TextureId"):Connect(scheduleArt))
     table.insert(slot.Connections,tool.DescendantAdded:Connect(scheduleArt))
     table.insert(slot.Connections,tool.DescendantRemoving:Connect(scheduleArt))
     return slot
+end
+-- A drag preview is purely local. The normal GearAdd response still
+-- creates the actual native Tool; a rejected or cancelled drop adds nothing.
+local function refreshGhost()
+    local id=guiParent:GetAttribute("WCE_DragItemId")
+    if guiParent:GetAttribute("WCE_InventoryDragging")~=true then id=nil end
+    local item=type(id)=="string" and config.Items[id]
+    if not item then id=nil end
+    for _,tool in ipairs(ordered) do
+        if tool:GetAttribute("WCE_ItemId")==id then id=nil break end
+    end
+    if ghost and ghostId~=id then ghost:Destroy() ghost=nil ghostId=nil end
+    if id and not ghost then
+        ghost=create("Frame",bar,{Name="DragPreviewSlot",Size=UDim2.fromOffset(width,height),BackgroundTransparency=1,ClipsDescendants=false})
+        ghostId=id
+        local b=create("Frame",ghost,{Name="Preview",Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(31,29,42),BackgroundTransparency=.13,BorderSizePixel=0})
+        create("UICorner",b,{CornerRadius=UDim.new(0,8)})
+        create("UIStroke",b,{Color=Accent,Thickness=2,Transparency=.22})
+        local view=create("ViewportFrame",b,{Name="Item",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),
+            BackgroundTransparency=1,Ambient=Color3.fromRGB(205,205,205),LightColor=Color3.fromRGB(255,244,230),LightDirection=V(-1,-1,-1)})
+        if not Preview.draw(Preview.source(id,item,player,shared),view,width-4,height-4,item) then
+            create("TextLabel",b,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="◇",TextColor3=Ink,TextSize=26})
+        end
+        local n=create("TextLabel",b,{Name="Number",Position=UDim2.fromOffset(5,3),Size=UDim2.fromOffset(16,16),BackgroundTransparency=1,
+            TextColor3=Ink,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3})
+        create("UIStroke",n,{Color=Theme.Black,Thickness=1.5})
+    end
+    if ghost then
+        ghost.LayoutOrder=#ordered+1
+        ghost.Preview.Number.Text=#ordered<10 and tostring((#ordered+1)%10) or ""
+    end
+    sizeBar()
+    if ghost then bar.CanvasPosition=Vector2.new(math.max(0,bar.CanvasSize.X.Offset-bar.AbsoluteSize.X),0) end
+    refreshVisibility()
 end
 local function reconcile()
     local present={}
@@ -190,7 +222,7 @@ local function reconcile()
         slot.Holder.ZIndex=equipped and 5 or 1
         slot.Button.Size=UDim2.fromOffset(equipped and expanded or width,equipped and expanded or height)
     end
-    sizeBar() refreshVisibility()
+    refreshGhost()
 end
 local failed=false
 local function schedule()
@@ -230,7 +262,8 @@ table.insert(connections,player.ChildRemoved:Connect(function(o) if o==backpack 
 table.insert(connections,player.CharacterAdded:Connect(watchCharacter))
 table.insert(connections,player.CharacterRemoving:Connect(function() watchCharacter(nil) end))
 table.insert(connections,guiParent:GetAttributeChangedSignal("WCE_HotbarBlocked"):Connect(refreshVisibility))
-table.insert(connections,guiParent:GetAttributeChangedSignal("WCE_InventoryDragging"):Connect(function() sizeBar() refreshVisibility() end))
+table.insert(connections,guiParent:GetAttributeChangedSignal("WCE_InventoryDragging"):Connect(refreshGhost))
+table.insert(connections,guiParent:GetAttributeChangedSignal("WCE_DragItemId"):Connect(refreshGhost))
 table.insert(connections,gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeBar))
 table.insert(connections,UIS.InputBegan:Connect(function(input,processed)
     if processed or not customReady or blocked() or UIS:GetFocusedTextBox() then return end

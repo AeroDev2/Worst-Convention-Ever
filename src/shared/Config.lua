@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.27
+-- Worst Convention Ever | v1.1.28
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.27",
+    Version = "v1.1.28",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -65,6 +65,8 @@ local C = {
     Welcome = {Enabled=true,SampleItem="normal_shirt",SamplePay=25,IntroCash=15,TargetRadius=90,GuideRefresh=4},
     Attendance = {
         SampleSeconds=5, IdleGrace=90, QualifySeconds=120,
+        -- Repeatable 7-visit streak; one missed UTC day is forgiven.
+        ReturnCash={15,20,25,30,35,45,70}, ReturnGraceDays=1,
         LifetimeStore="WorstConventionEver_ActiveTime_v1",WeeklyStore="WorstConventionEver_WeeklyTime_v1",
         BoardRefresh=60, WriteInterval=5, MaxQueue=128, PageSize=10,
         Rewards={
@@ -197,7 +199,7 @@ local C = {
         classic_sword={Name="Convention-approved Extremely Unapproved Sword",Category="Weapon",GearKind="Sword",SellPrice=55,ShopPrice=75,Template="ClassicSword",Permit="medieval_weapons",AssetId=47433},
         meteor_staff={Name="REVAMP Meteor Staff",Category="Magic",GearKind="Magic",Spell="Meteor",SellPrice=120,ShopPrice=150,Template="MeteorStaff",Permit="magic",AssetId=7009496785,DisplayLimit=1},
         woodland_staff={Name="Staff Of The Woodlands",Category="Magic",GearKind="Magic",Spell="Woodland",SellPrice=100,ShopPrice=125,Template="WoodlandStaff",Permit="magic",AssetId=10452348262,DisplayLimit=1},
-        ice_staff={Name="Staff Of Azure Ever Ice",Category="Magic",GearKind="Magic",Spell="Ice",SellPrice=110,ShopPrice=140,Template="IceStaff",Permit="magic",AssetId=7894228999,DisplayLimit=1},
+        ice_staff={Name="Staff Of Azure Ever Ice",Category="Magic",GearKind="Magic",Spell="Ice",PreviewQuarterTurn=true,SellPrice=110,ShopPrice=140,Template="IceStaff",Permit="magic",AssetId=7894228999,DisplayLimit=1},
         wind_staff={Name="Staff of the Wind",Category="Magic",GearKind="Magic",Spell="Wind",SellPrice=95,ShopPrice=115,Template="WindStaff",Permit="magic",AssetId=2779544337,DisplayLimit=1},
         laser_gun={Name="Laser of Questionable Legality",Category="Laser",GearKind="Laser",SellPrice=78,ShopPrice=105,Template="LaserGun",Permit="lasers",AssetId=10538574949},
         throwable_fish={Name="Aerodynamic Fish",Category="Fish",GearKind="Fish",SellPrice=20,ShopPrice=27,Template="ThrowableFish",Permit="fish",AssetId=70777886126586,DisplayLimit=3},

@@ -12,13 +12,15 @@ I.__index=I
 local bg=Color3.fromRGB(27,25,36)
 local surface=Color3.fromRGB(43,40,54)
 local edge=Color3.fromRGB(76,70,89)
-local ink=Color3.fromRGB(255,255,200)
+local Theme=require(shared:WaitForChild("UITheme"))
+local ink=Theme.White
 local muted=Color3.fromRGB(181,175,192)
 local gold=Color3.fromRGB(251,191,65)
 local green=Color3.fromRGB(106,225,145)
 local function make(class,parent,props)
     local o=Instance.new(class)
     for k,v in pairs(props or {}) do o[k]=v end
+    Theme.normalizeObject(o)
     o.Parent=parent return o
 end
 local function round(o,n) make("UICorner",o,{CornerRadius=UDim.new(0,n or 8)}) end
@@ -51,23 +53,8 @@ local function hit(guiParent,point,object)
     end
     return false
 end
-local function actualTool(id)
-    for _,parent in ipairs({player.Character or player,player:FindFirstChildOfClass("Backpack") or player}) do
-        for _,tool in ipairs(parent:GetChildren()) do
-            if tool:IsA("Tool") and tool:GetAttribute("WCE_ItemId")==id then return tool end
-        end
-    end
-end
 local function source(id,item)
-    local live=actualTool(id)
-    if live then return live end
-    local previews=shared:FindFirstChild("InventoryPreviews")
-    local exact=previews and previews:FindFirstChild(id)
-    if exact then return exact end
-    local assets=shared:FindFirstChild("Assets")
-    local wear=assets and assets:FindFirstChild("Wearables")
-    local display=assets and assets:FindFirstChild("StandDisplays")
-    return wear and wear:FindFirstChild(item.Template or "") or display and (display:FindFirstChild(id) or display:FindFirstChild(item.Template or ""))
+    return Preview.source(id,item,player,shared)
 end
 local function viewport(parent,pos,dim)
     return make("ViewportFrame",parent,{Position=pos,Size=dim,BackgroundTransparency=1,
@@ -158,6 +145,7 @@ end
 function I:cancelDrag()
     self.drag=nil
     if self.ghost then self.ghost:Destroy() self.ghost=nil end
+    self.guiParent:SetAttribute("WCE_DragItemId",nil)
     self.guiParent:SetAttribute("WCE_InventoryDragging",false)
 end
 function I:close()
@@ -191,13 +179,21 @@ function I:move(point)
     if not drag then return end
     if not drag.active and (point-drag.start).Magnitude>=10 then
         drag.active=true
+        local item=config.Items[drag.id]
+        local selected=(self.state.ActiveGear or {}).Selected or {}
+        if item and item.GearKind~="Pet" and (self.state.Equipment or {})[drag.id] and not selected[drag.id] then
+            self.guiParent:SetAttribute("WCE_DragItemId",drag.id)
+        end
         self.guiParent:SetAttribute("WCE_InventoryDragging",true)
         self.ghost=make("ScreenGui",self.guiParent,{Name="WCE_InventoryDrag",ResetOnSpawn=false,DisplayOrder=99,
             ScreenInsets=Enum.ScreenInsets.None,IgnoreGuiInset=true})
-        local card=make("Frame",self.ghost,{Size=UDim2.fromOffset(144,42),BackgroundColor3=surface,BackgroundTransparency=.05,BorderSizePixel=0})
+        local card=make("Frame",self.ghost,{Size=UDim2.fromOffset(68,68),BackgroundColor3=surface,BackgroundTransparency=.15,BorderSizePixel=0})
         round(card)
-        local t=text(card,config.Items[drag.id].Name,12,ink,UDim2.fromOffset(6,0),UDim2.new(1,-12,1,0))
-        t.TextXAlignment=Enum.TextXAlignment.Center
+        local view=viewport(card,UDim2.fromOffset(2,2),UDim2.new(1,-4,1,-4))
+        if not Preview.draw(source(drag.id,item),view,64,64,item) then
+            local t=text(card,item.Category or "Item",13,ink) t.TextXAlignment=Enum.TextXAlignment.Center
+        end
+        make("UIStroke",card,{Color=gold,Thickness=1.5,Transparency=.1})
         drag.ghost=card
     end
     if drag.active and drag.ghost then drag.ghost.Position=UDim2.fromOffset(point.X+14,point.Y+12) end
@@ -345,8 +341,8 @@ function I:cards()
                 local status=text(card,(self.state.Permits or {})[id] or "Not applied",12,gold,UDim2.fromOffset(5,6),UDim2.new(1,-10,0,54))
                 status.TextXAlignment=Enum.TextXAlignment.Center
             else
-                local view=viewport(card,UDim2.fromOffset(2,2),UDim2.new(1,-4,1,-28))
-                local shown=Preview.draw(source(id,item),view,cardWidth-4,height-28,item)
+                local view=viewport(card,UDim2.fromOffset(2,2),UDim2.new(1,-4,1,-4))
+                local shown=Preview.draw(source(id,item),view,cardWidth-4,height-4,item)
                 if not shown then local t=text(card,item.Category or "Item",11,muted,UDim2.fromOffset(5,13),UDim2.new(1,-10,0,40)) t.TextXAlignment=Enum.TextXAlignment.Center end
                 local onbar=((self.state.ActiveGear or {}).Selected or {})[id]
                 local worn=item.WearSlot and (self.state.Equipped or {})[item.WearSlot]==id
@@ -354,12 +350,24 @@ function I:cards()
                 if status then
                     local t=text(card,status,13,(onbar or worn) and green or ink,UDim2.fromOffset(4,3),UDim2.fromOffset(55,17))
                     t.TextXAlignment=Enum.TextXAlignment.Left t.ZIndex=3
-                    make("UIStroke",t,{Color=Color3.fromRGB(15,13,20),Thickness=1.5,Transparency=0})
+                    make("UIStroke",t,{Color=Theme.Black,Thickness=1.5,Transparency=0})
                 end
             end
             local name=text(card,item.Name,11,ink,UDim2.new(0,4,1,-28),UDim2.new(1,-8,0,26))
-            name.TextXAlignment=Enum.TextXAlignment.Center name.TextScaled=true name.ZIndex=2
-            make("UIStroke",name,{Color=Color3.fromRGB(15,13,20),Thickness=1.25,Transparency=.08})
+            name.TextXAlignment=Enum.TextXAlignment.Center name.TextScaled=true name.ZIndex=5
+            name.Visible=permit
+            if not permit then
+                -- Names appear only while hovered/focused; the full square
+                -- belongs to the artwork. The selected detail is accessible.
+                name.BackgroundColor3=Theme.Black name.BackgroundTransparency=.18
+                name.Size=UDim2.new(1,-4,0,32) name.Position=UDim2.new(0,2,1,-34)
+                round(name,4)
+                card.MouseEnter:Connect(function() name.Visible=true end)
+                card.MouseLeave:Connect(function() name.Visible=false end)
+                card.SelectionGained:Connect(function() name.Visible=true end)
+                card.SelectionLost:Connect(function() name.Visible=false end)
+            end
+            make("UIStroke",name,{Color=Theme.Black,Thickness=1.25,Transparency=.08})
             make("UITextSizeConstraint",name,{MinTextSize=7,MaxTextSize=12})
             if permit then
                 card.Activated:Connect(function() self.callbacks.open("Permits") end)

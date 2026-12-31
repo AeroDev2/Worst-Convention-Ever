@@ -1,4 +1,4 @@
--- v1.1.25 | Shared geometry thumbnails for inventory and native Tool hotbar.
+-- v1.1.28 | Shared geometry thumbnails for inventory and native Tool hotbar.
 local config=require(game:GetService("ReplicatedStorage").WCE.Config)
 local cfg=config.Hotbar
 local V=Vector3.new
@@ -11,6 +11,20 @@ local function create(class,parent,props)
 end
 local artClasses={SpecialMesh=true,BlockMesh=true,CylinderMesh=true,FileMesh=true,
     SurfaceAppearance=true,Decal=true,Texture=true}
+function P.source(id,item,player,shared)
+    for _,parent in ipairs({player.Character or player,player:FindFirstChildOfClass("Backpack") or player}) do
+        for _,tool in ipairs(parent:GetChildren()) do
+            if tool:IsA("Tool") and tool:GetAttribute("WCE_ItemId")==id then return tool end
+        end
+    end
+    local previews=shared:FindFirstChild("InventoryPreviews")
+    local exact=previews and previews:FindFirstChild(id)
+    if exact then return exact end
+    local assets=shared:FindFirstChild("Assets")
+    local wear=assets and assets:FindFirstChild("Wearables")
+    local display=assets and assets:FindFirstChild("StandDisplays")
+    return wear and wear:FindFirstChild(item.Template or "") or display and (display:FindFirstChild(id) or display:FindFirstChild(item.Template or ""))
+end
 function P.geometry(tool,viewport,width,height,item)
     local h=tool:FindFirstChild("Handle")
     local reference=h and h:IsA("BasePart") and h.CFrame
@@ -53,8 +67,8 @@ function P.geometry(tool,viewport,width,height,item)
     local itemId=tool:GetAttribute("WCE_ItemId")
     item=item or (itemId and config.Items[itemId])
     kind=item and item.GearKind or kind
-    local axes={{V(1,0,0),dim.X},{V(0,1,0),dim.Y},{V(0,0,1),dim.Z}}
-    table.sort(axes,function(a,b)return a[2]>b[2]end)
+    local axes={{V(1,0,0),dim.X,1},{V(0,1,0),dim.Y,2},{V(0,0,1),dim.Z,3}}
+    table.sort(axes,function(a,b) return a[2]==b[2] and a[3]<b[3] or a[2]>b[2] end)
     local long,side=axes[1][1],axes[2][1]
     local sword=kind=="Sword"
     local staff=kind=="Polearm" or kind=="Magic"
@@ -62,14 +76,33 @@ function P.geometry(tool,viewport,width,height,item)
     local longItem=(sword or staff or gun) and axes[1][2]>2.2 and axes[1][2]>axes[2][2]*1.35
     local basis
     if longItem then
-        -- In native Tool coordinates the handle center/grip is the best
-        -- available direction hint. WCE_PreviewFlip remains an art override.
+        -- Frame the actual geometry in a broad-side plane (long axis +
+        -- widest perpendicular axis). For irregular mesh collision bounds,
+        -- a quarter-turn override selects the alternate face.
         local grip=h and h:IsA("BasePart") and tool:IsA("Tool") and tool.Grip.Position or V(0,0,0)
         if (box.Position-grip):Dot(long)<0 then long=-long end
         if tool:GetAttribute("WCE_PreviewFlip")==true then long=-long end
+        local quarter=tool:GetAttribute("WCE_PreviewQuarterTurn")
+        if quarter==nil then quarter=item and item.PreviewQuarterTurn end
+        if quarter==true then side=axes[3][1] end
         basis=CFrame.fromMatrix(V(0,0,0),side,long)
-    elseif gun then
-        basis=CFrame.fromMatrix(V(0,0,0),long,side)
+    else
+        -- The two largest dimensions form the recognizable broad face.
+        -- Prefer local up on upright objects if it lies in that plane.
+        local up,right=long,side
+        if side.Y~=0 then up,right=side,long end
+        if up.Y==0 and gun then up,right=side,long end
+        if up.Y<0 then up=-up end
+        basis=CFrame.fromMatrix(V(0,0,0),right,up)
+        if tool:GetAttribute("WCE_PreviewQuarterTurn")==true then
+            basis=basis*CFrame.Angles(0,math.pi/2,0)
+        end
+    end
+    -- Optional per-asset yaw is applied in preview space; no Tool grip or
+    -- world geometry is changed. Useful for unusually oriented stock meshes.
+    local yaw=tool:GetAttribute("WCE_PreviewYaw")
+    if type(yaw)=="number" and yaw==yaw and math.abs(yaw)<=360 then
+        basis=basis*CFrame.Angles(0,math.rad(yaw),0)
     end
     if basis then
         for _,part in ipairs(model:GetChildren()) do part.CFrame=basis:ToObjectSpace(part.CFrame) end
@@ -83,8 +116,8 @@ function P.geometry(tool,viewport,width,height,item)
         -- Show the grip end of swords, the head of polearms/magic staffs,
         -- and the muzzle end of long guns. Optical crop, not physical scaling.
         local direction=sword and -1 or 1
-        center+=V(0,dim.Y*.29*direction,0)
-        local segment=dim.Y*.48
+        center+=V(0,dim.Y*.34*direction,0)
+        local segment=dim.Y*.36
         -- Rotate around the optical center so the selected end stays framed.
         local tilt=CFrame.Angles(0,0,-math.pi/4)
         local pivot=CFrame.new(center)
@@ -102,7 +135,8 @@ function P.geometry(tool,viewport,width,height,item)
     local extent=math.max(frameY,frameX/aspect,.10)
     local scale=tool:GetAttribute("WCE_PreviewScale")
     scale=type(scale)=="number" and math.clamp(scale,.5,4) or 1
-    local distance=(extent/(2*math.tan(math.rad(fov/2))*.94)+math.max(0,dim.Z)*.5)*scale
+    local distance=(extent/(2*math.tan(math.rad(fov/2))*1.10)+math.max(0,dim.Z)*.5)*scale
+    distance=math.max(distance,dim.Z*.5+.08)
     local camera=create("Camera",viewport,{FieldOfView=fov,CFrame=CFrame.lookAt(center+V(0,0,distance),center)})
     model.Parent=viewport viewport.CurrentCamera=camera
     return true

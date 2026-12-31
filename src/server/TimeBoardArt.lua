@@ -170,7 +170,7 @@ local function fallback(part,face)
     frame.BackgroundColor3=Color3.fromRGB(30,33,40) frame.BorderSizePixel=0 frame.Parent=gui
     local function label(pos,size,txt)
         local l=Instance.new("TextLabel") l.Position=pos l.Size=size l.BackgroundTransparency=1
-        l.TextColor3=Color3.fromRGB(238,240,245) l.TextScaled=true l.Font=Enum.Font.GothamMedium
+        l.TextColor3=Color3.fromRGB(255,255,220) l.TextScaled=true l.Font=Enum.Font.GothamMedium
         l.Text=txt l.Parent=frame return l
     end
     local title=label(UDim2.fromScale(.02,.015),UDim2.fromScale(.96,.09),"MOST TIME PLAYED")

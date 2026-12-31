@@ -55,9 +55,9 @@
           <string name="Text" />
           <float name="TextSize">23</float>
           <Color3 name="TextColor3">
-            <R>1</R>
-            <G>1</G>
-            <B>0.7843137254901961</B>
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
           </Color3>
           <Color3 name="BackgroundColor3">
             <R>0.12941176470588237</R>
@@ -107,9 +107,9 @@
             <Properties>
               <string name="Name">UIStroke</string>
               <Color3 name="Color">
-                <R>1</R>
-                <G>1</G>
-                <B>0.7843137254901961</B>
+                <R>1.0</R>
+                <G>1.0</G>
+                <B>0.8627450980392157</B>
               </Color3>
               <float name="Thickness">2</float>
             </Properties>
@@ -134,9 +134,9 @@
             <int name="BorderSizePixel">0</int>
             <float name="BackgroundTransparency">0</float>
             <Color3 name="BackgroundColor3">
-              <R>1</R>
-              <G>1</G>
-              <B>0.7843137254901961</B>
+              <R>1.0</R>
+              <G>1.0</G>
+              <B>0.8627450980392157</B>
             </Color3>
           </Properties>
           <Item class="UICorner" referent="RBX00000009">

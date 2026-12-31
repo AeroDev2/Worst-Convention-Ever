@@ -27,7 +27,7 @@ local function sign(p,text)
     gui.Face=Enum.NormalId.Front gui.SizingMode=Enum.SurfaceGuiSizingMode.PixelsPerStud
     gui.PixelsPerStud=80 gui.LightInfluence=0 gui.MaxDistance=30 gui.Parent=p
     local l=Instance.new("TextLabel") l.Size=UDim2.fromScale(1,1)
-    l.BackgroundTransparency=1 l.TextColor3=Color3.fromRGB(239,241,242)
+    l.BackgroundTransparency=1 l.TextColor3=Color3.fromRGB(255,255,220)
     l.Font=Enum.Font.GothamBold l.TextScaled=true l.TextWrapped=true l.Text=text l.Parent=gui
 end
 function P.offsets(count,rise)

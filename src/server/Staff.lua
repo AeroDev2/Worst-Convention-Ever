@@ -70,7 +70,7 @@ function Staff:uniform(model,hum)
     gui.LightInfluence=0 gui.AlwaysOnTop=false gui.MaxDistance=45 gui.Parent=handle
     local text=Instance.new("TextLabel") text.Size=UDim2.fromScale(1,1)
     text.BackgroundTransparency=1 text.Text="STAFF" text.Font=Enum.Font.GothamBlack
-    text.TextColor3=Color3.fromRGB(255,255,200) text.TextStrokeTransparency=.4 text.TextScaled=true text.Parent=gui
+    text.TextColor3=Color3.fromRGB(255,255,220) text.TextStrokeColor3=Color3.fromRGB(30,0,30) text.TextStrokeTransparency=.4 text.TextScaled=true text.Parent=gui
 end
 
 -- Same registration for authored staff and the optional single runtime fallback.

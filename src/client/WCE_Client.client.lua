@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.27
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.28
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.27 | config="..tostring(config.Version))
-if config.Version~="v1.1.27" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.28 | config="..tostring(config.Version))
+if config.Version~="v1.1.28" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -52,9 +52,19 @@ local restockButtons={}
 local drops={}
 local guideData,attendanceData,guideShow,guideMarker,guideRefresh
 local monetizationData
-local colors={Bg=Color3.fromRGB(29,27,39),Surface=Color3.fromRGB(44,41,56),
-    Accent=Color3.fromRGB(251,191,65),Ink=Color3.fromRGB(255,255,200),Muted=Color3.fromRGB(188,184,199),
-    Green=Color3.fromRGB(106,225,145),Red=Color3.fromRGB(255,126,124)}
+local colors
+do
+    local ok,palette=pcall(function() return require(assert(shared:FindFirstChild("UITheme"),"UITheme not synced")) end)
+    if ok then colors=palette
+    else
+        warn("[WCE UI] Palette unavailable; using signature fallback colors.")
+        colors={Bg=Color3.fromRGB(29,27,39),Surface=Color3.fromRGB(44,41,56),
+            Accent=Color3.fromRGB(251,191,65),White=Color3.fromRGB(255,255,220),Black=Color3.fromRGB(30,0,30),
+            Muted=Color3.fromRGB(188,184,199),Green=Color3.fromRGB(106,225,145),Red=Color3.fromRGB(255,126,124),
+            normalize=function() end,normalizeObject=function() end}
+    end
+    colors.Ink=colors.White
+end
 
 local function make(class,parent,props)
     local obj=Instance.new(class)
@@ -62,6 +72,7 @@ local function make(class,parent,props)
     if obj:IsA("GuiObject") and parent and parent:FindFirstChildOfClass("UIListLayout") then
         obj.LayoutOrder=#parent:GetChildren()
     end
+    if obj:IsA("GuiObject") or obj:IsA("UIStroke") or obj:IsA("UIGradient") then colors.normalizeObject(obj) end
     obj.Parent=parent
     return obj
 end
@@ -165,6 +176,7 @@ local gui
 do
 local fallback,hidden
 gui,fallback,hidden=template.claimRuntime(playerGui)
+colors.normalize(gui)
 if fallback then
     warn("[WCE HUD] Using fallback; run WorldSetup.hud() in Edit mode and keep the named controls intact.")
 end
@@ -180,6 +192,7 @@ do
         if applied[child] and not force then return end
         local ok,result=pcall(template.copyWalletStyle,child,gui)
         if ok and result then
+            colors.normalize(gui:WaitForChild("WalletDock"))
             if not applied[child] then print("[WCE HUD] Adopted authored wallet styling from late StarterGui copy.") end
             applied[child]=true
         elseif not ok then warn("[WCE HUD] Wallet styling recovery: "..tostring(result)) end
@@ -258,6 +271,7 @@ local businessButton=menuRow:WaitForChild("Business")
 local links=hud:WaitForChild("Links")
 local guideButton=links:WaitForChild("Guide")
 local attendanceButton=links:WaitForChild("Attendance")
+attendanceButton.Text="Rewards"
 local footer=hud:WaitForChild("Footer")
 local travelButton=footer:WaitForChild("Travel")
 if not config.Welcome.Enabled then guideButton.Visible=false attendanceButton.Position=UDim2.new() attendanceButton.Size=UDim2.fromScale(1,1) end
@@ -307,7 +321,7 @@ local floorNotice=make("TextLabel",gui,{AnchorPoint=Vector2.new(1,1),Position=UD
     Size=UDim2.new(.68,0,0,25),BackgroundTransparency=1,TextColor3=colors.Green,Font=Enum.Font.GothamBold,
     TextSize=13,Visible=false,ZIndex=53,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right})
 make("UISizeConstraint",floorNotice,{MaxSize=Vector2.new(280,25)})
-make("UIStroke",floorNotice,{Color=Color3.new(0,0,0),Thickness=1.6,Transparency=.12})
+make("UIStroke",floorNotice,{Color=Color3.fromRGB(30,0,30),Thickness=1.6,Transparency=.12})
 local floorUntil=0
 local function showFloorCash(amount)
     floorNotice.Text="Floor money  +$"..tostring(amount)
@@ -325,7 +339,7 @@ local function notice(message,event)
     end)
 end
 local announcement=make("TextLabel",gui,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,12),
-    Size=UDim2.new(0.55,0,0,45),BackgroundTransparency=1,TextColor3=colors.Accent,TextStrokeColor3=Color3.new(0,0,0),
+    Size=UDim2.new(0.55,0,0,45),BackgroundTransparency=1,TextColor3=colors.Accent,TextStrokeColor3=Color3.fromRGB(30,0,30),
     TextStrokeTransparency=0.22,TextSize=12,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right,
     TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.GothamMedium,Visible=false,ZIndex=40})
 make("UISizeConstraint",announcement,{MaxSize=Vector2.new(275,45)})
@@ -444,6 +458,10 @@ local function fitPanel()
         panel.AnchorPoint=Vector2.new(.5,1) panel.Position=UDim2.new(.5,0,1,-reserved)
         panel.Size=UDim2.new(.95,0,1,-reserved-8) panelLimit.MaxSize=Vector2.new(920,720)
         panel.BackgroundTransparency=0
+    elseif current=="Attendance" then
+        panel.AnchorPoint=Vector2.new(.5,.5) panel.Position=UDim2.fromScale(.5,.58)
+        panel.Size=UDim2.fromScale(.94,.80) panelLimit.MaxSize=Vector2.new(820,515)
+        panel.BackgroundTransparency=.02
     elseif current=="Booth" then
         if gui.AbsoluteSize.X>=730 then
             panel.AnchorPoint=Vector2.new(1,.5) panel.Position=UDim2.new(1,-12,.53,0)
@@ -1164,6 +1182,27 @@ render=function()
         end
         return
     elseif view.InventoryUI then view.InventoryUI:close() end
+    if current=="Attendance" then
+        header.Text="Return rewards"
+        if not content:FindFirstChild("ReturnCalendar") then clear() end
+        local ok,painted=pcall(function()
+            local library=require(assert(script.Parent:FindFirstChild("ReturnCalendar"),"ReturnCalendar not synced"))
+            local fresh=not content:FindFirstChild("ReturnCalendar")
+            local success=library.render(content,playerGui,panelData or {},config)
+            if success and fresh then
+                label(content,"Lifetime milestones",26,15,colors.Accent)
+                for _,r in ipairs(config.Attendance.Rewards) do
+                    local item=r.Item and config.Items[r.Item]
+                    label(content,"Visit "..r.Day.."  •  "..(r.Cash and ("$"..r.Cash) or (item and item.Name or "Reward")),27,13)
+                end
+                label(content,"Visit 7 & 100  •  Loyalty badges",28,13)
+            end
+            return success
+        end)
+        if ok and painted then return end
+        if not ok then warn("[WCE Rewards] Calendar unavailable: "..tostring(painted)) end
+        -- Older/incomplete Rojo sync: retain the existing attendance page.
+    end
     clear()
     local data=panelData or {}
     if current=="Settings" then
@@ -1202,7 +1241,8 @@ render=function()
             button(content,goal[2],function() remote:FireServer("GuideAction","Choose",id) end)
         end
     elseif current=="Attendance" then
-        header.Text="Convention loyalty program"
+        header.Text="Return rewards"
+        if data.Return then label(content,tostring(data.Return.Streak or 0).." visit streak",36,20,colors.Accent) end
         label(content,"Total active attendance: "..fmtAttendance(data.Total),44,17,colors.Green)
         label(content,"This week: "..fmtAttendance(data.Week),34,15)
         label(content,"Qualified days: "..data.Days.." • "..(data.Title or "Attendee"),44,16,colors.Accent)
@@ -1298,7 +1338,7 @@ render=function()
         for id,palette in pairs(config.Avatar.BodyColors) do
             local b=button(content,palette.Name,function() remote:FireServer("AvatarColor",id) end)
             b.BackgroundColor3=Color3.fromRGB(palette.R,palette.G,palette.B)
-            b.TextColor3=Color3.fromRGB(28,25,34)
+            b.TextColor3=colors.Black
         end
     elseif current=="Elevator" then
         header.Text="Elevator • "..data.Name
@@ -2152,7 +2192,7 @@ do
     local hint=make("TextButton",gui,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.new(.5,0,1,config.Hotbar and config.Hotbar.Enabled and -148 or -114),
         Size=UDim2.new(.75,0,0,34),BackgroundTransparency=1,TextColor3=colors.Ink,Font=Enum.Font.GothamBold,
         TextSize=15,TextWrapped=true,Visible=false,AutoButtonColor=false})
-    make("UIStroke",hint,{Color=Color3.new(0,0,0),Thickness=1.4})
+    make("UIStroke",hint,{Color=Color3.fromRGB(30,0,30),Thickness=1.4})
     local function equipSelected()
         if selected and selected.Parent and not panel.Visible and not activeRound then remote:FireServer(selected:GetAttribute("WCE_DroppedItem") and "DroppedPickup" or "StandPickup",selected) end
     end
