@@ -289,17 +289,17 @@ function NPCs:rageStep(r,now)
     local target=rage.Player
     local root,hum=U.root(target)
     if not root or not ctx.profiles:get(target) or target.Character~=rage.Character or now>=rage.Until
-        or (r.Root.Position-root.Position).Magnitude>c.AttendeeCombat.LoseDistance
         or not self.nav:allows(r,root.Position) or ctx.hotel:anyRoomAt(root.Position)
         or ctx.hotel:anyRoomAt(r.Root.Position) then
         self:calm(r) return false
     end
     r.Hum.WalkSpeed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCChaseSpeed) or c.Panel.NPCChaseSpeed
-    if U.isDown(target.Character) then self:stop(r) return true end
     if ctx.gear then ctx.gear:prepareCombat(r,now) end
     local distance=(r.Root.Position-root.Position).Magnitude
     local punchRange=c.AttendeeCombat.PunchRange
     local attackRange=ctx.gear and ctx.gear:attackRange(r) or punchRange
+    if distance>math.max(c.AttendeeCombat.LoseDistance,attackRange+3) then self:calm(r) return false end
+    if U.isDown(target.Character) then self:stop(r) return true end
     if distance<=attackRange and U.isClear(r.Root.Position,root.Position,{r.Model,target.Character}) then
         self:stop(r)
         if now>=rage.AttackAt then

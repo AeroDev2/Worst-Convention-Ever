@@ -32,6 +32,10 @@
           "$path": "src/shared/HUDTemplate.lua",
           "$ignoreUnknownInstances": true
         },
+        "MusicRules": {
+          "$path": "src/shared/MusicRules.lua",
+          "$ignoreUnknownInstances": true
+        },
         "LookRules": {
           "$path": "src/shared/LookRules.lua",
           "$ignoreUnknownInstances": true
@@ -312,6 +316,10 @@
           "$path": "src/server/TimeBoardArt.lua",
           "$ignoreUnknownInstances": true
         },
+        "MusicSetup": {
+          "$path": "src/server/MusicSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
         "WorldSetup": {
           "$path": "src/server/WorldSetup.lua",
           "$ignoreUnknownInstances": true
@@ -398,6 +406,10 @@
         },
         "WCE_FirstPerson": {
           "$path": "src/client/WCE_FirstPerson.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_RegionalMusic": {
+          "$path": "src/client/WCE_RegionalMusic.client.lua",
           "$ignoreUnknownInstances": true
         },
         "WCE_GunAim": {

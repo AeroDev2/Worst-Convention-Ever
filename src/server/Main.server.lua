@@ -88,10 +88,11 @@ function ctx:state(player)
         if Config.Items[id] then inventory[id]=count end
     end
     local placedCount=0 for _ in pairs(data.Furnishings) do placedCount+=1 end
+    local equipment,wardrobe=Access.partition(data,Config,function(item)
+        return (not self.assetReady or self.assetReady(item)) and (not self.clothing or self.clothing:ready(item))
+    end)
     self:send(player,"State",{Money=data.Money,OwnsHotel=data.OwnsHotel,Room=room and room.Id or nil,
-        Inventory=inventory,Equipment=Access.available(data,Config,function(item)
-            return (not self.assetReady or self.assetReady(item)) and (not self.clothing or self.clothing:ready(item))
-        end),ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
+        Inventory=inventory,Equipment=equipment,Wardrobe=wardrobe,ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
 end
 
 ctx.clothing=ClassicClothing.new(ctx)

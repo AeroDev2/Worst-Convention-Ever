@@ -3,7 +3,9 @@ local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local UIS=game:GetService("UserInputService")
 local player=Players.LocalPlayer
-local remote=RS:WaitForChild("WCE"):WaitForChild("Gameplay")
+local shared=RS:WaitForChild("WCE")
+local remote=shared:WaitForChild("Gameplay")
+local config=require(shared:WaitForChild("Config"))
 local mouse=player:GetMouse()
 local active,serial=nil,0
 local connections={}
@@ -14,7 +16,7 @@ local function stop(tool)
         remote:FireServer("ExtinguisherSpray",false)
     end
 end
-local function target(demo)
+local function target(demo,longRange)
     local camera=workspace.CurrentCamera
     if not camera then return end
     local ray
@@ -22,8 +24,24 @@ local function target(demo)
     else local s=camera.ViewportSize ray=camera:ViewportPointToRay(s.X/2,s.Y/2) end
     local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances={player.Character} params.RespectCanCollide=not demo
-    local hit=workspace:Raycast(ray.Origin,ray.Direction*150,params)
-    return hit and hit.Position or ray.Origin+ray.Direction*150
+    local distance=longRange and config.Projectiles.AimDistance or 150
+    if longRange then
+        params.RespectCanCollide=false
+        local excluded={player.Character}
+        for _=1,24 do
+            params.FilterDescendantsInstances=excluded
+            local hit=workspace:Raycast(ray.Origin,ray.Direction*distance,params)
+            if not hit then break end
+            local obj=hit.Instance
+            local model=obj:FindFirstAncestorOfClass("Model")
+            local actor=model and model:FindFirstChildOfClass("Humanoid")
+            if actor or obj==workspace.Terrain or obj:IsA("BasePart") and obj.CanCollide then return hit.Position end
+            excluded[#excluded+1]=obj
+        end
+        return ray.Origin+ray.Direction*distance
+    end
+    local hit=workspace:Raycast(ray.Origin,ray.Direction*distance,params)
+    return hit and hit.Position or ray.Origin+ray.Direction*distance
 end
 local function bind(tool)
     if not tool:IsA("Tool") or connections[tool] then return end
@@ -39,7 +57,14 @@ local function bind(tool)
             if gui and aim then remote:FireServer("PanelUse",gui:GetAttribute("WCE_PanelId"),gui:GetAttribute("WCE_PanelRound"),aim) end
             return
         end
-        if laser then local aim=target(tool:GetAttribute("WCE_WeaponKind")=="Gun") if aim then remote:FireServer("LaserFire",aim) end return end
+        if laser then
+            local kind=tool:GetAttribute("WCE_WeaponKind")
+            local item=config.Items[tool:GetAttribute("WCE_ItemId") or ""]
+            local ranged=kind=="Gun" or kind=="Laser" or kind=="Magic" and item and item.Spell~="Meteor"
+            local aim=target(kind=="Gun",ranged)
+            if aim then remote:FireServer("LaserFire",aim) end
+            return
+        end
         if active==tool then return end
         stop() active=tool serial+=1 local token=serial
         task.spawn(function()

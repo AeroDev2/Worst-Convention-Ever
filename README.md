@@ -72,3 +72,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.15 merchandise and practical certifications](docs/v1.1.15.md) — preferred/free replacement imports, instant usable inventory, new category permits and physical demonstrations.
 
 [v1.1.18 spills, magic and aiming](docs/v1.1.18.md) — persistent physical spill pickups, collision-triggered meteors, healing grove, wind knockback, live aiming and audience reactions.
+
+[v1.1.19 regional music and ranged gear](docs/v1.1.19.md) — movable spatial speakers, room crossfades and bass leakage, 425-stud ranged weapons, and separate wearable/gear lists.

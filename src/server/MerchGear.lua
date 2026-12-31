@@ -653,9 +653,8 @@ function G:use(r,npcTarget,ambient,aimPoint)
         return true
     end
     if self.ctx.hotel:anyRoomAt(root.Position) then return false end
-    local distances={Sword=6,Polearm=9,Gun=32,Laser=self.ctx.config.Projectiles.LaserRange,Fish=22,Spray=9}
     local spec=(kind=="Laser" or kind=="Magic") and Projectiles.spec(kind=="Magic" and item.Spell or kind,self.ctx.config.Projectiles,self.ctx.config.Gear.LaserDamage)
-    local limit=spec and spec.Range or distances[kind] if not limit then return false end
+    local limit=G.rangeFor(item,self.ctx.config,spec) if not limit then return false end
     local from=root.Position+V(0,.25,0)
     local aim=root.CFrame.LookVector
     if kind=="Gun" or kind=="Laser" or kind=="Magic" then
@@ -700,7 +699,15 @@ function G:use(r,npcTarget,ambient,aimPoint)
         if r.Player then self.ctx:state(r.Player) end
         return true
     end
-    local hit=cast(from,aim*limit,{character})
+    local hit
+    if kind=="Gun" then
+        local excluded={character}
+        for _=1,24 do
+            hit=cast(from,aim*limit,excluded)
+            if not hit or targetModel(hit.Instance) or hit.Instance==workspace.Terrain or hit.Instance.CanCollide then break end
+            excluded[#excluded+1]=hit.Instance hit=nil
+        end
+    else hit=cast(from,aim*limit,{character}) end
     local target=hit and targetModel(hit.Instance)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
@@ -752,12 +759,26 @@ function G:npcSpeed(npc,base)
     end
     return base
 end
+function G.rangeFor(item,cfg,spec)
+    if not item then return end
+    local kind=item.GearKind
+    local p=cfg.Projectiles
+    if kind=="Gun" then return p.GunRange end
+    if kind=="Laser" or kind=="Magic" then
+        local s=spec or Projectiles.spec(kind=="Magic" and item.Spell or kind,p,cfg.Gear.LaserDamage)
+        return s and s.Range
+    end
+    return ({Sword=6,Polearm=9,Fish=22,Spray=9,Grenade=20})[kind]
+end
 function G:attackRange(npc)
     local r=self.npcs[npc]
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
     if item and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then
-        return ({Sword=5.5,Polearm=8,Gun=28,Laser=36,Fish=18,Magic=32,Grenade=20})[item.GearKind] or self.ctx.config.AttendeeCombat.PunchRange
+        local range=G.rangeFor(item,self.ctx.config)
+        -- Keep a small positional allowance for the offset muzzle and aim.
+        local approach=({Sword=5.5,Polearm=8,Fish=18,Grenade=20})[item.GearKind]
+        return approach or range and math.max(1,range-3) or self.ctx.config.AttendeeCombat.PunchRange
     end
     return self.ctx.config.AttendeeCombat.PunchRange
 end

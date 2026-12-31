@@ -808,8 +808,26 @@ p.records[lost]=true p.count=1 p:tick(.1,9)
 assert(p.count==0 and bursts==1)
 local pos,vel=P.advance(v(0,0,0),v(10,10,0),20,.5)
 assert(pos.X==5 and pos.Y==2.5 and vel.Y==0)
+local ranged={LaserSpeed=230,LaserRange=425,MagicRange=425}
+for _,name in ipairs({"Laser","Woodland","Ice","Wind"}) do
+    local spec=P.spec(name,ranged,8)
+    assert(spec.Range>=400 and P.lifetime(name,spec)>spec.Range/spec.Speed)
+end
+assert(P.spec("Meteor",ranged,8).Range==45)
+-- Actual stepped bolt collides over 400 studs away and expires cleanly beyond 425.
+local farBolt=record("Laser")
+farBolt.Spec=P.spec("Laser",ranged,8) farBolt.Position=v(0,0,0) farBolt.Velocity=v(230,0,0)
+farBolt.Distance=0 farBolt.Gravity=0 farBolt.Expires=P.lifetime("Laser",farBolt.Spec)
+farBolt.Part={Parent=workspace,Destroy=function(self)self.Parent=nil end}
+p.records[farBolt]=true p.count=1
+function p:trace(r,delta)
+    if r.Position.X+delta.X>=410 then return {Position=v(410,0,0),Normal=v(-1,0,0)},nil end
+end
+local prev=bursts
+for i=1,25 do p:tick(.1,i*.1) end
+assert(p.count==0 and bursts==prev+1)
 p.count=8 assert(not p:shoot("Laser",v(0,0,0),v(1,0,0),caster,player))
-print("PASS: swept impacts, meteor range boundary descends without explosion, actual collision bursts once, expiration only cleans up, woodland grove, ice and wind knockdown, hotel/PvP/ambient immunity")
+print("PASS: swept impacts beyond 400 studs, range-dependent lifetime, meteor range boundary descends without explosion, actual collision bursts once, expiration only cleans up, woodland grove, ice and wind knockdown, hotel/PvP/ambient immunity")
 ''')
 load(r'''
 local player,profile={}, {Inventory={}}
@@ -1182,6 +1200,11 @@ assert(created==0 and not next(r.Tools))
 assert(data.EquipmentAccess.a and data.EquipmentAccess.pet and not data.EquipmentAccess.b)
 local available=Access.available(data,cfg)
 assert(available.a=="Free" and available.b=="Consumable" and available.gun=="Free" and not available.locked and not available.exclusive)
+local equipment,wardrobe=Access.partition(data,cfg)
+assert(equipment.a=="Free" and equipment.gun=="Free" and equipment.b=="Consumable" and equipment.pet=="Free")
+assert(equipment.hat==nil and wardrobe.hat=="Free" and not wardrobe.a and not equipment.exclusive)
+assert(data.Inventory.hat==4 and Access.canUse(data,cfg,"hat"))
+
 r.Selected.a=true r.Selected.b=true r.Selected.gun=true
 g:sync(p,data)
 assert(created==3 and r.Tools.a.Model.Parent==bag and r.Tools.b.Model.Parent==bag and not r.Tools.gun.Model.CanBeDropped)
@@ -1193,7 +1216,7 @@ r.Tools.a.Model.Parent=bag r.Tools.b.Model.Parent=char g:sync(p,data) assert(r.T
 data.Inventory.b=nil g:sync(p,data) assert(not r.Tools.b and not r.Selected.b and not r.Tool and removed==1)
 r.Selected.a=nil g:sync(p,data) assert(not r.Tools.a and removed==2 and Access.canUse(data,cfg,"a"))
 assert(not Access.canUse(data,cfg,"b"))
-print("PASS: wholesale creates no Tools, explicit reusable personal gear remains after sale, consumables use live stock, permit and exclusive access enforced")
+print("PASS: wholesale creates no Tools, separate wardrobe and equipment state, reusable personal gear remains after sale, consumables use live stock, permit and exclusive access enforced")
 ''')
 load(r'''
 Vector3={new=function()end}
@@ -1287,4 +1310,37 @@ now=103.6 W.update(e,false) assert(not e.ReloadTrack.IsPlaying)
 W.clear(e) assert(e.Disposed and not e.AttackTrack and not e.ReloadTrack and not e.CarryTrack)
 print("PASS: dedicated gun hold/fire/reload tracks, server cooldown unchanged, unequip/reequip and cleanup")
 ''')
+# v1.1.19: room priority, movement, realistic EQ, smoothing and range.
+load(r'''
+local R=assert(load('''+literal(lower((ROOT/"src/shared/MusicRules.lua").read_text()))+r'''))()
+local function v(x,y,z) return {X=x,Y=y,Z=z} end
+local function box(x,y,z,sx,sy,sz)
+    return {Parent=true,Size=v(sx,sy,sz),
+        CFrame={PointToObjectSpace=function(_,q)return v(q.X-x,q.Y-y,q.Z-z)end},
+        GetAttribute=function()return nil end}
+end
+local hall=box(0,0,0,50,14,30)
+local panel=box(16,0,0,10,14,10)
+local upstairs=box(0,15,0,50,14,30)
+local rooms={{Part=hall,Key="Hall",Priority=0},{Part=panel,Key="Panel",Priority=20},{Part=upstairs,Key="Upstairs",Priority=0}}
+assert(R.roomAt(rooms,v(0,0,0))=="Hall")
+assert(R.roomAt(rooms,v(16,0,0))=="Panel")
+assert(R.roomAt(rooms,v(0,15,0))=="Upstairs")
+assert(R.roomAt(rooms,v(40,0,0))==nil)
+-- Changing the speaker position changes its room without changing its registration.
+local cfg={MaxDistance=115,LeakDistance=65,AdjacentVolume=.2,AdjacentLow=-2,AdjacentMid=-17,AdjacentHigh=-34}
+local g,l,m,h=R.mix(cfg,10,true,0)
+assert(g==1 and l==0 and m==0 and h==0)
+local leak,lo,mid,hi=R.mix(cfg,10,false,0)
+assert(leak>0 and leak<.2 and lo>mid and mid>hi)
+local through,bl,bm,bh=R.mix(cfg,10,true,1)
+assert(through==leak and bl==lo and bm==mid and bh==hi)
+local partial=R.mix(cfg,10,true,1/3)
+assert(partial>leak and partial<1)
+assert(R.mix(cfg,70,false,0)==0 and R.mix(cfg,115,true,0)==0)
+local a=R.approach(1,leak,.1,.48)
+assert(a<1 and a>leak and R.approach(a,leak,.1,.48)<a)
+print("PASS: oriented room classification, priority and vertical separation, moved emitters, silence at distance, wall bass preservation and continuous crossfade")
+''')
+
 lib.lua_close(st)

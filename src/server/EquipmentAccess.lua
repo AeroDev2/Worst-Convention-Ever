@@ -21,6 +21,16 @@ function E.canUse(data,c,id)
     return not (item.EarlyReward or item.AttendanceReward or item.AvatarReplica) and
         (item.Permit and data.Permits[item.Permit]=="Granted" or not item.Permit and item.WearSlot~=nil)
 end
+function E.partition(data,c,ready)
+    local equipment,wardrobe={},{}
+    for id,item in pairs(c.Items) do
+        if (item.WearSlot or item.GearKind) and E.canUse(data,c,id) and (not ready or ready(item)) then
+            if item.WearSlot then wardrobe[id]="Free"
+            elseif item.GearKind then equipment[id]=E.consumable(item) and "Consumable" or "Free" end
+        end
+    end
+    return equipment,wardrobe
+end
 function E.available(data,c,ready)
     local result={}
     for id,item in pairs(c.Items) do

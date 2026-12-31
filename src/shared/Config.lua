@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.18",
+    Version = "v1.1.19",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -229,7 +229,10 @@ local C = {
         AttackSeconds=.54,HitSeconds=.30},
     AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
     Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
-    Projectiles={MaxActive=48,MaxRange=55,LaserSpeed=85,LaserRange=45},
+    Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500},
+    Music={MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
+        DefaultVolume=.65, MinDistance=14, MaxDistance=115, LeakDistance=65,
+        AdjacentVolume=.20, AdjacentLow=-2, AdjacentMid=-17, AdjacentHigh=-34},
     Gear = {MaxPersonalSlots=8, SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {
         Fire={Id=516449725,Volume=0.32,Range=45,Loop=true},

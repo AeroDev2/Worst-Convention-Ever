@@ -52,6 +52,22 @@ function W.adminReport()
     assertEdit()
     return require(script.Parent.AdminSetup).report()
 end
+function W.music(ids)
+    assertEdit()
+    return require(script.Parent.MusicSetup).install(ids)
+end
+function W.setMusicTrack(key,id)
+    assertEdit()
+    return require(script.Parent.MusicSetup).setTrack(key,id)
+end
+function W.useSelectedMusicSpeaker(key,id)
+    assertEdit()
+    return require(script.Parent.MusicSetup).useSelected(key,id)
+end
+function W.useSelectedMusicRooms()
+    assertEdit()
+    return require(script.Parent.MusicSetup).useSelectedRooms()
+end
 function W.gunAnimations()
     assertEdit()
     return require(script.Parent.GunAnimationSetup).import()

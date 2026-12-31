@@ -12,13 +12,20 @@ local V=Vector3.new
 -- trails and pressure-free visual explosions, not executable Toolbox scripts.
 P.Spells={
     Meteor={Speed=37,Range=45,Damage=16,Radius=10,Cooldown=3.8,Arc=48,Color={255,107,34},Size=1.55},
-    Woodland={Speed=47,Range=40,Damage=4,Grove=5,Heal=5,Cooldown=2.5,Color={86,231,83},Size=.85},
-    Ice={Speed=54,Range=44,Damage=10,Freeze=2,Cooldown=3,Color={115,209,255},Size=.8},
-    Wind={Speed=64,Range=42,Damage=7,Push=52,Cooldown=2.2,Color={211,242,255},Size=1.25},
+    Woodland={Speed=170,Range=425,Damage=4,Grove=5,Heal=5,Cooldown=2.5,Color={86,231,83},Size=.85},
+    Ice={Speed=195,Range=425,Damage=10,Freeze=2,Cooldown=3,Color={115,209,255},Size=.8},
+    Wind={Speed=215,Range=425,Damage=7,Push=52,Cooldown=2.2,Color={211,242,255},Size=1.25},
 }
 function P.spec(kind,cfg,damage)
     if kind=="Laser" then return {Speed=cfg.LaserSpeed,Range=cfg.LaserRange,Damage=damage,Cooldown=.72,Color={59,248,226},Size=.18} end
-    return P.Spells[kind]
+    local spell=P.Spells[kind]
+    if not spell or kind=="Meteor" or not cfg.MagicRange then return spell end
+    local copy={} for k,v in pairs(spell) do copy[k]=v end
+    copy.Range=cfg.MagicRange
+    return copy
+end
+function P.lifetime(kind,spec)
+    return kind=="Meteor" and 6 or spec.Range/spec.Speed+1.5
 end
 function P.advance(pos,vel,gravity,dt)
     return pos+vel*dt+V(0,-gravity*dt*dt/2,0),vel+V(0,-gravity*dt,0)
@@ -102,7 +109,7 @@ function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
     end
     self.count+=1
     local rec={Part=bolt,Kind=kind,Spec=cfg,Position=from,Velocity=velocity,Gravity=gravity,Distance=0,
-        Expires=os.clock()+(kind=="Meteor" and 6 or math.min(3,cfg.Range/cfg.Speed+1)),Character=character,Player=player,Target=target,Ambient=ambient}
+        Expires=os.clock()+P.lifetime(kind,cfg),Character=character,Player=player,Target=target,Ambient=ambient}
     self.records[rec]=true
     return true
 end
