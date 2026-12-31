@@ -1352,9 +1352,12 @@ assert(#catalog==8)
 local names={}
 for _,song in ipairs(catalog) do
     assert(not names[song.Name] and R.validDuration(song.Duration))
-    assert(not song.Name:find("Arcade") and not song.Id) names[song.Name]=true
+    assert(not song.Name:find("Arcade") and R.assetId(song.Id)) names[song.Name]=true
 end
-assert(names["Button Room Song"] and names["Wub Wub"] and names["Elevating I Think"])
+assert(#catalog.PreviousTitles==8 and catalog.PreviousTitles[1]=="Button Room Song")
+assert(names["Paparazzi (a)"] and names["Coin Bonus (a)"] and names["Shiny Life A"])
+local expected={9042125220,9044702906,9044539308,1843011547,1837768444,1839918406,1845870546,9046274992}
+for i,song in ipairs(catalog) do assert(tonumber(song.Id)==expected[i]) end
 assert(R.assetId("123456")=="rbxassetid://123456" and not R.assetId(0) and not R.assetId("https://x"))
 assert(not R.validDuration(0) and not R.validDuration(math.huge))
 local tracks={{Id="rbxassetid://1",Duration=3},{Id="rbxassetid://2",Duration=4},
@@ -1384,7 +1387,7 @@ assert(not R.nextSpeaker({},1))
 assert(not R.activeAt({StartAt=10,EndAt=12},9.99))
 assert(R.activeAt({StartAt=10,EndAt=12},10))
 assert(not R.activeAt({StartAt=10,EndAt=12},12))
-print("PASS: eight authored metadata entries; unique shuffled tracks, no repeat at cycle boundaries, single-speaker rotation, deadline")
+print("PASS: eight verified listing IDs; unique shuffled tracks, no repeat at cycle boundaries, single-speaker rotation, deadline")
 -- Execute the actual server loop using fake Roblox objects and a clock.
 math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
 local now=0
@@ -1475,5 +1478,69 @@ assert 'if not state or now>=state.EndAt then remove() return end' in client
 assert 'if rec then rec.Sound:Stop() rec.Sound:Destroy() rec=nil end' in client
 assert 'rec.Sound.TimePosition=elapsed' in client
 print("PASS: client structural single Sound, non-looping playback, shared time resume and hard deadline")
+
+# v1.1.21: exercise the real setup's playlist portion against editable mock
+# instances. Check first install, migration and rerun do not lose authored IDs.
+setup=(ROOT/"src/server/MusicSetup.lua").read_text()
+playlist_setup=setup[setup.index("local function folder("):setup.index("local function findSlot(")] + setup[setup.index("local soundId=Rules.assetId"):setup.index("local function visible(")] + "\nreturn preparePlaylist"
+load(r'''
+local Rules=assert(load('''+literal(lower((ROOT/"src/shared/MusicRules.lua").read_text()))+r'''))()
+local Catalog=assert(load('''+literal(lower((ROOT/"src/shared/MusicCatalog.lua").read_text()))+r'''))()
+local methods={}
+function methods:IsA(c) return self.ClassName==c end
+function methods:GetAttribute(k) return self.Attributes[k] end
+function methods:SetAttribute(k,v) self.Attributes[k]=v end
+function methods:GetChildren()
+    local result={}
+    for _,o in ipairs(self.Children) do result[#result+1]=o end
+    return result
+end
+function methods:FindFirstChild(n)
+    for _,o in ipairs(self.Children) do if o.Name==n then return o end end
+end
+local mt={
+    __index=function(o,k)
+        if k=="Parent" then return rawget(o,"_parent") end
+        return methods[k]
+    end,
+    __newindex=function(o,k,v)
+        if k~="Parent" then rawset(o,k,v) return end
+        local old=rawget(o,"_parent")
+        if old then for i,c in ipairs(old.Children) do if c==o then table.remove(old.Children,i) break end end end
+        rawset(o,"_parent",v)
+        if v then v.Children[#v.Children+1]=o end
+    end
+}
+local Instance={new=function(c)
+    return setmetatable({ClassName=c,Name=c,Children={},Attributes={},SoundId="",Volume=.5,Playing=false},mt)
+end}
+local workspace=Instance.new("Workspace")
+local base=Instance.new("Folder") base.Name="WCEMap" base.Parent=workspace
+local list=Instance.new("Folder") list.Name="MusicPlaylist" list.Parent=base
+local old=Instance.new("Sound") old.Name="Button Room Song" old.SoundId="rbxassetid://999" old.Volume=.21
+old:SetAttribute("DurationSeconds",54.96) old.Parent=list old.Playing=true
+local custom=Instance.new("Sound") custom.Name="Custom track" custom.SoundId="rbxassetid://111"
+custom:SetAttribute("DurationSeconds",60) custom.Parent=list
+local s=Instance.new("Sound") s.Name=Catalog[1].Name s.SoundId="rbxassetid://888"
+s:SetAttribute("DurationSeconds",123) s.Parent=list
+local env=setmetatable({workspace=workspace,Instance=Instance,Rules=Rules,Catalog=Catalog},{__index=_G})
+local prepare=assert(load('''+literal(lower(playlist_setup))+r''',"setup","t",env))()
+local ready,total=prepare()
+assert(ready==9 and total==9)
+assert(old.Parent==list:FindFirstChild("PreviousUploadSlots") and old.SoundId=="rbxassetid://999" and old.Volume==.21)
+assert(not old.Playing and old:GetAttribute("DurationSeconds")==54.96)
+assert(custom.Parent==list and s.SoundId=="rbxassetid://888" and s:GetAttribute("DurationSeconds")==123)
+for i=2,#Catalog do
+    local o=list:FindFirstChild(Catalog[i].Name)
+    assert(o and o.SoundId==Rules.assetId(Catalog[i].Id))
+end
+local cleared=list:FindFirstChild(Catalog[2].Name) cleared.SoundId=""
+old.Parent=list -- explicit restoration is respected after the one-time migration
+ready,total=prepare()
+assert(ready==9 and total==10 and cleared.SoundId=="" and old.Parent==list)
+ready,total=prepare({[Catalog[2].Name]="12345"})
+assert(ready==10 and total==10 and cleared.SoundId=="rbxassetid://12345")
+print("PASS: Creator Store playlist installation, one-time safe archive, custom IDs/durations preserved, repeat setup and explicit override")
+''')
 
 lib.lua_close(st)

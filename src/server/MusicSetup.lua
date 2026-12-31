@@ -1,4 +1,4 @@
--- v1.1.20 | Studio Edit-only. Imported models remain movable map instances.
+-- v1.1.21 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
@@ -62,7 +62,28 @@ local function preparePlaylist(ids)
             assert(id==0 or soundId(id),"Invalid uploaded audio ID for "..name)
         end
     end
-    for _,song in ipairs(Catalog) do entry(parent,song.Name,song.Duration,ids and ids[song.Name]) end
+    local firstMigration=parent:GetAttribute("WCE_StorePlaylistInstalled")~=true
+    for _,song in ipairs(Catalog) do
+        local existingTrack=parent:FindFirstChild(song.Name)
+        local id=ids and ids[song.Name]
+        -- Default IDs for fresh entries; do not overwrite an edited ID,
+        -- cleared ID or disabled track on subsequent installs.
+        if id==nil and (not existingTrack or firstMigration and existingTrack:IsA("Sound")
+            and not soundId(existingTrack.SoundId)) then id=song.Id end
+        entry(parent,song.Name,song.Duration,id)
+    end
+    if firstMigration then
+        local previous
+        for _,title in ipairs(Catalog.PreviousTitles or {}) do
+            local old=parent:FindFirstChild(title)
+            if old and old:IsA("Sound") then
+                previous=previous or folder(parent,"PreviousUploadSlots")
+                old.Playing=false old.Looped=false
+                old.Parent=previous
+            end
+        end
+        parent:SetAttribute("WCE_StorePlaylistInstalled",true)
+    end
     local ready,count=0,0
     for _,obj in ipairs(parent:GetChildren()) do
         if obj:IsA("Sound") then
