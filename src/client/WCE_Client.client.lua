@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.9
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.23
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -6,9 +6,26 @@ local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local player=Players.LocalPlayer
 local TweenService=game:GetService("TweenService")
 local shared=ReplicatedStorage:WaitForChild("WCE")
-if not game:IsLoaded() then game.Loaded:Wait() end
 local config=require(shared:WaitForChild("Config"))
 local remote=shared:WaitForChild("Gameplay")
+local playerGui=player:WaitForChild("PlayerGui")
+if playerGui:GetAttribute("WCE_ClientBooting") then
+    warn("[WCE Startup] Duplicate WCE_Client ignored.")
+    return
+end
+playerGui:SetAttribute("WCE_ClientBooting",true)
+playerGui:SetAttribute("WCE_HUDConnected",false)
+playerGui:SetAttribute("WCE_AccountSynced",false)
+local account=require(shared:WaitForChild("AccountInbox")).new(function(reason)
+    warn("[WCE Startup] Account snapshot could not update the HUD: "..reason)
+end)
+-- Install this listener BEFORE waiting for map replication or building the UI.
+-- Other gameplay messages still use the existing contextual handler below.
+remote.OnClientEvent:Connect(function(kind,data)
+    if kind=="State" then account:receive(data) end
+end)
+print("[WCE Startup] Client receiver connected: "..config.Version)
+if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
 local current, panelData
@@ -137,16 +154,28 @@ local function layout(o,gap)
 end
 -- Static controls normally arrive from StarterGui. The dynamic panels below
 -- continue to create their own data-driven contents.
-local playerGui=player:WaitForChild("PlayerGui")
-playerGui:SetAttribute("WCE_AccountSynced",false)
 local template=require(shared:WaitForChild("HUDTemplate"))
-local gui=playerGui:WaitForChild("WorstConventionEver",2)
-if not template.valid(gui) then
-    if gui and gui:IsA("ScreenGui") then gui.Enabled=false end
-    gui=template.create(playerGui,gui and "WCE_HUDFallback" or "WorstConventionEver")
+-- Give authored StarterGui a chance to arrive; a late copy is suppressed
+-- rather than allowed to cover the already-bound runtime interface.
+if not playerGui:FindFirstChild("WorstConventionEver") then
+    playerGui:WaitForChild("WorstConventionEver",2)
+end
+local gui
+do
+local fallback,hidden
+gui,fallback,hidden=template.claimRuntime(playerGui)
+if fallback then
     warn("[WCE HUD] Using fallback; run WorldSetup.hud() in Edit mode and keep the named controls intact.")
 end
-template.migrate(gui) -- also correct existing saved v1.1.8 HUD copies without overwriting the map
+if hidden>0 then print("[WCE Startup] Suppressed "..hidden.." stale WCE HUD(s).") end
+end
+playerGui.ChildAdded:Connect(function(child)
+    if child~=gui and template.isRuntimeHUD(child) then
+        local count=template.suppressDuplicates(playerGui,gui)
+        if count>0 then print("[WCE Startup] Suppressed a late WCE HUD copy.") end
+        task.defer(function() template.suppressDuplicates(playerGui,gui) end)
+    end
+end)
 local dock=gui:WaitForChild("Dock")
 local hud=dock:WaitForChild("HUD")
 local arrow=dock:WaitForChild("CollapseArrow")
@@ -2101,17 +2130,30 @@ do
         if selected then hint.Text=(UIS.KeyboardEnabled and "[E] " or UIS.GamepadEnabled and "[Y] " or "")..(selected:GetAttribute("WCE_DroppedItem") and "Pick up " or "Equip ")..item.Name end
     end)
 end
-remote.OnClientEvent:Connect(function(kind,data)
-    if kind=="State" then
-        if type(data)~="table" or data.Ready~=true or type(data.Money)~="number"
-            or type(data.Inventory)~="table" or type(data.Permits)~="table" then return end
-        if loaded then showEarnings(data.Money-state.Money) end
-        state=data loaded=true updateHUD() placeEarnings()
+local function applyAccount(data)
+    if gui.Parent~=playerGui or not cash:IsDescendantOf(gui) then return false end
+    local previous=loaded and state.Money or nil
+    state=data
+    loaded=true
+    updateHUD()
+    placeEarnings()
+    if not playerGui:GetAttribute("WCE_AccountSynced") then
         playerGui:SetAttribute("WCE_AccountSynced",true)
+        print("[WCE Startup] Account snapshot applied to "..gui.Name)
+    end
+    -- Contextual rendering and earnings effects are optional. A bad panel
+    -- must not prevent acknowledging an already-updated authoritative wallet.
+    local ok,err=pcall(function()
+        if previous then showEarnings(data.Money-previous) end
         if current=="Booth" then
             if not boothEditing then render() end
         elseif current=="Inventory" or current=="Dealer" or current=="Trade" or current=="Permits" or current=="Shop" or current=="RobuxShop" or current=="PanelHost" or current=="Travel" then render() end
-    elseif kind=="PanelRoomContext" then
+    end)
+    if not ok then warn("[WCE HUD] Account display effect recovered: "..tostring(err)) end
+    return true
+end
+remote.OnClientEvent:Connect(function(kind,data)
+    if kind=="PanelRoomContext" then
         view.RoomContext=data.Id and data or nil
     elseif kind=="PanelAttending" then
         local first=not view.Audience or view.Audience.Id~=data.Id
@@ -2320,14 +2362,40 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 playerGui:SetAttribute("WCE_HUDConnected",true)
--- The first packet can arrive before the account is ready, or a State
--- message can arrive before the lengthy HUD construction is complete.
--- Retry until a valid authoritative State actually reached the interface.
+account:bind(applyAccount)
+print("[WCE Startup] Interface listeners ready: "..config.Version)
+-- Even if an early State was buffered, ask for the other initial UI state
+-- now that all the handlers are installed. Only the client-local receipt
+-- plus server acknowledgement can finish the handshake.
 task.spawn(function()
-    -- Acknowledge only after the authoritative snapshot has actually updated
-    -- this HUD. If the acknowledgement is delayed, keep retrying safely.
-    while not player:GetAttribute("WCE_AccountConfirmed") and player.Parent==Players do
-        remote:FireServer(playerGui:GetAttribute("WCE_AccountSynced") and "ReadyAck" or "Ready")
+    remote:FireServer("Ready")
+    local started=os.clock()
+    local warned=false
+    while player.Parent==Players do
+        account:flush()
+        local action=account:nextAction(playerGui:GetAttribute("WCE_AccountSynced")==true,
+            player:GetAttribute("WCE_AccountConfirmed")==true)
+        if not action then
+            print("[WCE Startup] Account handshake complete.")
+            break
+        end
+        remote:FireServer(action)
+        if not warned and os.clock()-started>=15 then
+            warned=true
+            warn("[WCE Startup] Waiting for "..action.." | server join stage="..tostring(player:GetAttribute("WCE_JoinStage")))
+        end
         task.wait((config.Startup or {}).ReadyRetry or 2)
     end
+end)
+-- Separate watchdog: survive late StarterGui replication and respawn copies.
+task.spawn(function()
+    while player.Parent==Players and gui.Parent==playerGui do
+        local count=template.suppressDuplicates(playerGui,gui)
+        if count>0 then print("[WCE Startup] Suppressed "..count.." additional stale WCE HUD(s).") end
+        if loaded and playerGui:GetAttribute("WCE_AccountSynced") and cash.Text~="$"..tostring(state.Money) then
+            cash.Text="$"..tostring(state.Money)
+        end
+        task.wait(1)
+    end
+    if player.Parent==Players then warn("[WCE Startup] Active HUD was removed unexpectedly.") end
 end)

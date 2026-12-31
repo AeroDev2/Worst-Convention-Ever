@@ -43,6 +43,10 @@
         "LookRules": {
           "$path": "src/shared/LookRules.lua",
           "$ignoreUnknownInstances": true
+        },
+        "AccountInbox": {
+          "$path": "src/shared/AccountInbox.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },

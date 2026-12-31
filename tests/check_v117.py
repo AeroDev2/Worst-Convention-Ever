@@ -422,6 +422,25 @@ dock.AnchorPoint=Vector2.new(.25,0)
 assert(H.collapsePosition(dock,dock.Position).X.Offset==-147)
 dock.Position=UDim2.new(0,24,0,65)
 H.migrate(gui) assert(dock.Position.X.Offset==24 and gui.WalletDock.WalletRow==row)
+-- The existing editable template may have ResetOnSpawn=true, and a
+-- second StarterGui clone can arrive after the active runtime fallback.
+gui.Name="WorstConventionEver" gui.ResetOnSpawn=true gui.Enabled=true
+local stale=node("ScreenGui") stale.Name="WCE_HUDFallback" stale.Enabled=true
+local other=node("ScreenGui") other.Name="UnrelatedUI" other.Enabled=true
+local children={gui,stale,other}
+local parent={GetChildren=function()return children end}
+gui.Parent=parent stale.Parent=parent other.Parent=parent
+local owned,fallback,hidden=H.claimRuntime(parent)
+assert(owned==gui and not fallback and hidden==1)
+assert(gui.Name=="WCE_RuntimeHUD" and gui.ResetOnSpawn==false and gui.Enabled and gui:GetAttribute("WCE_ActiveHUD"))
+assert(not stale.Enabled and other.Enabled)
+local late=node("ScreenGui") late.Name="WorstConventionEver" late.Enabled=true late.Parent=parent
+children[#children+1]=late
+assert(H.suppressDuplicates(parent,gui)==1 and not late.Enabled)
+late.Enabled=true late:SetAttribute("WCE_ActiveHUD",true)
+assert(H.suppressDuplicates(parent,gui)==1 and not late.Enabled and not late:GetAttribute("WCE_ActiveHUD"))
+assert(gui.Enabled and other.Enabled)
+print("PASS: runtime HUD identity survives respawn and rejects late duplicate template while preserving unrelated GUI")
 print("PASS: HUD left-side migration, independent permanent wallet, responsive collapse, idempotent migration")
 ''')
 load(r'''
@@ -1687,6 +1706,13 @@ assert(p.Attr.WCE_JoinStage==3 and n.grants==1 and n.loads==1 and n.states==1)
 assert(ctx.readyPlayers[p] and ctx.joinTickets[p].SnapshotSent)
 add(p)
 assert(snapshot(p) and snapshot(p) and n.states==3 and n.grants==1 and n.loads==1)
+ctx.hotel.status=function()coroutine.yield("slow optional sync")end
+local slow=coroutine.create(function() assert(snapshot(p)) end)
+local ok,detail=coroutine.resume(slow)
+assert(ok and detail=="slow optional sync" and ctx.joinTickets[p].Syncing)
+assert(snapshot(p) and n.states==5) -- critical State still reaches the client
+assert(coroutine.resume(slow) and not ctx.joinTickets[p].Syncing)
+ctx.hotel.status=function()end
 ctx.joinTickets[p].Confirmed=true
 callbacks[1]()
 assert(not p.Kicked and ctx.readyPlayers[p])
@@ -1701,7 +1727,8 @@ print("PASS: real player join isolates optional failures, retries snapshots with
 ''')
 client=(ROOT/"src/client/WCE_Client.client.lua").read_text()
 loading=(ROOT/"src/first/WCE_Loading.client.lua").read_text()
-assert 'remote:FireServer(playerGui:GetAttribute("WCE_AccountSynced") and "ReadyAck" or "Ready")' in client
+assert 'account:nextAction(playerGui:GetAttribute("WCE_AccountSynced")==true,' in client
+assert client.index('if kind=="State" then account:receive(data) end') < client.index('if not game:IsLoaded() then game.Loaded:Wait() end')
 assert 'if action=="ReadyAck" then' in main and 'ticket.Confirmed=true' in main
 assert loading.index("gui.Parent=playerGui") < loading.index("First:RemoveDefaultLoadingScreen()")
 progress_src=loading[loading.index("local function progress("):loading.index("local previous=5")]+"\nreturn progress"
@@ -1721,4 +1748,98 @@ print("PASS: real loading-screen milestones never show 100% without initial repl
 assert 'readZones(workspace:FindFirstChild("Zones"))' in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
 assert 'Key="Extra1"' in setup and 'Key="Extra2"' in setup
 print("PASS: two additional movable Edit-mode slots, new Zones folder recognized; legacy DealerZones retained")
+
+
+
+# v1.1.23: retained initial snapshot, failure recovery, stale acknowledgement.
+load(r'''
+local I=assert(load('''+literal(lower((ROOT/"src/shared/AccountInbox.lua").read_text()))+r'''))()
+local errors=0
+local inbox=I.new(function()errors=errors+1 end)
+local function packet(n)return {Ready=true,Money=n,Inventory={},Permits={}}end
+assert(inbox:nextAction(false,true)=="Ready")
+assert(inbox:receive(packet(400)))
+assert(inbox:receive(packet(480)))
+assert(not inbox:receive({Money=0}) and inbox.Pending.Money==480)
+local amounts={}
+local fail=true
+assert(not inbox:bind(function(data)
+    if fail then error("temporary display issue")end
+    amounts[#amounts+1]=data.Money
+    if data.Money==500 then inbox:receive(packet(501)) end
+    return true
+end))
+assert(not inbox.Applied and errors==1 and inbox.Pending.Money==480)
+assert(not inbox:flush() and errors==1)
+inbox:receive(packet(499)) -- newer state supersedes failed packet
+fail=false
+assert(inbox:flush() and inbox.Applied and amounts[1]==499)
+assert(inbox:nextAction(false,true)=="Ready" and inbox:nextAction(true,false)=="ReadyAck")
+assert(inbox:nextAction(true,true)==nil)
+assert(inbox:receive(packet(500)) and amounts[2]==500 and amounts[3]==501)
+print("PASS: early snapshots retained, newer state wins, application failures retry, stale server acknowledgement cannot suppress local Ready")
+''')
+
+# Exercise actual five-slot installer + candidate-copy selection. No external
+# assets or proprietary models are downloaded by the test.
+setup=(ROOT/"src/server/MusicSetup.lua").read_text()
+slot_src=setup[setup.index("local slots={"):setup.index("local function edit()")]
+install_src=slot_src+setup[setup.index("local function copyInstalled("):setup.index("function S.setTrack(")]+"\nreturn S.install"
+load(r'''
+local world={}
+local models={}
+local byKey={}
+local clones,imports,placements=0,0,0
+local selected
+local function model(name,key,asset)
+    local o={Name=name,Archivable=true,Attr={WCE_MusicKey=key,WCE_SourceAssetId=asset}}
+    function o:IsDescendantOf(w)return self.Parent==w or self.Parent and self.Parent.Parent==w end
+    function o:GetAttribute(k)return self.Attr[k]end
+    function o:SetAttribute(k,v)self.Attr[k]=v end
+    function o:GetFullName()return self.Name end
+    function o:FindFirstChild()return nil end
+    function o:Clone()
+        clones=clones+1
+        local c=model(self.Name)
+        for k,v in pairs(self.Attr) do c.Attr[k]=v end
+        return c
+    end
+    function o:Destroy()self.Parent=nil end
+    return o
+end
+local base={Parent=world}
+local speakers={Parent=world}
+-- No source IDs on two manually adopted originals. Installer must still
+-- reuse the correct original art, not attempt another network download.
+for _,v in ipairs({{"Dealer Den Speaker","Dealers"},{"Panel Room 1 Speaker","Panel",470594308},{"Panel Room 2 Boombox","Lounge"}}) do
+    local m=model(table.unpack(v))
+    m.Parent=speakers
+    models[#models+1]=m byKey[v[2]]=m
+end
+local api={Revision="v1.1.23"}
+local env=setmetatable({S=api,workspace=world,Config={Music={MaxRoomReach=650}},
+    edit=function()end,preparePlaylist=function()return 8,8 end,
+    folder=function(_,name)return name=="MusicSpeakers" and speakers or base end,
+    Tags={GetTagged=function()return models end},
+    existing=function(key)return byKey[key]end,
+    normalize=function(m)return m end,
+    import=function()imports=imports+1 return nil end,
+    place=function(_,m,s)placements=placements+1 m.Placed=true end,
+    configure=function(m,s)
+        m.Attr.WCE_MusicKey=s.Key
+        if not byKey[s.Key] then models[#models+1]=m byKey[s.Key]=m end
+    end,
+    game={GetService=function()return {Set=function(_,list)selected=list end}end},
+    warn=function()end,print=function()end
+},{__index=_G})
+local install=assert(load('''+literal(lower(install_src))+r''',"install","t",env))()
+local ready,count=install()
+assert(ready==5 and count==8 and #models==5 and imports==0 and clones==2 and placements==2)
+assert(byKey.Extra1.Name=="Movable Speaker 1" and byKey.Extra2.Name=="Movable Boombox 2")
+assert(byKey.Extra2:GetAttribute("WCE_DuplicatedFrom")=="Panel Room 2 Boombox")
+assert(byKey.Extra1.Parent==speakers and byKey.Extra2.Parent==speakers)
+assert(#selected==2 and selected[1]==byKey.Extra1 and selected[2]==byKey.Extra2)
+assert(install()==5 and #models==5 and clones==2 and placements==2 and #selected==2)
+print("PASS: five-slot installer reuses existing art including missing provenance; selects both extras; rerun neither duplicates nor moves models")
+''')
 lib.lua_close(st)

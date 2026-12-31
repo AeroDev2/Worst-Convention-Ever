@@ -1,4 +1,4 @@
--- v1.1.22 | ReplicatedFirst: do not require ordinary replicated modules here.
+-- v1.1.23 | ReplicatedFirst: do not require ordinary replicated modules here.
 -- Milestones are observed, never time-simulated. This GUI is initial-join only.
 local Players=game:GetService("Players")
 local First=game:GetService("ReplicatedFirst")
@@ -57,6 +57,7 @@ hint.TextYAlignment=Enum.TextYAlignment.Top
 gui.Parent=playerGui
 -- Replace Roblox's default screen only once our opaque screen exists.
 First:RemoveDefaultLoadingScreen()
+print("[WCE Startup] Loading screen v1.1.23 visible.")
 
 local function progress(loaded,boot,join,hud,synced,character)
     -- 5: screen created. 20: initial replication. 20: four server phases.
@@ -74,7 +75,15 @@ while gui.Parent and player.Parent==Players do
     local join=player:GetAttribute("WCE_JoinStage") or 0
     local err=player:GetAttribute("WCE_JoinError")
     local hud=playerGui:GetAttribute("WCE_HUDConnected")==true
-    local synced=playerGui:GetAttribute("WCE_AccountSynced")==true
+    local active
+    for _,child in ipairs(playerGui:GetChildren()) do
+        if child.Name=="WCE_RuntimeHUD" and child:IsA("ScreenGui") and child.Enabled
+            and child:GetAttribute("WCE_ActiveHUD")==true then active=child break end
+    end
+    local applied=playerGui:GetAttribute("WCE_AccountSynced")==true
+        and active~=nil and active:IsA("ScreenGui") and active.Enabled
+        and active:GetAttribute("WCE_ActiveHUD")==true
+    local synced=applied and player:GetAttribute("WCE_AccountConfirmed")==true
     local char=player.Character
     local character=char~=nil and char:FindFirstChild("HumanoidRootPart")~=nil and char:FindFirstChildOfClass("Humanoid")~=nil
     local total,complete=progress(loaded,boot,join,hud,synced,character)
@@ -92,6 +101,7 @@ while gui.Parent and player.Parent==Players do
         hint.Text=tostring(err)
     elseif complete then
         status.Text="Ready"
+        print("[WCE Startup] Loading screen complete.")
         task.wait(.22)
         Tween:Create(background,TweenInfo.new(.40,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{GroupTransparency=1}):Play()
         task.wait(.42)
@@ -103,7 +113,8 @@ while gui.Parent and player.Parent==Players do
             status.Text=({[0]="Waiting for the server…","Preparing game systems…","Registering the convention…","Connecting gameplay services…"})[boot] or "Preparing game systems…"
         elseif join<3 then status.Text=player:GetAttribute("WCE_JoinDetail") or "Connecting to account…"
         elseif not hud then status.Text="Preparing your interface…"
-        elseif not synced then status.Text="Synchronizing account…"
+        elseif not applied then status.Text="Synchronizing account…"
+        elseif not synced then status.Text="Confirming account…"
         elseif not character then status.Text="Waiting for your character…"
         end
         if elapsed>70 then

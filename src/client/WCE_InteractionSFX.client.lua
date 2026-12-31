@@ -59,7 +59,7 @@ local connected=setmetatable({},{__mode="k"})
 local function connectButton(obj)
     if not obj:IsA("GuiButton") or connected[obj] then return end
     local screen=obj:FindFirstAncestorWhichIsA("ScreenGui")
-    if not screen or screen.Name~="WorstConventionEver" then return end
+    if not screen or not (screen.Name=="WorstConventionEver" or screen.Name=="WCE_RuntimeHUD" or screen.Name=="WCE_HUDFallback") then return end
     connected[obj]=true
     obj.Activated:Connect(function()
         if obj.Active and screen.Enabled then play("Click") end

@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.22
+-- Worst Convention Ever | bootstrap v1.1.23
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -119,7 +119,10 @@ function ctx:state(player)
         StaffRole=optional("staff role",function() return self.monetization and self.monetization:isStaff(player) or false end,false),
         VendorRole=optional("vendor role",function() return self.monetization and self.monetization:vendor(player) or false end,false)})
     local ticket=self.joinTickets[player]
-    if ticket then ticket.SnapshotSent=true end
+    if ticket and not ticket.SnapshotSent then
+        ticket.SnapshotSent=true
+        print("[WCE Startup] First account snapshot sent for "..player.UserId)
+    end
     return true
 end
 
@@ -404,7 +407,11 @@ local function sendSnapshot(player)
     if not ticket or ticket.Sending then return false end
     ticket.Sending=true
     local ok,sent=protectedJoinStep("account snapshot",function() return ctx:state(player) end)
-    if not ok or not sent then ticket.Sending=false return false end
+    ticket.Sending=false
+    if not ok or not sent then return false end
+    -- A slow optional sync must not lock out subsequent account snapshots.
+    if ticket.Syncing then return true end
+    ticket.Syncing=true
     protectedJoinStep("clock",function() ctx:send(player,"Clock",ctx.hour) end)
     protectedJoinStep("hotel status",function() ctx.hotel:status(player,true) end)
     protectedJoinStep("cash sync",function() ctx.commerce:syncCash(player) end)
@@ -412,7 +419,7 @@ local function sendSnapshot(player)
     protectedJoinStep("tutorial sync",function() ctx.welcome:send(player) end)
     protectedJoinStep("attendance sync",function() ctx.attendance:send(player) end)
     protectedJoinStep("monetization sync",function() ctx.monetization:show(player) end)
-    ticket.Sending=false
+    ticket.Syncing=false
     return true
 end
 
@@ -424,6 +431,8 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         if ticket and ticket.SnapshotSent and ctx.readyPlayers[player] and not ticket.Confirmed then
             ticket.Confirmed=true
             player:SetAttribute("WCE_AccountConfirmed",true)
+            player:SetAttribute("WCE_JoinDetail","Account confirmed")
+            print("[WCE Startup] Account handshake confirmed for "..player.UserId)
         end
         return
     end
@@ -531,7 +540,9 @@ local function playerAdded(player)
     end
     task.delay((Config.Startup or {}).JoinTimeout or 55,function()
         if alive() and not ticket.Confirmed then
-            fail("Account startup timed out. Please rejoin; your saved progress was not reset.")
+            local phase=ticket.SnapshotSent and "client HUD acknowledgement"
+                or (player:GetAttribute("WCE_JoinDetail") or "account initialization")
+            fail("Account startup timed out at "..phase..". Please rejoin; your saved progress was not reset.")
         end
     end)
     local ok,loaded,reason=pcall(ctx.profiles.load,ctx.profiles,player,function(message)
@@ -545,6 +556,7 @@ local function playerAdded(player)
     end
     player:SetAttribute("WCE_JoinStage",2)
     player:SetAttribute("WCE_JoinDetail","Initializing player services")
+    print("[WCE Startup] Profile ready for "..player.UserId.." | persistent="..tostring(ctx.profiles.persistent))
     -- Each optional feature is isolated. A malformed board, accessory, etc.
     -- cannot prevent a valid profile from reaching the player's HUD.
     for _,step in ipairs({{"monetization","join"},{"badges","join"},{"attendance","join"},
@@ -553,7 +565,10 @@ local function playerAdded(player)
         if not alive() then return end
         local name,method=step[1],step[2]
         local service=ctx[name]
-        if service then protectedJoinStep(name,function() service[method](service,player) end) end
+        if service then
+            player:SetAttribute("WCE_JoinDetail","Initializing "..name)
+            protectedJoinStep(name,function() service[method](service,player) end)
+        end
     end
     if not alive() then return end
     player:SetAttribute("WCE_JoinStage",3)

@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.23 account HUD and speaker hotfix](docs/v1.1.23.md) — early retained account snapshots, one persistent runtime HUD, diagnostic startup stages, and version-checked five-speaker Edit installation. Restart Studio after syncing.
+
 [v1.1.22 room acoustics and startup](docs/v1.1.22.md) — Zones-aware extended range and bass leakage, two movable speakers, song identification, retryable account handshake and a dark milestone-based loading screen.
 
 [v1.1.17 asset repair and musket presentation](docs/v1.1.17.md) — cumulative Edit-mode asset repair, verified stock alternatives, dedicated musket holding/recoil/reload slots, inactive exact Vantage import for owner-only audit.

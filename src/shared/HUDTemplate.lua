@@ -1,4 +1,4 @@
--- WCE v1.1.9: the permanent HUD is a Studio-owned StarterGui template.
+-- WCE v1.1.23: the permanent HUD is a Studio-owned StarterGui template.
 -- Invoked once by WorldSetup.hud() in Edit mode. Fallback only for old places.
 local H={}
 local bg=Color3.fromRGB(29,27,39)
@@ -102,7 +102,7 @@ end
 function H.create(parent,name)
     -- Preserve a builder's layout; only migrate the prior template once.
     name=name or "WorstConventionEver"
-    local existing=parent:FindFirstChild(name)
+    local existing=parent and parent:FindFirstChild(name)
     if existing then
         assert(H.valid(existing),"Existing WorstConventionEver ScreenGui is not the WCE HUD template. Rename it or migrate explicitly.")
         return H.migrate(existing)
@@ -134,5 +134,42 @@ function H.create(parent,name)
     H.migrate(gui)
     gui.Parent=parent
     return gui
+end
+-- A late StarterGui clone must never cover the active HUD with its original
+-- placeholder cash label. Keep exactly one visible, persistent WCE HUD in
+-- PlayerGui; the authored StarterGui template itself is never modified here.
+local runtimeNames={WorstConventionEver=true,WCE_HUDFallback=true,WCE_RuntimeHUD=true}
+function H.isRuntimeHUD(gui)
+    return gui and gui:IsA("ScreenGui") and runtimeNames[gui.Name]==true
+end
+function H.suppressDuplicates(parent,active)
+    if not active or active.Parent~=parent then return 0 end
+    local hidden=0
+    for _,child in ipairs(parent:GetChildren()) do
+        if child~=active and H.isRuntimeHUD(child) then
+            if child:GetAttribute("WCE_ActiveHUD")==true then child:SetAttribute("WCE_ActiveHUD",nil) end
+            if child.Enabled then child.Enabled=false hidden+=1 end
+        end
+    end
+    return hidden
+end
+function H.claimRuntime(parent)
+    local gui
+    -- Prefer the editable authored template if it has arrived intact.
+    for _,name in ipairs({"WorstConventionEver","WCE_RuntimeHUD","WCE_HUDFallback"}) do
+        for _,child in ipairs(parent:GetChildren()) do
+            if child.Name==name and H.valid(child) then gui=child break end
+        end
+        if gui then break end
+    end
+    local fallback=not gui
+    if not gui then gui=H.create(nil,"WCE_RuntimeHUD") else H.migrate(gui) end
+    gui.Name="WCE_RuntimeHUD"
+    gui.ResetOnSpawn=false
+    gui:SetAttribute("WCE_ActiveHUD",true)
+    gui.Enabled=true
+    gui.Parent=parent
+    local hidden=H.suppressDuplicates(parent,gui)
+    return gui,fallback,hidden
 end
 return H

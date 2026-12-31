@@ -1,4 +1,4 @@
--- v1.1.22 | Studio Edit-only. Imported models remain movable map instances.
+-- v1.1.23 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
@@ -7,15 +7,16 @@ local shared=game:GetService("ReplicatedStorage").WCE
 local Config=require(shared.Config)
 local Rules=require(shared.MusicRules)
 local Catalog=require(shared.MusicCatalog)
-local S={}
+local S={Revision="v1.1.23"}
 local V=Vector3.new
 local slots={
     {Key="Dealers",Name="Dealer Den Speaker",OldName="Dealer Den • Arcade Funk",Asset=470594308,Region="Dealers",Volume=.70},
     {Key="Panel",Name="Panel Room 1 Speaker",OldName="Panel Room 1 • House",Asset=470594308,Region="Panel1",Volume=.40},
     {Key="Lounge",Name="Panel Room 2 Boombox",OldName="Panel Room 2 • Lounge Jazz",Asset=11644532503,Region="Panel2",Volume=.65},
-    {Key="Extra1",Name="Movable Speaker 1",Asset=470594308,Volume=.65,Staging=3},
-    {Key="Extra2",Name="Movable Boombox 2",Asset=11644532503,Volume=.65,Staging=4},
+    {Key="Extra1",Name="Movable Speaker 1",Asset=470594308,Volume=.65,Staging=3,CloneFrom={"Dealers","Panel"}},
+    {Key="Extra2",Name="Movable Boombox 2",Asset=11644532503,Volume=.65,Staging=4,CloneFrom={"Lounge"}},
 }
+S.SpeakerSlots=#slots
 local function edit() assert(Run:IsStudio() and not Run:IsRunning(),"Stop Play; use the Studio Edit Command Bar.") end
 local function folder(parent,name)
     local f=parent:FindFirstChild(name)
@@ -270,29 +271,58 @@ local function place(base,model,s)
     warn("[WCE Music] "..s.Key.." needs manual placement; no clear floor position was found. Move the selected acoustic speaker model.")
     return false
 end
+local function copyInstalled(s)
+    local candidates={}
+    for _,candidate in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
+        if candidate:IsDescendantOf(workspace) and candidate.Archivable then
+            local rank
+            if candidate:GetAttribute("WCE_SourceAssetId")==s.Asset then rank=1
+            else
+                for _,key in ipairs(s.CloneFrom or {}) do
+                    if candidate:GetAttribute("WCE_MusicKey")==key then rank=2 break end
+                end
+            end
+            if rank then candidates[#candidates+1]={Model=candidate,Rank=rank} end
+        end
+    end
+    table.sort(candidates,function(a,b)
+        if a.Rank~=b.Rank then return a.Rank<b.Rank end
+        return a.Model:GetFullName()<b.Model:GetFullName()
+    end)
+    for _,entry in ipairs(candidates) do
+        local candidate=entry.Model
+        local copy
+        local ok,model=pcall(function() copy=candidate:Clone() return normalize(copy) end)
+        if ok and model then
+            model:SetAttribute("WCE_DuplicatedFrom",candidate.Name)
+            print("[WCE Music] Reused existing speaker art: "..candidate:GetFullName().." -> "..s.Name)
+            return model
+        end
+        if copy then pcall(copy.Destroy,copy) end
+        warn("[WCE Music] Unable to copy "..candidate.Name..": "..tostring(model))
+    end
+end
 function S.install(ids)
     edit()
+    print("[WCE Music Setup "..S.Revision.."] Installing "..#slots.." registered speaker slots.")
+    assert(Config.Music and Config.Music.MaxRoomReach,"Stale music configuration. Restart Studio, reconnect Rojo, then rerun setup.")
     local tracks,count=preparePlaylist(ids)
     local base=folder(workspace,"WCEMap")
     local speakers=folder(base,"MusicSpeakers")
     folder(base,"MusicRooms")
-    local ready,selected,newlyAdded=0,{},{}
+    local ready,selected,newlyAdded,extras=0,{},{},{}
     local configured={}
     for _,s in ipairs(slots) do
         local ok,err=pcall(function()
             local model=existing(s.Key)
             if not model then
-                -- Prefer a copy of the exact already-installed prop.
-                -- Sanitize the copy before installing its fresh emitter.
-                for _,candidate in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
-                    if candidate:IsDescendantOf(workspace) and candidate:GetAttribute("WCE_SourceAssetId")==s.Asset
-                        and candidate.Archivable then
-                        local ok,copy=pcall(function() return normalize(candidate:Clone()) end)
-                        if ok and copy then model=copy break end
-                    end
+                -- Reuse original map art, even if a manually adopted model
+                -- lacks a Creator Store source-ID attribute.
+                model=copyInstalled(s) or import(s.Asset)
+                if not model then
+                    warn("[WCE Music] MISSING slot "..s.Key.." ("..s.Name..").")
+                    return
                 end
-                model=model or import(s.Asset)
-                if not model then return end
                 model.Name=s.Name
                 model:SetAttribute("WCE_MusicEnabled",true)
                 model:SetAttribute("WCE_MusicAutoRoomRange",true)
@@ -309,6 +339,7 @@ function S.install(ids)
             end
             configured[model]=true
             selected[#selected+1]=model
+            if s.CloneFrom then extras[#extras+1]=model end
             ready+=1
             print("[WCE Music] Saved speaker: "..model:GetFullName())
         end)
@@ -323,8 +354,10 @@ function S.install(ids)
             if settings and settings:IsA("Sound") then settings.Playing=false settings.SoundId="" settings.Looped=false end
         end
     end
-    if #selected>0 then game:GetService("Selection"):Set(#newlyAdded>0 and newlyAdded or selected) end
-    print(string.format("[WCE Music Setup] FINISHED. Saved speakers %d/%d, playable playlist entries %d/%d. Save the place.",ready,#slots,tracks,count))
+    -- Always select the two free-placement speakers when ready, including
+    -- idempotent reruns, so they can be located immediately with F.
+    if #selected>0 then game:GetService("Selection"):Set(#extras>0 and extras or (#newlyAdded>0 and newlyAdded or selected)) end
+    print(string.format("[WCE Music Setup %s] FINISHED. Saved speakers %d/%d, playable playlist entries %d/%d. Save the place.",S.Revision,ready,#slots,tracks,count))
     return ready,tracks
 end
 function S.setTrack(name,id)
