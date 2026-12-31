@@ -2214,4 +2214,134 @@ assert 'PreviewQuarterTurn=true' in (ROOT/"src/shared/Config.lua").read_text()
 assert 'name.Visible=permit' in inventory and 'card.MouseEnter' in inventory
 assert 'WCE_DragItemId' in inventory and 'Name="DragPreviewSlot"' in hotbar and 'Preview.source(id,item,player,shared)' in hotbar
 print("PASS: authored seven-slot return calendar, hover-only item names and shared drag preview path")
+# v1.1.29: referral ledger, persistent offline delivery, and join attribution.
+load(r'''
+local L='''+module("InviteLedger")+r'''
+assert(not L.claim(nil,1,1,75))
+assert(not L.claim(nil,1,0,75))
+assert(not L.claim(nil,1,2,-75))
+local claim=L.claim(nil,12,42,75)
+assert(claim.Inviter==42 and not claim.Done)
+assert(L.claim(claim,12,99,100).Inviter==42)
+local host=L.credit(nil,12,claim,100)
+assert(L.total(host)==75)
+for i=1,5 do assert(L.total(L.credit(host,12,claim,100))==75) end
+assert(L.total(L.credit(host,13,L.claim(nil,13,42,75),1))==75) -- configured cap
+assert(L.complete(claim,12,claim).Done)
+local d={Money=990,InviteRewards={Credited=0,Pending=0,Count=0}}
+assert(L.apply(d,75,1,1000)==10 and d.Money==1000 and d.InviteRewards.Pending==65)
+assert(L.apply(d,75,1,1000)==0 and d.InviteRewards.Pending==65)
+d.Money=900
+assert(L.pay(d,1000)==65 and d.Money==965 and d.InviteRewards.Pending==0)
+assert(L.apply(d,0,0,1000)==0 and d.InviteRewards.Credited==75)
+print("PASS: invite ledger locks first attribution, deduplicates credit, honors caps, and imports cumulative cash exactly once")
+''')
+load(r'''
+local L='''+module("InviteLedger")+r'''
+local U={integer=function(v,lo,hi)return type(v)=="number" and v==v and v%1==0 and v>=lo and v<=hi end,
+    str=function(v)return type(v)=="string" and #v>0 end}
+script={Parent={Util="util"}}
+require=function()return U end
+local Arrival='''+module("ArrivalData")+r'''
+local data,online,records={},{},{}
+local studio=false
+local players={GetPlayerByUserId=function(_,id)return online[id]end}
+local failHost=false
+local calls=0
+local function clone(v)
+    if type(v)~="table" then return v end
+    local out={} for k,x in pairs(v) do out[k]=clone(x) end return out
+end
+local store={}
+function store:GetAsync(key) calls=calls+1 return clone(records[key]) end
+function store:UpdateAsync(key,fn)
+    calls=calls+1
+    if failHost and key:match("^host_") then failHost=false error("mock failure") end
+    local value=fn(clone(records[key]))
+    if value~=nil then records[key]=clone(value) end
+    return clone(value)
+end
+game={GetService=function(_,n)
+    if n=="Players" then return players end
+    if n=="RunService" then return {IsStudio=function()return studio end} end
+    if n=="DataStoreService" then return {GetDataStore=function(_,name)assert(name=="WCE_referrals") return store end} end
+    return {}
+end}
+script={Parent={InviteLedger="ledger"}} require=function()return L end
+local Invites='''+module("Invites")+r'''
+local ctx={config={MaxMoney=10000,DataStoreName="live",TradeJournalName="trades",StudioDataStoreName="test",
+    StudioTradeJournalName="test_trades",Invites={Enabled=true,Cash=75,ActiveSeconds=120,MaxRewarded=100,
+    SyncSeconds=60,RetrySeconds=20,StoreName="WCE_referrals"}},
+    profiles={persistent=true,get=function(_,p)return data[p]end},state=function()end,notice=function()end}
+local oldClock=os.clock
+local now=0
+os.clock=function()return now end
+task={spawn=function(fn)fn()end}
+local function player(id,source)
+    local p={UserId=id,Parent=players,GetJoinData=function() return source or {} end}
+    local d={Money=400,Inventory={}}
+    Arrival.clean(d,nil)
+    data[p]=d online[id]=p
+    return p,d
+end
+local service=Invites.new(ctx)
+local guest,g=player(12,{ReferredByPlayerId=42})
+service:join(guest) assert(g.InviteRewards.Referrer==42)
+for i=1,23 do now=now+5 service:sample(guest,5) end
+assert(not records.host_42)
+service:sample(guest,0) assert(not records.host_42)
+now=now+5 service:sample(guest,5)
+assert(records.guest_12.Done and L.total(records.host_42)==75)
+assert(g.InviteRewards.GuestSettled)
+local host,h=player(42)
+service:join(host) service:sample(host,0)
+assert(h.Money==475 and h.InviteRewards.Count==1)
+now=now+61 service:sample(host,0) assert(h.Money==475)
+-- Save and reload the exact profile; reward cannot be re-imported.
+local saved=clone(h)
+service:remove(host)
+local host2,h2=player(42)
+h2.Money=saved.Money Arrival.clean(h2,saved)
+service:join(host2) service:sample(host2,0) assert(h2.Money==475)
+-- A fresh profile for the same guest still cannot pay another referrer.
+service:remove(guest)
+local again,againData=player(12,{ReferredByPlayerId=99})
+service:join(again) service:sample(again,0)
+assert(againData.InviteRewards.GuestSettled and againData.InviteRewards.Referrer==42)
+assert(not records.host_99 and L.total(records.host_42)==75)
+-- A self-reference or launchData alone is not a qualifying referral.
+local selfPlayer,selfData=player(21,{ReferredByPlayerId=21,LaunchData="42"})
+service:join(selfPlayer) service:sample(selfPlayer,5)
+assert(selfData.InviteRewards.Referrer==0 and not records.guest_21)
+-- A crash after reservation, but before host credit, must recover on
+-- ordinary join even when the most recent profile snapshot was lost.
+local interrupted,interruptedData=player(52,{ReferredByPlayerId=42})
+service:join(interrupted)
+interruptedData.InviteRewards.Seconds=115 failHost=true
+now=now+5 service:sample(interrupted,5)
+assert(records.guest_52 and not records.guest_52.Done and L.total(records.host_42)==75)
+service:remove(interrupted)
+local recovery,recovered=player(52,{})
+service:join(recovery) service:sample(recovery,0)
+assert(records.guest_52.Done and L.total(records.host_42)==150)
+assert(recovered.InviteRewards.GuestSettled and h2.Money==550)
+-- Real live store is never accessed by a Studio test player.
+studio=true
+local mock=Invites.new(ctx)
+local testPlayer=player(81,{ReferredByPlayerId=42})
+local before=calls
+mock:join(testPlayer) mock:sample(testPlayer,120)
+assert(calls==before and not records.guest_81)
+os.clock=oldClock
+print("PASS: actual invite service waits for active play, credits offline inviter, survives reload and interrupted delivery, rejects fake/self referrals, isolates Studio")
+''')
+invite=ET.parse(ROOT/"src/ui/WCE_Invite.rbxmx").getroot().find("Item")
+assert prop(invite,"ResetOnSpawn")=="false" and prop(invite,"ScreenInsets")=="3"
+assert child(invite,"Invite").attrib["class"]=="TextButton"
+assert child(child(invite,"Invite"),"Envelope").attrib["class"]=="Frame"
+client=(ROOT/"src/client/WCE_Invite.client.lua").read_text()
+assert "CanSendGameInviteAsync" in client and "PromptGameInvite" in client and "ExperienceInviteOptions" in client
+assert "FireServer" not in client and "GameInvitePromptClosed" in client
+assert "Enum.ScreenInsets.CoreUISafeInsets" in client
+print("PASS: authored top-right envelope, safe-area adaptation and native invitation prompt with no client reward remote")
 lib.lua_close(st)

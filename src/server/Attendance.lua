@@ -161,6 +161,12 @@ function B:sample(p,r,now,wall)
             local newDay=D.active(d,wall,elapsed,self.cfg.QualifySeconds)
             if newDay then self.ctx:notice(p,"Attendance recorded! "..d.Attendance.Days.." qualifying days.") end
         end
+        if self.ctx.invites then
+            -- Already server-validated active seconds. Referral storage runs
+            -- asynchronously and never blocks attendance or account loading.
+            local ok,err=pcall(self.ctx.invites.sample,self.ctx.invites,p,r.Active and elapsed or 0)
+            if not ok then self.ctx.invites:warnOnce(err) end
+        end
         local fresh,paid=D.returnReward(d,self.ctx.config,wall)
         if fresh or paid>0 then
             self.ctx:state(p)

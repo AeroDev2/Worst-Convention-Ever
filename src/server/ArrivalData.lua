@@ -37,6 +37,13 @@ function D.clean(data,old)
         ReturnBest=number(a.ReturnBest,0,100000,0),
         ReturnLastDay=number(a.ReturnLastDay,0,1000000,-1),
         ReturnPending=number(a.ReturnPending,0,MAX_SECONDS,0)}
+    local i=type(old.InviteRewards)=="table" and old.InviteRewards or {}
+    -- Saved together with cash. Credited is the cumulative host-ledger total
+    -- already imported; Pending survives a full wallet or server restart.
+    data.InviteRewards={Referrer=number(i.Referrer,0,9007199254740991,0),
+        Seconds=number(i.Seconds,0,86400,0),GuestSettled=i.GuestSettled==true,
+        Credited=number(i.Credited,0,1000000000,0),Pending=number(i.Pending,0,MAX_SECONDS,0),
+        Count=number(i.Count,0,1000,0)}
     data.LastSpillAt=number(old.LastSpillAt,0,MAX_SECONDS,0)
 end
 function D.start(d)

@@ -1,0 +1,186 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4">
+  <Item class="ScreenGui" referent="RBX00000001">
+    <Properties>
+      <string name="Name">WCE_Invite</string>
+      <bool name="Enabled">true</bool>
+      <bool name="ResetOnSpawn">false</bool>
+      <bool name="ClipToDeviceSafeArea">true</bool>
+      <token name="ScreenInsets">3</token>
+      <token name="ZIndexBehavior">1</token>
+      <int name="DisplayOrder">20</int>
+    </Properties>
+    <Item class="TextButton" referent="RBX00000002">
+      <Properties>
+        <string name="Name">Invite</string>
+        <Vector2 name="AnchorPoint">
+          <X>1</X>
+          <Y>0.5</Y>
+        </Vector2>
+        <UDim2 name="Position">
+          <XS>1</XS>
+          <XO>-5</XO>
+          <YS>0.5</YS>
+          <YO>0</YO>
+        </UDim2>
+        <UDim2 name="Size">
+          <XS>0</XS>
+          <XO>36</XO>
+          <YS>0</YS>
+          <YO>36</YO>
+        </UDim2>
+        <int name="BorderSizePixel">0</int>
+        <bool name="Active">true</bool>
+        <bool name="Selectable">true</bool>
+        <bool name="AutoButtonColor">true</bool>
+        <bool name="Modal">false</bool>
+        <string name="Text" />
+        <Color3 name="TextColor3">
+          <R>1.0</R>
+          <G>1.0</G>
+          <B>0.8627450980392157</B>
+        </Color3>
+        <Color3 name="TextStrokeColor3">
+          <R>0.11764705882352941</R>
+          <G>0.0</G>
+          <B>0.11764705882352941</B>
+        </Color3>
+        <Color3 name="BackgroundColor3">
+          <R>0.12941176470588237</R>
+          <G>0.11764705882352941</G>
+          <B>0.16862745098039217</B>
+        </Color3>
+        <float name="BackgroundTransparency">0.12</float>
+      </Properties>
+      <Item class="UICorner" referent="RBX00000003">
+        <Properties>
+          <string name="Name">Corner</string>
+          <UDim name="CornerRadius">
+            <S>0</S>
+            <O>12</O>
+          </UDim>
+        </Properties>
+      </Item>
+      <Item class="Frame" referent="RBX00000004">
+        <Properties>
+          <string name="Name">Envelope</string>
+          <Vector2 name="AnchorPoint">
+            <X>0.5</X>
+            <Y>0.5</Y>
+          </Vector2>
+          <UDim2 name="Position">
+            <XS>0.5</XS>
+            <XO>0</XO>
+            <YS>0.5</YS>
+            <YO>0</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>22</XO>
+            <YS>0</YS>
+            <YO>15</YO>
+          </UDim2>
+          <float name="BackgroundTransparency">1</float>
+          <int name="BorderSizePixel">0</int>
+          <bool name="Active">false</bool>
+        </Properties>
+        <Item class="UICorner" referent="RBX00000005">
+          <Properties>
+            <string name="Name">Corner</string>
+            <UDim name="CornerRadius">
+              <S>0</S>
+              <O>3</O>
+            </UDim>
+          </Properties>
+        </Item>
+        <Item class="UIStroke" referent="RBX00000006">
+          <Properties>
+            <string name="Name">Outline</string>
+            <float name="Thickness">1.7</float>
+            <Color3 name="Color">
+              <R>1.0</R>
+              <G>1.0</G>
+              <B>0.8627450980392157</B>
+            </Color3>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Frame" referent="RBX00000007">
+        <Properties>
+          <string name="Name">FoldLeft</string>
+          <Vector2 name="AnchorPoint">
+            <X>0.5</X>
+            <Y>0.5</Y>
+          </Vector2>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>13.6</XO>
+            <YS>0</YS>
+            <YO>14.5</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>11</XO>
+            <YS>0</YS>
+            <YO>2</YO>
+          </UDim2>
+          <Color3 name="BackgroundColor3">
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
+          </Color3>
+          <int name="BorderSizePixel">0</int>
+          <bool name="Active">false</bool>
+          <float name="Rotation">35</float>
+        </Properties>
+        <Item class="UICorner" referent="RBX00000008">
+          <Properties>
+            <string name="Name">Corner</string>
+            <UDim name="CornerRadius">
+              <S>0</S>
+              <O>1</O>
+            </UDim>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Frame" referent="RBX00000009">
+        <Properties>
+          <string name="Name">FoldRight</string>
+          <Vector2 name="AnchorPoint">
+            <X>0.5</X>
+            <Y>0.5</Y>
+          </Vector2>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>22.4</XO>
+            <YS>0</YS>
+            <YO>14.5</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>11</XO>
+            <YS>0</YS>
+            <YO>2</YO>
+          </UDim2>
+          <Color3 name="BackgroundColor3">
+            <R>1.0</R>
+            <G>1.0</G>
+            <B>0.8627450980392157</B>
+          </Color3>
+          <int name="BorderSizePixel">0</int>
+          <bool name="Active">false</bool>
+          <float name="Rotation">-35</float>
+        </Properties>
+        <Item class="UICorner" referent="RBX00000010">
+          <Properties>
+            <string name="Name">Corner</string>
+            <UDim name="CornerRadius">
+              <S>0</S>
+              <O>1</O>
+            </UDim>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

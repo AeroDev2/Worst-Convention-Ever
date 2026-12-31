@@ -403,6 +403,14 @@
         "CeilingLights": {
           "$path": "src/server/CeilingLights.lua",
           "$ignoreUnknownInstances": true
+        },
+        "InviteLedger": {
+          "$path": "src/server/InviteLedger.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "Invites": {
+          "$path": "src/server/Invites.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -463,6 +471,10 @@
         "ReturnCalendar": {
           "$path": "src/client/ReturnCalendar.lua",
           "$ignoreUnknownInstances": true
+        },
+        "WCE_Invite": {
+          "$path": "src/client/WCE_Invite.client.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -487,6 +499,10 @@
       },
       "WCE_ReturnCalendar": {
         "$path": "src/ui/WCE_ReturnCalendar.rbxmx",
+        "$ignoreUnknownInstances": true
+      },
+      "WCE_Invite": {
+        "$path": "src/ui/WCE_Invite.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }

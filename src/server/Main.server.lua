@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.28
+-- Worst Convention Ever | bootstrap v1.1.29
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.28 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.28" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.29 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.29" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -232,6 +232,10 @@ ctx.jobs=Jobs.new(ctx,JobMenus)
 ctx.machines=Machines.new(ctx)
 ctx.badges=Badges.new(ctx,BadgeCatalog)
 ctx.attendance=Attendance.new(ctx)
+do
+    local ok,result=pcall(function() return require(script.Parent.Invites).new(ctx) end)
+    if ok then ctx.invites=result else U.warn("Friend invitations unavailable: "..tostring(result)) end
+end
 ctx.welcome=Welcome.new(ctx)
 ctx.miniEvents=MiniEvents.new(ctx)
 ctx.soloCrowd=SoloCrowd.new(ctx)
@@ -566,7 +570,7 @@ local function playerAdded(player)
     print("[WCE Startup] Profile ready for "..player.UserId.." | persistent="..tostring(ctx.profiles.persistent))
     -- Each optional feature is isolated. A malformed board, accessory, etc.
     -- cannot prevent a valid profile from reaching the player's HUD.
-    for _,step in ipairs({{"monetization","join"},{"badges","join"},{"attendance","join"},
+    for _,step in ipairs({{"monetization","join"},{"badges","join"},{"attendance","join"},{"invites","join"},
             {"welcome","join"},{"miniEvents","join"},{"avatar","watch"},{"rigs","watch"},
             {"gear","join"},{"punch","join"}}) do
         if not alive() then return end
@@ -593,6 +597,7 @@ Players.PlayerRemoving:Connect(function(player)
         local ok,err=pcall(function() ctx[name]:remove(player) end)
         if not ok then U.warn("Cleanup "..name.." failed: "..tostring(err)) end
     end
+    if ctx.invites then ctx.invites:remove(player) end
     if ctx.rigs then ctx.rigs:remove(player) end
     if ctx.travel then ctx.travel:remove(player) end
     if ctx.punch then

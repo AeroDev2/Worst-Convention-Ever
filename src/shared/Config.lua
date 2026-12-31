@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.28
+-- Worst Convention Ever | v1.1.29
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.28",
+    Version = "v1.1.29",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -77,6 +77,10 @@ local C = {
             -- Day 7 and 100 are badge milestones. Add day 30/60 items once designed.
         },
     },
+    -- Native Roblox referrals: automatic cash for one qualified invite per guest.
+    -- Store strictly separate from account/Studio stores; no Studio grants.
+    Invites={Enabled=true,Cash=75,ActiveSeconds=120,MaxRewarded=100,
+        SyncSeconds=60,RetrySeconds=20,StoreName="WorstConventionEver_Referrals_v1"},
     MiniEvents = {
         Enabled=true,FewPlayers=6,SoloMinDelay=20,SoloMaxDelay=35,BusyMinDelay=65,BusyMaxDelay=110,
         MaxActive=3,MaxSites=48,ViewRadius=70,SiteCooldown=30,IntroDelay={Outfit=2,Chase=12,Spill=35},
