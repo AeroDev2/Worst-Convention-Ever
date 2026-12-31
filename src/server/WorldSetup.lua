@@ -56,13 +56,17 @@ function W.music(ids)
     assertEdit()
     return require(script.Parent.MusicSetup).install(ids)
 end
-function W.setMusicTrack(key,id)
+function W.setMusicTrack(name,id)
     assertEdit()
-    return require(script.Parent.MusicSetup).setTrack(key,id)
+    return require(script.Parent.MusicSetup).setTrack(name,id)
 end
-function W.useSelectedMusicSpeaker(key,id)
+function W.addMusicTrack(name,id,duration)
     assertEdit()
-    return require(script.Parent.MusicSetup).useSelected(key,id)
+    return require(script.Parent.MusicSetup).addTrack(name,id,duration)
+end
+function W.useSelectedMusicSpeaker(key)
+    assertEdit()
+    return require(script.Parent.MusicSetup).useSelected(key)
 end
 function W.useSelectedMusicRooms()
     assertEdit()

@@ -32,6 +32,10 @@
           "$path": "src/shared/HUDTemplate.lua",
           "$ignoreUnknownInstances": true
         },
+        "MusicCatalog": {
+          "$path": "src/shared/MusicCatalog.lua",
+          "$ignoreUnknownInstances": true
+        },
         "MusicRules": {
           "$path": "src/shared/MusicRules.lua",
           "$ignoreUnknownInstances": true
@@ -314,6 +318,10 @@
         },
         "TimeBoardArt": {
           "$path": "src/server/TimeBoardArt.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MusicDirector": {
+          "$path": "src/server/MusicDirector.server.lua",
           "$ignoreUnknownInstances": true
         },
         "MusicSetup": {

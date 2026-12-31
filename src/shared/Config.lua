@@ -1,7 +1,7 @@
 -- Worst Convention Ever | v1.1.11
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.19",
+    Version = "v1.1.20",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -232,6 +232,7 @@ local C = {
     Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500},
     Music={MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
         DefaultVolume=.65, MinDistance=14, MaxDistance=115, LeakDistance=65,
+        TrackGapSeconds=.6, StartLeadSeconds=.35, EndFadeSeconds=.35,
         AdjacentVolume=.20, AdjacentLow=-2, AdjacentMid=-17, AdjacentHigh=-34},
     Gear = {MaxPersonalSlots=8, SodaHeal=10, SodaDrinkSeconds=1.2, MaxPets=6, MaxNPCPets=4, MaxPaintMarks=24, PaintLifetime=35, MaxToolParts=32, SwordDamage=12, LaserDamage=8, FishDamage=2, FishFlightSeconds=.4, FishRange=22, FishLifetime=20, MaxFlyingFish=20},
     EventSounds = {

@@ -1343,4 +1343,137 @@ assert(a<1 and a>leak and R.approach(a,leak,.1,.48)<a)
 print("PASS: oriented room classification, priority and vertical separation, moved emitters, silence at distance, wall bass preservation and continuous crossfade")
 ''')
 
+# v1.1.20: unique playlist shuffle, deterministic emitter rotation and
+# exclusive server schedule. No real Roblox assets or audio are loaded.
+load(r'''
+local R=assert(load('''+literal(lower((ROOT/"src/shared/MusicRules.lua").read_text()))+r'''))()
+local catalog=assert(load('''+literal(lower((ROOT/"src/shared/MusicCatalog.lua").read_text()))+r'''))()
+assert(#catalog==8)
+local names={}
+for _,song in ipairs(catalog) do
+    assert(not names[song.Name] and R.validDuration(song.Duration))
+    assert(not song.Name:find("Arcade") and not song.Id) names[song.Name]=true
+end
+assert(names["Button Room Song"] and names["Wub Wub"] and names["Elevating I Think"])
+assert(R.assetId("123456")=="rbxassetid://123456" and not R.assetId(0) and not R.assetId("https://x"))
+assert(not R.validDuration(0) and not R.validDuration(math.huge))
+local tracks={{Id="rbxassetid://1",Duration=3},{Id="rbxassetid://2",Duration=4},
+    {Id="rbxassetid://1",Duration=3},{Id="rbxassetid://3",Duration=5},
+    {Id="",Duration=4},{Id="rbxassetid://4",Duration=0}}
+local played,last={},nil
+local function pick(n) assert(n>=1) return 1 end
+local sequence={}
+for i=1,9 do
+    local song=R.nextTrack(tracks,played,last,pick)
+    assert(song.Id~=last) last=song.Id sequence[i]=song.Id
+end
+for i=1,9,3 do
+    assert(sequence[i]~=sequence[i+1] and sequence[i]~=sequence[i+2] and sequence[i+1]~=sequence[i+2])
+end
+assert(not R.nextTrack({},played,last,pick))
+local only=R.nextTrack({tracks[1]},played,last,pick)
+assert(only==tracks[1])
+assert(R.nextTrack({tracks[1]},played,only.Id,pick)==only)
+assert(R.nextSpeaker({3,1,5},nil)==1)
+assert(R.nextSpeaker({3,1,5},1)==3)
+assert(R.nextSpeaker({3,1,5},3)==5)
+assert(R.nextSpeaker({3,1,5},5)==1)
+assert(R.nextSpeaker({1,5},3)==5)
+assert(R.nextSpeaker({1,5},5)==1)
+assert(not R.nextSpeaker({},1))
+assert(not R.activeAt({StartAt=10,EndAt=12},9.99))
+assert(R.activeAt({StartAt=10,EndAt=12},10))
+assert(not R.activeAt({StartAt=10,EndAt=12},12))
+print("PASS: eight authored metadata entries; unique shuffled tracks, no repeat at cycle boundaries, single-speaker rotation, deadline")
+-- Execute the actual server loop using fake Roblox objects and a clock.
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+local now=0
+local function instance(class,name,attrs,children)
+    local o={Name=name,ClassName=class,Attributes=attrs or {},Children=children or {}}
+    function o:IsA(c)return self.ClassName==c end
+    function o:GetAttribute(k)return self.Attributes[k]end
+    function o:SetAttribute(k,v)self.Attributes[k]=v end
+    function o:GetFullName()return self.Name end
+    function o:GetChildren()return self.Children end
+    function o:FindFirstChild(k,recursive)
+        for _,v in ipairs(self.Children) do
+            if v.Name==k then return v end
+            if recursive then local x=v:FindFirstChild(k,true) if x then return x end end
+        end
+    end
+    function o:IsDescendantOf()return true end
+    for _,c in ipairs(o.Children) do c.Parent=o end
+    return o
+end
+local function speaker(name)
+    local t=instance("Sound","WCE_Track") t.Playing=true
+    local e=instance("Attachment","WCE_SpeakerEmitter",nil,{t})
+    local part=instance("BasePart","Part",nil,{e})
+    return instance("Model",name,nil,{part})
+end
+local speakers={speaker("A"),speaker("B"),speaker("C")}
+local function track(name,id)
+    local t=instance("Sound",name,{DurationSeconds=2})
+    t.SoundId=id t.Volume=1 t.Playing=true
+    return t
+end
+local songs={track("One","rbxassetid://1"),track("Two","rbxassetid://2"),track("Bad","")}
+local folder=instance("Folder","MusicPlaylist",nil,songs)
+local base=instance("Folder","WCEMap",nil,{folder})
+local world=instance("Workspace","Workspace",nil,{base})
+function world:GetServerTimeNow()return now end
+local shared=instance("Folder","WCE")
+function shared:WaitForChild(n)return n end
+local state,history,ended=nil,{},{}
+local cfg={TrackGapSeconds=.6,StartLeadSeconds=.35}
+function shared:SetAttribute(k,v)
+    assert(k=="WCE_MusicPlayback")
+    if v=="" then
+        if state then ended[#ended+1]=now state=nil end
+    else
+        assert(not state,"New state before clearing previous song")
+        assert(v.StartAt>=now and v.EndAt>v.StartAt)
+        if #ended>0 then assert(v.StartAt>=ended[#ended]+.6) end
+        state=v history[#history+1]=v
+    end
+end
+local services={ReplicatedStorage={WaitForChild=function()return shared end},
+    CollectionService={GetTagged=function()return speakers end},
+    HttpService={JSONEncode=function(_,v)return v end}}
+local env=setmetatable({
+    game={GetService=function(_,n)return services[n]end},workspace=world,
+    require=function(n) return n=="Config" and {Music=cfg} or R end,
+    Random={new=function()return {NextInteger=function(_,a,b)return a end}end},
+    task={wait=function(dt)
+        now=now+dt
+        if now>12 then error("END_TEST",0) end
+        -- Disable the second active speaker mid track; must clear old state
+        -- and advance, not play simultaneously on two physical speakers.
+        if #history==2 and now>=history[2].StartAt+.5 then
+            speakers[2]:SetAttribute("WCE_MusicEnabled",false)
+        end
+    end},
+    print=function()end
+},{__index=_G})
+local body=assert(load('''+literal(lower((ROOT/"src/server/MusicDirector.server.lua").read_text()))+r''',"director","t",env))
+local ok,err=pcall(body)
+assert(not ok and err=="END_TEST",tostring(err))
+assert(#history>=4 and #ended>=3)
+assert(history[1].Speaker==1 and history[2].Speaker==2 and history[3].Speaker==3)
+assert(history[1].Id~=history[2].Id)
+assert(ended[2]<history[2].EndAt)
+assert(not songs[1].Playing and not songs[2].Playing)
+for i=2,#history do
+    assert(history[i].Speaker~=2 or i==2)
+end
+print("PASS: actual director publishes one atomic song/source, clears old song before next, gaps and disabled-source recovery")
+''')
+client=(ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
+assert client.count('Instance.new("Sound")')==1
+assert 'sound.Looped=false' in client
+assert 'if not state or now>=state.EndAt then remove() return end' in client
+assert 'if rec then rec.Sound:Stop() rec.Sound:Destroy() rec=nil end' in client
+assert 'rec.Sound.TimePosition=elapsed' in client
+print("PASS: client structural single Sound, non-looping playback, shared time resume and hard deadline")
+
 lib.lua_close(st)

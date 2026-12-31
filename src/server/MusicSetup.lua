@@ -1,15 +1,18 @@
--- v1.1.19 | Studio Edit-only. Imported models remain movable map instances.
+-- v1.1.20 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
 local Art=require(script.Parent.ExactAssets)
-local Config=require(game:GetService("ReplicatedStorage").WCE.Config)
+local shared=game:GetService("ReplicatedStorage").WCE
+local Config=require(shared.Config)
+local Rules=require(shared.MusicRules)
+local Catalog=require(shared.MusicCatalog)
 local S={}
 local V=Vector3.new
 local slots={
-    {Key="Dealers",Name="Dealer Den • Arcade Funk",Asset=470594308,Region="Dealers",Volume=.70},
-    {Key="Panel",Name="Panel Room 1 • House",Asset=470594308,Region="Panel1",Volume=.40},
-    {Key="Lounge",Name="Panel Room 2 • Lounge Jazz",Asset=11644532503,Region="Panel2",Volume=.65},
+    {Key="Dealers",Name="Dealer Den Speaker",OldName="Dealer Den • Arcade Funk",Asset=470594308,Region="Dealers",Volume=.70},
+    {Key="Panel",Name="Panel Room 1 Speaker",OldName="Panel Room 1 • House",Asset=470594308,Region="Panel1",Volume=.40},
+    {Key="Lounge",Name="Panel Room 2 Boombox",OldName="Panel Room 2 • Lounge Jazz",Asset=11644532503,Region="Panel2",Volume=.65},
 }
 local function edit() assert(Run:IsStudio() and not Run:IsRunning(),"Stop Play; use the Studio Edit Command Bar.") end
 local function folder(parent,name)
@@ -26,12 +29,50 @@ local function existing(key)
         if m:IsDescendantOf(workspace) and m:GetAttribute("WCE_MusicKey")==key then return m end
     end
 end
-local function soundId(id)
-    if type(id)=="number" and id>=1 and id%1==0 then return "rbxassetid://"..string.format("%.0f",id) end
-    if type(id)=="string" then
-        if id:match("^[1-9]%d*$") then return "rbxassetid://"..id end
-        if id:match("^rbxassetid://[1-9]%d*$") then return id end
+local soundId=Rules.assetId
+local function playlist()
+    return folder(folder(workspace,"WCEMap"),"MusicPlaylist")
+end
+local function entry(parent,name,duration,id)
+    assert(type(name)=="string" and #name>0 and #name<=100,"Supply a track title.")
+    assert(Rules.validDuration(duration),"DurationSeconds must be 1–3600 seconds.")
+    assert(id==nil or id==0 or soundId(id),"Supply a valid Roblox audio asset ID.")
+    local sound=parent:FindFirstChild(name)
+    if not sound then
+        sound=Instance.new("Sound")
+        sound.Name=name sound.Volume=1
+        sound:SetAttribute("DurationSeconds",duration)
+        sound:SetAttribute("WCE_MusicEnabled",true)
+        sound.Parent=parent
     end
+    assert(sound:IsA("Sound"),name.." must be a Sound")
+    sound.Playing=false sound.Looped=false
+    if not Rules.validDuration(sound:GetAttribute("DurationSeconds")) then sound:SetAttribute("DurationSeconds",duration) end
+    if soundId(id) then sound.SoundId=soundId(id) end
+    return sound
+end
+local function preparePlaylist(ids)
+    assert(ids==nil or type(ids)=="table","Pass a table of song titles and uploaded audio IDs, not speaker names.")
+    local parent=playlist()
+    local known={}
+    for _,song in ipairs(Catalog) do known[song.Name]=true end
+    if ids then
+        for name,id in pairs(ids) do
+            assert(known[name],"Unknown song title: "..tostring(name)..". Use WorldSetup.addMusicTrack() for new tracks.")
+            assert(id==0 or soundId(id),"Invalid uploaded audio ID for "..name)
+        end
+    end
+    for _,song in ipairs(Catalog) do entry(parent,song.Name,song.Duration,ids and ids[song.Name]) end
+    local ready,count=0,0
+    for _,obj in ipairs(parent:GetChildren()) do
+        if obj:IsA("Sound") then
+            obj.Playing=false obj.Looped=false
+            count+=1
+            if soundId(obj.SoundId) and Rules.validDuration(obj:GetAttribute("DurationSeconds"))
+                and obj:GetAttribute("WCE_MusicEnabled")~=false then ready+=1 end
+        end
+    end
+    return ready,count
 end
 local function visible(model)
     local best,score
@@ -43,7 +84,7 @@ local function visible(model)
     end
     return best
 end
-local function configure(model,s,id)
+local function configure(model,s)
     local body=assert(visible(model),"No visible speaker geometry")
     local emitter=model:FindFirstChild("WCE_SpeakerEmitter",true)
     if not emitter then
@@ -55,13 +96,13 @@ local function configure(model,s,id)
     if not sound then
         sound=Instance.new("Sound") sound.Name="WCE_Track"
         sound.Volume=s.Volume or Config.Music.DefaultVolume sound.RollOffMinDistance=Config.Music.MinDistance
-        sound.RollOffMaxDistance=Config.Music.MaxDistance sound.Looped=true
+        sound.RollOffMaxDistance=Config.Music.MaxDistance sound.Looped=false
         sound.Parent=emitter
     end
     assert(sound:IsA("Sound"),"WCE_Track must be a Sound")
-    local asset=soundId(id)
-    if asset then sound.SoundId=asset end
-    sound.Playing=false
+    -- Retire previous v1.1.19 per-speaker soundtrack IDs. This is a volume/rolloff template now.
+    sound.Playing=false sound.SoundId="" sound.Looped=false
+    if model.Name==s.OldName then model.Name=s.Name end
     model:SetAttribute("WCE_MusicKey",s.Key)
     if model:GetAttribute("WCE_MusicEnabled")==nil then model:SetAttribute("WCE_MusicEnabled",true) end
     Tags:AddTag(model,"WCE_MusicSpeaker")
@@ -149,6 +190,10 @@ local function place(base,model,s)
     rp.FilterType=Enum.RaycastFilterType.Exclude rp.FilterDescendantsInstances={base:FindFirstChild("MusicSpeakers")}
     local op=OverlapParams.new() op.RespectCanCollide=true op.MaxParts=1
     op.FilterType=Enum.RaycastFilterType.Exclude op.FilterDescendantsInstances=rp.FilterDescendantsInstances
+    local occupied=OverlapParams.new()
+    occupied.FilterType=Enum.RaycastFilterType.Include
+    occupied.FilterDescendantsInstances={base:FindFirstChild("MusicSpeakers")}
+    occupied.MaxParts=1
     local function try(pos,y,facing)
         local hit=workspace:Raycast(V(pos.X,y+3,pos.Z),V(0,-7,0),rp)
         if not hit or hit.Normal.Y<.65 or math.abs(hit.Position.Y-y)>1.5 then return false end
@@ -156,7 +201,9 @@ local function place(base,model,s)
         local aim=V(facing.X,center.Y,facing.Z)
         if (aim-center).Magnitude<.1 then aim=center+V(0,0,-1) end
         local target=CFrame.lookAt(center,aim)
-        if #workspace:GetPartBoundsInBox(target,V(size.X+.5,math.max(.1,size.Y-.13),size.Z+.5),op)>0 then return false end
+        local footprint=V(size.X+.5,math.max(.1,size.Y-.13),size.Z+.5)
+        if #workspace:GetPartBoundsInBox(target,footprint,op)>0
+            or #workspace:GetPartBoundsInBox(target,footprint,occupied)>0 then return false end
         model:PivotTo(target*rel)
         return true
     end
@@ -190,18 +237,20 @@ local function place(base,model,s)
     else
         local spawn=workspace:FindFirstChildWhichIsA("SpawnLocation",true)
         local pos=spawn and spawn.Position or V(0,3,0)
-        model:PivotTo(CFrame.new(pos+V(0,size.Y/2+1,0))*rel)
+        local offset=s.Region=="Dealers" and 0 or s.Region=="Panel1" and 1 or 2
+        model:PivotTo(CFrame.new(pos+V(offset*(math.max(8,size.X+2)),size.Y/2+1,0))*rel)
     end
     warn("[WCE Music] "..s.Key.." needs manual placement; no clear floor position was found. Move the selected acoustic speaker model.")
     return false
 end
 function S.install(ids)
     edit()
-    assert(ids==nil or type(ids)=="table","Expected a table of track IDs")
+    local tracks,count=preparePlaylist(ids)
     local base=folder(workspace,"WCEMap")
     local speakers=folder(base,"MusicSpeakers")
     folder(base,"MusicRooms")
-    local ready,tracks=0,0
+    local ready,selected=0,{}
+    local configured={}
     for _,s in ipairs(slots) do
         local ok,err=pcall(function()
             local model=existing(s.Key)
@@ -210,28 +259,50 @@ function S.install(ids)
                 if not model then return end
                 model.Name=s.Name
                 place(base,model,s)
-                configure(model,s,ids and ids[s.Key])
+                configure(model,s)
                 model.Parent=speakers
+            else
+                -- Idempotent: never reposition or replace an installed model.
+                configure(model,s)
             end
-            -- Idempotent: rerun never repositions a previously installed model.
-            local sound=configure(model,s,ids and ids[s.Key])
+            configured[model]=true
+            selected[#selected+1]=model
             ready+=1
-            if soundId(sound.SoundId) then tracks+=1 end
-            print("[WCE Music] "..s.Key.." | "..model:GetFullName().." | "..(sound.SoundId~="" and sound.SoundId or "assign your uploaded audio ID"))
+            print("[WCE Music] Saved speaker: "..model:GetFullName())
         end)
         if not ok then warn("[WCE Music] "..s.Key..": "..tostring(err)) end
     end
-    print(string.format("[WCE Music Setup] FINISHED. Saved speakers %d/3, configured tracks %d/3. Save the place.",ready,tracks))
+    -- Also retire older fixed IDs on any extra copies; keep all their art,
+    -- positions, tags, volume and range. Only the playlist determines music.
+    for _,model in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
+        if not configured[model] and model:IsDescendantOf(workspace) then
+            local e=model:FindFirstChild("WCE_SpeakerEmitter",true)
+            local settings=e and e:FindFirstChild("WCE_Track")
+            if settings and settings:IsA("Sound") then settings.Playing=false settings.SoundId="" settings.Looped=false end
+        end
+    end
+    if #selected>0 then game:GetService("Selection"):Set(selected) end
+    print(string.format("[WCE Music Setup] FINISHED. Saved speakers %d/3, playable playlist entries %d/%d. Save the place.",ready,tracks,count))
     return ready,tracks
 end
-function S.setTrack(key,id)
+function S.setTrack(name,id)
     edit()
-    local s=assert(findSlot(key),"Choose Dealers, Panel, or Lounge.")
-    local model=assert(existing(key),"Install the speaker first with WorldSetup.music().")
+    local parent=playlist()
+    local existingTrack=assert(parent:FindFirstChild(name),"Run WorldSetup.music() first, or add a new title with addMusicTrack().")
+    assert(existingTrack:IsA("Sound"),"Playlist entry must be a Sound.")
     assert(soundId(id),"Supply a valid uploaded audio asset ID.")
-    return configure(model,s,id)
+    existingTrack.Playing=false existingTrack.SoundId=soundId(id)
+    return existingTrack
 end
-function S.useSelected(key,id)
+function S.addTrack(name,id,duration)
+    edit()
+    assert(soundId(id),"Supply a valid uploaded audio asset ID.")
+    local sound=entry(playlist(),name,duration,id)
+    sound:SetAttribute("DurationSeconds",duration)
+    print("[WCE Music] Playlist entry saved: "..sound:GetFullName())
+    return sound
+end
+function S.useSelected(key)
     edit()
     local s=assert(findSlot(key),"Choose Dealers, Panel, or Lounge.")
     assert(not existing(key),"A speaker for this key already exists. Move it, or deliberately remove it before adoption.")
@@ -243,7 +314,7 @@ function S.useSelected(key,id)
     local base=folder(workspace,"WCEMap")
     clone.Name=s.Name
     clone:SetAttribute("WCE_AdoptedSpeaker",true)
-    configure(clone,s,id)
+    configure(clone,s)
     clone.Parent=folder(base,"MusicSpeakers")
     game:GetService("Selection"):Set({clone})
     print("[WCE Music] Adopted sanitized copy. Delete the original Toolbox object separately; no scripts from it are required.")
