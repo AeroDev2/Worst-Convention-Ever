@@ -47,7 +47,7 @@ def nodes(node,prefix=()):
         if not name.startswith("$"): nodes(child,(*prefix,name))
 nodes(project["tree"])
 assert set(paths.values())==set(files)
-assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer"}
+assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
 
 load(r'''
@@ -1062,7 +1062,7 @@ game={GetService=function(_,name)
     return {}
 end}
 script={Parent={}} require=function()return {}end
-task={wait=function()end}
+task={wait=function()end,spawn=function(fn)fn()end}
 warn=function()end
 local P='''+module("Profiles")+r'''
 local cfg={SaveInStudio=true,StudioDataStoreName="Test_Player",StudioTradeJournalName="Test_Trade",
@@ -1424,6 +1424,7 @@ local songs={track("One","rbxassetid://1"),track("Two","rbxassetid://2"),track("
 local folder=instance("Folder","MusicPlaylist",nil,songs)
 local base=instance("Folder","WCEMap",nil,{folder})
 local world=instance("Workspace","Workspace",nil,{base})
+for _,speaker in ipairs(speakers) do speaker.Parent=world end
 function world:GetServerTimeNow()return now end
 local shared=instance("Folder","WCE")
 function shared:WaitForChild(n)return n end
@@ -1448,6 +1449,12 @@ local env=setmetatable({
     require=function(n) return n=="Config" and {Music=cfg} or R end,
     Random={new=function()return {NextInteger=function(_,a,b)return a end}end},
     task={wait=function(dt)
+        for _,sp in ipairs(speakers) do
+            local isActive=state and sp:GetAttribute("WCE_RuntimeMusicId")==state.Speaker
+            if isActive then
+                assert(sp:GetAttribute("WCE_CurrentTrack")==state.Title and sp:GetAttribute("WCE_CurrentTrackId")==state.Id)
+            else assert(sp:GetAttribute("WCE_CurrentTrack")==nil and sp:GetAttribute("WCE_CurrentTrackId")==nil) end
+        end
         now=now+dt
         if now>12 then error("END_TEST",0) end
         -- Disable the second active speaker mid track; must clear old state
@@ -1543,4 +1550,175 @@ assert(ready==10 and total==10 and cleared.SoundId=="rbxassetid://12345")
 print("PASS: Creator Store playlist installation, one-time safe archive, custom IDs/durations preserved, repeat setup and explicit override")
 ''')
 
+
+# v1.1.22: authored zones, extended room reach and boundary leakage.
+load(r'''
+local R=assert(load('''+literal(lower((ROOT/"src/shared/MusicRules.lua").read_text()))+r'''))()
+local function v(x,y,z)return {X=x,Y=y,Z=z}end
+local function room(key,x,y,z,width,height,length,priority)
+    return {Key=key,Priority=priority,Part={Parent=true,Size=v(width,height,length),
+        CFrame={PointToObjectSpace=function(_,q)return v(q.X-x,q.Y-y,q.Z-z)end},GetAttribute=function()return nil end}}
+end
+local den=room("WCE_DealerDen",0,8,0,240,16,120,24)
+local hallway=room("Hallway",125,8,0,10,16,120,24)
+local panel=room("Panel",145,8,0,30,16,120,24)
+local old=room("WCE_DealerDen",0,8,0,260,16,160,10)
+local upper=room("Upper",0,24,0,240,16,120,24)
+local rs={den,hallway,panel,old,upper}
+local name,bounds=R.roomAt(rs,v(-110,1,0))
+assert(name=="WCE_DealerDen" and bounds==den)
+assert(R.roomAt(rs,v(145,1,0))=="Panel")
+assert(R.roomAt(rs,v(0,25,0))=="Upper")
+assert(R.zoneKey("Dealers Den Zone")=="WCE_DealerDen")
+assert(R.zoneKey("Panel Room 1")==nil)
+assert(R.outsideDistance(den,v(125,1,0))==5)
+assert(R.outsideDistance(den,v(130,20,0))==math.sqrt(116))
+local c={MinDistance=60,MaxDistance=260,MaxRoomReach=650,RoomFillFraction=.48,RoomExtraRange=100,
+    LegacyMinDistance=14,LegacyMaxDistance=115,LeakDistance=135,AdjacentVolume=.36,
+    AdjacentLow=-1.5,AdjacentMid=-13,AdjacentHigh=-29}
+local mn,mx=R.distances(c,14,115,den,true)
+assert(mn>120 and mx>360 and mx<=650)
+local m1,m2=R.distances(c,14,115,nil,true)
+assert(m1==60 and m2==260)
+local m3,m4=R.distances(c,20,80,den,false)
+assert(m3==20 and m4==80)
+local normal=R.mix(c,230,true,0,mx)
+local leak,bass,mid,high=R.mix(c,235,false,0,mx,5)
+local far=R.mix(c,260,false,0,mx,90)
+assert(normal>.9 and leak>.33 and leak<normal and far<leak and far>0)
+assert(bass>mid and mid>high and high<-25)
+assert(R.mix(c,300,false,0,mx,136)==0 and R.mix(c,mx,true,0,mx)==0)
+print("PASS: general Zones override legacy bounds, three-dimensional room geometry, auto room fill and adjacent bass measured from the room boundary")
+''')
+
+# Real profile acquisition: simulate an in-flight write completing after a
+# cancellation and confirm the saved account and other players' leases survive.
+load(r'''
+local players={}
+local fakeClock=0
+os={time=function()return 10000 end,clock=function()fakeClock=fakeClock+.01 return fakeClock end}
+local studio=false
+local stored={player_17={Data={Money=987},LastTrade="keep"}}
+local late,foreign=false,false
+local p={Parent=players,UserId=17}
+local writes=0
+local store={GetAsync=function()end}
+function store:UpdateAsync(key,fn)
+    writes=writes+1
+    local value=fn(stored[key])
+    if value then stored[key]=value end
+    if late and value and value.Lock then
+        late=false
+        self.profile:cancelLoad(p)
+        if foreign then stored[key].Lock={Token="foreign",Expires=os.time()+180} end
+    end
+    return value
+end
+game={GetService=function(_,n)
+    if n=="Players" then return players elseif n=="RunService" then return {IsStudio=function()return studio end}
+    elseif n=="DataStoreService" then return {GetDataStore=function()return store end}
+    elseif n=="HttpService" then return {GenerateGUID=function()return "lease" end}end
+    return {}
+end}
+script={Parent={}} require=function()return {}end
+warn=function()end
+task={wait=function()end,spawn=function(fn)fn()end}
+local P='''+module("Profiles")+r'''
+local cfg={SaveInStudio=true,StudioDataStoreName="Test_Player",StudioTradeJournalName="Test_Trade",
+    DataStoreName="Live_Player",TradeJournalName="Live_Trade",LeaseSeconds=180,Startup={StudioProbeTimeout=.001}}
+local function profile()
+    local s=P.new(cfg) s.clean=function(_,data)return {Money=data and data.Money or 400}end store.profile=s
+    return s
+end
+local s=profile()
+late=true
+assert(not s:load(p) and s:get(p)==nil and s.loading[p]==nil)
+assert(stored.player_17.Data.Money==987 and stored.player_17.LastTrade=="keep" and stored.player_17.Lock==nil)
+s=profile()
+late=true foreign=true
+assert(not s:load(p) and stored.player_17.Lock.Token=="foreign" and stored.player_17.Data.Money==987)
+stored.player_17.Lock=nil
+s=profile()
+local steps={}
+assert(s:load(p,function(message)steps[#steps+1]=message end))
+assert(s:get(p).Money==987 and #steps>=2 and not s:load(p))
+studio=true
+local test=profile()
+local queued
+-- Simulate a suspended read-only API probe; the queued call runs after timeout.
+task={spawn=function(fn)queued=fn end,wait=function()end}
+test:checkStudio()
+assert(test.StudioChecked and not test.persistent and test.store==nil)
+assert(queued) queued()
+assert(not test.persistent and not test.testStore)
+print("PASS: cancelled late account load releases only its own lease, keeps durable money and trade history; stalled Studio probe fails safely")
+''')
+
+# Exercise actual join and snapshot functions with optional feature exceptions,
+# early requests and repeated requests; no profile reload or duplicate grants.
+main=(ROOT/"src/server/Main.server.lua").read_text()
+join_src=main[main.index("local function protectedJoinStep("):main.index("local rate = {}")] + main[main.index("local function playerAdded("):main.index("Players.PlayerRemoving:Connect")] + "\nreturn playerAdded,sendSnapshot"
+load(r'''
+local players={}
+local callbacks={}
+local p={UserId=17,Parent=players,Attr={}}
+function p:SetAttribute(k,v)self.Attr[k]=v end
+function p:Kick(m)self.Kicked=m end
+local n={loads=0,notices=0,states=0,grants=0}
+local profiles={records={}}
+function profiles:get(p)return self.records[p] and {}end
+function profiles:load(p,progress)n.loads=n.loads+1 progress("Loading") self.records[p]={}return true end
+function profiles:cancelLoad(p)self.cancelled=p end
+local ctx={readyPlayers={},joinTickets={},profiles=profiles,
+    state=function(self,p)n.states=n.states+1 self.joinTickets[p].SnapshotSent=true return true end,
+    send=function()end,notice=function()n.notices=n.notices+1 end,hour=12,
+    hotel={status=function()end},commerce={syncCash=function()end},
+    panels={syncPlayer=function()error("optional panel sync")end},
+    welcome={join=function()end,send=function()end},
+    attendance={join=function()error("optional board")end,send=function()end},
+    badges={join=function()n.grants=n.grants+1 end},
+    monetization={join=function()end,show=function()end}}
+local env=setmetatable({Players=players,ctx=ctx,Config={Startup={JoinTimeout=55}},
+    U={warn=function()end},task={delay=function(_,fn)callbacks[#callbacks+1]=fn end}},{__index=_G})
+local add,snapshot=assert(load('''+literal(lower(join_src))+r''',"join","t",env))()
+assert(not snapshot(p) and n.loads==0)
+add(p)
+assert(p.Attr.WCE_JoinStage==3 and n.grants==1 and n.loads==1 and n.states==1)
+assert(ctx.readyPlayers[p] and ctx.joinTickets[p].SnapshotSent)
+add(p)
+assert(snapshot(p) and snapshot(p) and n.states==3 and n.grants==1 and n.loads==1)
+ctx.joinTickets[p].Confirmed=true
+callbacks[1]()
+assert(not p.Kicked and ctx.readyPlayers[p])
+local q={Parent=players,UserId=18,Attr={}}
+q.SetAttribute=p.SetAttribute q.Kick=p.Kick
+-- A client that never acknowledges a sent snapshot gets a real error.
+add(q) callbacks[2]()
+assert(q.Attr.WCE_JoinError and not ctx.readyPlayers[q] and profiles.cancelled==q)
+callbacks[3]()
+assert(q.Kicked)
+print("PASS: real player join isolates optional failures, retries snapshots without repeating grants, rejects unconfirmed startup after deadline")
+''')
+client=(ROOT/"src/client/WCE_Client.client.lua").read_text()
+loading=(ROOT/"src/first/WCE_Loading.client.lua").read_text()
+assert 'remote:FireServer(playerGui:GetAttribute("WCE_AccountSynced") and "ReadyAck" or "Ready")' in client
+assert 'if action=="ReadyAck" then' in main and 'ticket.Confirmed=true' in main
+assert loading.index("gui.Parent=playerGui") < loading.index("First:RemoveDefaultLoadingScreen()")
+progress_src=loading[loading.index("local function progress("):loading.index("local previous=5")]+"\nreturn progress"
+load(r'''
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+local progress=assert(load('''+literal(lower(progress_src))+r'''))()
+assert(progress(false,0,0,false,false,false)==5)
+local n,done=progress(true,4,3,true,true,true)
+assert(n==100 and done)
+for _,args in ipairs({{false,4,3,true,true,true},{true,3,3,true,true,true},
+    {true,4,2,true,true,true},{true,4,3,false,true,true},{true,4,3,true,false,true},
+    {true,4,3,true,true,false}}) do
+    local n,done=progress(table.unpack(args)) assert(n<100 and not done)
+end
+print("PASS: real loading-screen milestones never show 100% without initial replication, server, profile, HUD snapshot and character")
+''')
+assert 'readZones(workspace:FindFirstChild("Zones"))' in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
+assert 'Key="Extra1"' in setup and 'Key="Extra2"' in setup
+print("PASS: two additional movable Edit-mode slots, new Zones folder recognized; legacy DealerZones retained")
 lib.lua_close(st)

@@ -429,6 +429,14 @@
           "$ignoreUnknownInstances": true
         }
       }
+    },
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "$ignoreUnknownInstances": true,
+      "WCE_Loading": {
+        "$path": "src/first/WCE_Loading.client.lua",
+        "$ignoreUnknownInstances": true
+      }
     }
   }
 }

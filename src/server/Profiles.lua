@@ -1,4 +1,4 @@
--- Persistent player profiles | v0.10.0
+-- Persistent player profiles | v1.1.22
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
@@ -58,7 +58,18 @@ function Profiles:checkStudio()
     end
     self.StudioChecking=true
     if self.testStore and self.persistent then
-        local ok,err=pcall(self.store.GetAsync,self.store,"__wce_studio_access_probe")
+        -- The probe is read-only and runs exactly once before any Studio
+        -- profile write. A hung API request cannot hold every join forever.
+        local store=self.store
+        local result={}
+        task.spawn(function()
+            result.OK,result.Error=pcall(store.GetAsync,store,"__wce_studio_access_probe")
+            result.Done=true
+        end)
+        local deadline=os.clock()+((self.config.Startup or {}).StudioProbeTimeout or 8)
+        while not result.Done and not self.closing and os.clock()<deadline do task.wait(.1) end
+        local ok=result.Done and result.OK
+        local err=result.Done and result.Error or "Studio API probe timed out"
         if ok then
             print("[WCE Studio Save] Isolated test profiles enabled: "..self.config.StudioDataStoreName)
         else
@@ -343,64 +354,83 @@ function Profiles:creditReceipt(player,id,product,amount)
     return false
 end
 
-function Profiles:load(player)
-    if self.closing or self.loading[player] or self.records[player] then return false end
-    self.loading[player] = true
-    self:checkStudio()
-    if self.closing or player.Parent~=Players then self.loading[player]=nil return false end
-    local token = HttpService:GenerateGUID(false)
-    local key = "player_" .. player.UserId
-    local data
-    local acquired
-    if not self.persistent then
-        data = self:clean(nil)
-    else
-        for attempt = 1, 6 do
-            if self.closing or player.Parent ~= Players then break end
-            local ok, result = pcall(function()
-                return self.store:UpdateAsync(key, function(old)
-                    local value = type(old) == "table" and old or {}
-                    local lock = value.Lock
-                    if type(lock) == "table" and lock.Token ~= token
-                        and type(lock.Expires) == "number" and lock.Expires > os.time() then
-                        return nil
-                    end
-                    return {Schema = 2, Data = self:clean(value.Data), Pending=value.Pending, LastTrade=value.LastTrade, Lock = {
-                        Token = token, Expires = os.time() + self.config.LeaseSeconds,
-                    }}
+-- A cancelled request may still finish at Roblox's backend. The worker
+-- keeps its lease token and clears only its own lease when it eventually
+-- returns, never writing a new empty profile over an existing account.
+function Profiles:cancelLoad(player)
+    local ticket=self.loading[player]
+    if ticket then ticket.Cancelled=true end
+end
+function Profiles:load(player,progress)
+    if self.closing or self.loading[player] or self.records[player] then return false,"Account already loading or unavailable." end
+    local ticket={}
+    self.loading[player]=ticket
+    local function alive()
+        return not ticket.Cancelled and not self.closing and player.Parent==Players
+    end
+    local function stage(message)
+        if alive() and progress then pcall(progress,message) end
+    end
+    local token,key,data
+    local ok,err=pcall(function()
+        stage("Checking account storage")
+        self:checkStudio()
+        if not alive() then return end
+        token=HttpService:GenerateGUID(false)
+        key="player_"..player.UserId
+        if not self.persistent then
+            stage(self.studio and "Opening Studio session (no saving)" or "Opening account")
+            data=self:clean(nil)
+        else
+            for attempt=1,6 do
+                if not alive() then break end
+                stage("Reading saved account ("..attempt.."/6)")
+                local success,result=pcall(function()
+                    return self.store:UpdateAsync(key,function(old)
+                        if not alive() then return nil end
+                        local value=type(old)=="table" and old or {}
+                        local lock=value.Lock
+                        if type(lock)=="table" and lock.Token~=token
+                            and type(lock.Expires)=="number" and lock.Expires>os.time() then
+                            return nil
+                        end
+                        return {Schema=2,Data=self:clean(value.Data),Pending=value.Pending,LastTrade=value.LastTrade,
+                            Lock={Token=token,Expires=os.time()+self.config.LeaseSeconds}}
+                    end)
                 end)
-            end)
-            if ok and type(result) == "table" and result.Lock and result.Lock.Token == token then
-                acquired={Key=key,Token=token}
-                if result.Pending then
-                    local record={Key=key,Token=token,LastSave=os.time()}
-                    local id=result.Pending.Id
-                    local decision=type(id)=="string" and self:decision(id,nil)
-                    if decision then
-                        local resolved=self:finalize(record,id,decision)
-                        if resolved then data=self:clean(resolved.Data) break end
+                if success and self:owns(result,token) then
+                    if not alive() then break end
+                    if result.Pending then
+                        stage("Recovering previous transaction")
+                        local record={Key=key,Token=token,LastSave=os.time()}
+                        local id=result.Pending.Id
+                        local decision=type(id)=="string" and self:decision(id,nil)
+                        if decision and alive() then
+                            local resolved=self:finalize(record,id,decision)
+                            if resolved then data=self:clean(resolved.Data) break end
+                        end
+                    else
+                        data=self:clean(result.Data)
+                        break
                     end
-                else
-                    data = self:clean(result.Data)
-                    break
                 end
+                if not success then warn("[WCE] Profile load failed:",player.UserId,result)
+                elseif not result then stage("Account session busy; retrying") end
+                if attempt<6 and alive() then task.wait(math.min(attempt*2,8)) end
             end
-            if not ok then warn("[WCE] Profile load failed:", player.UserId, result) end
-            task.wait(math.min(attempt * 2, 8))
         end
+    end)
+    if self.loading[player]==ticket then self.loading[player]=nil end
+    if not ok or not data or not alive() then
+        -- Even a failed request could have committed its lock. Abandon
+        -- can only remove this exact token and never changes saved data.
+        if self.persistent and token and key then
+            task.spawn(function() self:abandon({Key=key,Token=token}) end)
+        end
+        if not ok then warn("[WCE] Account initialization failed:",player.UserId,err) end
+        return false,ticket.Cancelled and "Account loading timed out." or "Your convention account could not be loaded safely. Please rejoin shortly."
     end
-    self.loading[player] = nil
-    if not data then
-        if acquired then self:abandon(acquired) end
-        if player.Parent == Players then player:Kick("Your convention account could not be loaded safely. Please rejoin shortly.") end
-        return false
-    end
-    local record = {Data = data, Key = key, Token = token, LastSave = os.time(), Busy = false, Closing = false}
-    self.records[player] = record
-    if self.closing or player.Parent ~= Players then
-        self:release(player)
-        return false
-    end
+    self.records[player]={Data=data,Key=key,Token=token,LastSave=os.time(),Busy=false,Closing=false}
     return true
 end
 
@@ -510,6 +540,7 @@ function Profiles:autosave()
 end
 
 function Profiles:release(player)
+    self:cancelLoad(player)
     local record = self.records[player]
     if not record or record.Releasing then return end
     record.Releasing = true

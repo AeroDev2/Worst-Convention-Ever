@@ -1,4 +1,4 @@
--- v1.1.20 | One song from one physical speaker per server.
+-- v1.1.22 | One song from one physical speaker per server.
 -- Shared atomic playback state uses server time; no server Sounds are played.
 -- A runtime speaker ID cannot be copied by duplicating a model in Edit mode.
 local RS=game:GetService("ReplicatedStorage")
@@ -38,12 +38,19 @@ local function scanSpeakers()
             and emitter.Parent and emitter.Parent:IsA("BasePart") and settings and settings:IsA("Sound") then
             -- Old per-speaker audio is configuration only: no legacy global sound.
             if settings.Playing then settings.Playing=false end
-            if model:GetAttribute("WCE_MusicEnabled")~=false then
+            if model:GetAttribute("WCE_MusicEnabled")==false then
+                model:SetAttribute("WCE_CurrentTrack",nil)
+                model:SetAttribute("WCE_CurrentTrackId",nil)
+            else
                 local id=speakerIds[model]
                 if not id then nextSpeakerId+=1 id=nextSpeakerId speakerIds[model]=id end
                 if model:GetAttribute("WCE_RuntimeMusicId")~=id then model:SetAttribute("WCE_RuntimeMusicId",id) end
                 live[id]=model
                 ids[#ids+1]=id
+                if not active or active.Speaker~=id then
+                    if model:GetAttribute("WCE_CurrentTrack")~=nil then model:SetAttribute("WCE_CurrentTrack",nil) end
+                    if model:GetAttribute("WCE_CurrentTrackId")~=nil then model:SetAttribute("WCE_CurrentTrackId",nil) end
+                end
             end
         end
     end
@@ -84,6 +91,11 @@ while true do
     if active and (now>=active.EndAt or not stillValid(active,tracks)) then
         -- Stop the old source first. The client also stops at EndAt even
         -- if this replication update is late or the object is streamed out.
+        local previous=active.Model
+        if previous and previous.Parent then
+            previous:SetAttribute("WCE_CurrentTrack",nil)
+            previous:SetAttribute("WCE_CurrentTrackId",nil)
+        end
         active=nil
         publish(nil)
         gapUntil=now+cfg.TrackGapSeconds
@@ -102,9 +114,12 @@ while true do
                 local state={Sequence=sequence,Id=track.Id,Title=track.Name,Speaker=speaker,
                     StartAt=starts,EndAt=starts+track.Duration,Volume=track.Volume}
                 publish(state)
-                active={Speaker=speaker,Id=track.Id,EndAt=state.EndAt,Entry=track.Entry}
+                local model=speakerById[speaker]
+                active={Speaker=speaker,Id=track.Id,EndAt=state.EndAt,Entry=track.Entry,Model=model}
+                model:SetAttribute("WCE_CurrentTrack",track.Name)
+                model:SetAttribute("WCE_CurrentTrackId",track.Id)
                 lastTrack,lastSpeaker=track.Id,speaker
-                report("Now playing: "..track.Name.." | "..speakerById[speaker]:GetFullName())
+                report("Now playing: "..track.Name.." | "..track.Id.." | "..speakerById[speaker]:GetFullName())
             end
         end
     end

@@ -1,9 +1,17 @@
--- Worst Convention Ever | bootstrap v1.1.8
+-- Worst Convention Ever | bootstrap v1.1.22
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local ServerStorage = game:GetService("ServerStorage")
-local Config = require(ReplicatedStorage:WaitForChild("WCE"):WaitForChild("Config"))
+local shared=ReplicatedStorage:WaitForChild("WCE")
+shared:SetAttribute("WCE_BootStage",1)
+task.delay(30,function()
+    local stage=shared:GetAttribute("WCE_BootStage")
+    if type(stage)~="number" or stage<4 then
+        warn("[WCE Startup] Server not ready after 30 seconds; boot stage: "..tostring(stage).."/4. Inspect earlier Output errors.")
+    end
+end)
+local Config = require(shared:WaitForChild("Config"))
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -48,7 +56,6 @@ local function ensure(parent, name, class)
     obj.Name = name obj.Parent = parent
     return obj
 end
-local shared = ReplicatedStorage.WCE
 local remote = ensure(shared,"Gameplay","RemoteEvent")
 local lookRemote=ensure(shared,"LookPose","UnreliableRemoteEvent")
 local base = ensure(workspace,"WCEMap","Folder")
@@ -69,6 +76,7 @@ local platformOK,platforms=pcall(function()
 end)
 if not platformOK then U.warn("Platform setup recovered: "..tostring(platforms)) end
 local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,
+    readyPlayers={},joinTickets={},stateWarnings={},
     runtime=ensure(workspace,"WCE_Runtime","Folder"),simplePlatforms=platformOK and platforms or {}}
 function ctx:send(player, kind, payload)
     if player and player.Parent == Players then remote:FireClient(player,kind,payload) end
@@ -78,9 +86,20 @@ function ctx:broadcast(kind,payload) remote:FireAllClients(kind,payload) end
 function ctx:announce(message) self:broadcast("Announcement",message) end
 local Access=require(script.Parent.EquipmentAccess)
 function ctx:state(player)
-    local data = self.profiles:get(player)
-    if not data then return end
-    if self.gear then self.gear:sync(player,data) end
+    -- A profile is not a completed join. Async monetization callbacks and
+    -- periodic services may request state before player setup has finished.
+    if not self.readyPlayers[player] then return false end
+    local data=self.profiles:get(player)
+    if not data or player.Parent~=Players then return false end
+    local function optional(key,callback,fallback)
+        local ok,value=pcall(callback)
+        if ok then return value end
+        if not self.stateWarnings[key] then
+            self.stateWarnings[key]=true U.warn("State "..key.." recovered: "..tostring(value))
+        end
+        return fallback
+    end
+    if self.gear then optional("equipment sync",function() self.gear:sync(player,data) end) end
     A.peak(data)
     local room = self.hotel and self.hotel.assignments[player]
     local inventory = {}
@@ -89,10 +108,19 @@ function ctx:state(player)
     end
     local placedCount=0 for _ in pairs(data.Furnishings) do placedCount+=1 end
     local equipment,wardrobe=Access.partition(data,Config,function(item)
-        return (not self.assetReady or self.assetReady(item)) and (not self.clothing or self.clothing:ready(item))
+        return optional("catalog "..tostring(item.Name),function()
+            return (not self.assetReady or self.assetReady(item)) and (not self.clothing or self.clothing:ready(item))
+        end,false)
     end)
-    self:send(player,"State",{Money=data.Money,OwnsHotel=data.OwnsHotel,Room=room and room.Id or nil,
-        Inventory=inventory,Equipment=equipment,Wardrobe=wardrobe,ActiveGear=self.gear and self.gear:state(player) or {},Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,PeerEnabled=self.trades and self.trades:enabled(player) or false,StaffRole=self.monetization and self.monetization:isStaff(player) or false,VendorRole=self.monetization and self.monetization:vendor(player) or false})
+    local gearState=optional("active gear",function() return self.gear and self.gear:state(player) or {} end,{})
+    self:send(player,"State",{Ready=true,Money=data.Money,OwnsHotel=data.OwnsHotel,Room=room and room.Id or nil,
+        Inventory=inventory,Equipment=equipment,Wardrobe=wardrobe,ActiveGear=gearState,Permits=data.Permits,Equipped=data.Appearance.Wearing,PlacedCount=placedCount,
+        PeerEnabled=optional("peer permission",function() return self.trades and self.trades:enabled(player) or false end,false),
+        StaffRole=optional("staff role",function() return self.monetization and self.monetization:isStaff(player) or false end,false),
+        VendorRole=optional("vendor role",function() return self.monetization and self.monetization:vendor(player) or false end,false)})
+    local ticket=self.joinTickets[player]
+    if ticket then ticket.SnapshotSent=true end
+    return true
 end
 
 ctx.clothing=ClassicClothing.new(ctx)
@@ -153,6 +181,7 @@ for _, node in ipairs(pickupNodes) do
         visual.Parent=node
     end
 end
+shared:SetAttribute("WCE_BootStage",2)
 ctx.identity=Identity.new(ctx)
 ctx.ragdolls=Ragdolls.new(ctx)
 ctx.hotel=Hotel.new(ctx)
@@ -217,6 +246,8 @@ function ctx.npcUse(rig,target,humanoid)
     end
     return false
 end
+
+shared:SetAttribute("WCE_BootStage",3)
 
 -- Server-only extension point. Other server scripts may award cash, grant items or report misconduct.
 local api = ensure(ServerStorage,"WCE_API","Folder")
@@ -359,9 +390,43 @@ achievementAPI.OnInvoke=function(operation,player,event,amount)
     return A.add(ctx.profiles:get(player),event,amount)
 end
 
+-- Idempotent handshake. The client can attach after the server's first
+-- message, or the first request can arrive before account loading finishes.
+-- Never repeat profile acquisition, starter grants, tutorial progress or fees.
+local function protectedJoinStep(name,fn)
+    local ok,result=pcall(fn)
+    if not ok then U.warn("Startup "..name.." recovered: "..tostring(result)) end
+    return ok,result
+end
+local function sendSnapshot(player)
+    if not ctx.readyPlayers[player] or not ctx.profiles:get(player) then return false end
+    local ticket=ctx.joinTickets[player]
+    if not ticket or ticket.Sending then return false end
+    ticket.Sending=true
+    local ok,sent=protectedJoinStep("account snapshot",function() return ctx:state(player) end)
+    if not ok or not sent then ticket.Sending=false return false end
+    protectedJoinStep("clock",function() ctx:send(player,"Clock",ctx.hour) end)
+    protectedJoinStep("hotel status",function() ctx.hotel:status(player,true) end)
+    protectedJoinStep("cash sync",function() ctx.commerce:syncCash(player) end)
+    protectedJoinStep("panel room sync",function() ctx.panels:syncPlayer(player) end)
+    protectedJoinStep("tutorial sync",function() ctx.welcome:send(player) end)
+    protectedJoinStep("attendance sync",function() ctx.attendance:send(player) end)
+    protectedJoinStep("monetization sync",function() ctx.monetization:show(player) end)
+    ticket.Sending=false
+    return true
+end
+
 local rate = {}
 remote.OnServerEvent:Connect(function(player,action,a,b,d)
     if not U.str(action) then return end
+    if action=="ReadyAck" then
+        local ticket=ctx.joinTickets[player]
+        if ticket and ticket.SnapshotSent and ctx.readyPlayers[player] and not ticket.Confirmed then
+            ticket.Confirmed=true
+            player:SetAttribute("WCE_AccountConfirmed",true)
+        end
+        return
+    end
     local now=os.clock()
     local r=rate[player] or {Time=now,Tokens=12}
     rate[player]=r
@@ -370,18 +435,10 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     if r.Tokens<1 then return end
     r.Tokens-=1
     if action=="Ready" then
-        ctx:state(player)
-        ctx:send(player,"Clock",ctx.hour)
-        ctx.hotel:status(player,true)
-        if ctx.profiles:get(player) then
-            ctx.commerce:syncCash(player)
-            local panelOK,panelErr=pcall(ctx.panels.syncPlayer,ctx.panels,player)
-            if not panelOK then U.warn("Panel room sync recovered: "..tostring(panelErr)) end
-            ctx.welcome:send(player) ctx.attendance:send(player)
-        end
+        sendSnapshot(player)
         return
     end
-    if not ctx.profiles:get(player) then ctx:notice(player,"Your account is still loading.") return end
+    if not ctx.readyPlayers[player] or not ctx.profiles:get(player) then ctx:notice(player,"Your account is still loading.") return end
     if U.isDown(player.Character) then
         -- Always permit explicit cleanup/cancel on a downed player; never allow
         -- another paid or item transaction while the character is incapacitated.
@@ -447,26 +504,67 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
 end)
 
 local function playerAdded(player)
-    if ctx.profiles:load(player) then
-        ctx.monetization:join(player)
-        ctx.badges:join(player)
-        ctx.attendance:join(player)
-        ctx.welcome:join(player)
-        ctx.miniEvents:join(player)
-        ctx.avatar:watch(player)
-        if ctx.rigs then ctx.rigs:watch(player) end
-        ctx.gear:join(player)
-        if ctx.punch then
-            local ok,err=pcall(ctx.punch.join,ctx.punch,player)
-            if not ok then U.warn("Fists join recovered: "..tostring(err)) end
-        end
-        ctx:state(player)
-        ctx.hotel:status(player,true)
-        ctx:send(player,"Clock",ctx.hour)
-        ctx:notice(player,"Welcome to a convention of unspecified purpose.")
+    if player.Parent~=Players or ctx.joinTickets[player] or ctx.readyPlayers[player] then return end
+    local ticket={}
+    ctx.joinTickets[player]=ticket
+    player:SetAttribute("WCE_JoinStage",1)
+    player:SetAttribute("WCE_JoinDetail","Connecting to account")
+    player:SetAttribute("WCE_JoinError",nil)
+    player:SetAttribute("WCE_AccountConfirmed",false)
+    local function alive()
+        return ctx.joinTickets[player]==ticket and not ticket.Failed and player.Parent==Players
     end
+    local function fail(message)
+        if not alive() then return end
+        ticket.Failed=true
+        ctx.readyPlayers[player]=nil
+        ctx.profiles:cancelLoad(player)
+        local record=ctx.profiles.records[player]
+        if record then record.Closing=true end
+        player:SetAttribute("WCE_JoinError",message)
+        U.warn("Account startup failed for "..player.UserId..": "..message)
+        -- Show the cause before disconnecting; never substitute a fresh
+        -- persistent account when a service or existing lease is unavailable.
+        task.delay(1.5,function()
+            if player.Parent==Players and ctx.joinTickets[player]==ticket then player:Kick(message) end
+        end)
+    end
+    task.delay((Config.Startup or {}).JoinTimeout or 55,function()
+        if alive() and not ticket.Confirmed then
+            fail("Account startup timed out. Please rejoin; your saved progress was not reset.")
+        end
+    end)
+    local ok,loaded,reason=pcall(ctx.profiles.load,ctx.profiles,player,function(message)
+        if alive() then player:SetAttribute("WCE_JoinDetail",message) end
+    end)
+    if not alive() then return end
+    if not ok or not loaded then
+        fail(ok and (reason or "Account unavailable. Please rejoin.") or "Account initialization failed. Please rejoin and check Output.")
+        if not ok then U.warn("Profile exception: "..tostring(loaded)) end
+        return
+    end
+    player:SetAttribute("WCE_JoinStage",2)
+    player:SetAttribute("WCE_JoinDetail","Initializing player services")
+    -- Each optional feature is isolated. A malformed board, accessory, etc.
+    -- cannot prevent a valid profile from reaching the player's HUD.
+    for _,step in ipairs({{"monetization","join"},{"badges","join"},{"attendance","join"},
+            {"welcome","join"},{"miniEvents","join"},{"avatar","watch"},{"rigs","watch"},
+            {"gear","join"},{"punch","join"}}) do
+        if not alive() then return end
+        local name,method=step[1],step[2]
+        local service=ctx[name]
+        if service then protectedJoinStep(name,function() service[method](service,player) end) end
+    end
+    if not alive() then return end
+    player:SetAttribute("WCE_JoinStage",3)
+    player:SetAttribute("WCE_JoinDetail","Synchronizing interface")
+    ctx.readyPlayers[player]=true
+    sendSnapshot(player)
+    ctx:notice(player,"Welcome to a convention of unspecified purpose.")
 end
 Players.PlayerRemoving:Connect(function(player)
+    ctx.readyPlayers[player]=nil ctx.joinTickets[player]=nil
+    ctx.profiles:cancelLoad(player)
     -- A malformed asset or one failing teardown must not stop other cleanup
     -- or keep a profile lease held. Each cleanup is independent.
     for _,name in ipairs({"gear","elevators","monetization","attendance","miniEvents","welcome","badges","machines","jobs","panels","booths","trades","permits","avatar","furniture","shops","hotel","commerce","chaos","staff"}) do
@@ -483,6 +581,7 @@ Players.PlayerRemoving:Connect(function(player)
     ctx.profiles:release(player)
 end)
 Players.PlayerAdded:Connect(playerAdded)
+shared:SetAttribute("WCE_BootStage",4)
 for _, player in ipairs(Players:GetPlayers()) do task.spawn(playerAdded,player) end
 task.spawn(function()
     while true do task.wait(Config.SaveInterval) ctx.profiles:autosave() end

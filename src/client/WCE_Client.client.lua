@@ -138,6 +138,7 @@ end
 -- Static controls normally arrive from StarterGui. The dynamic panels below
 -- continue to create their own data-driven contents.
 local playerGui=player:WaitForChild("PlayerGui")
+playerGui:SetAttribute("WCE_AccountSynced",false)
 local template=require(shared:WaitForChild("HUDTemplate"))
 local gui=playerGui:WaitForChild("WorstConventionEver",2)
 if not template.valid(gui) then
@@ -2102,8 +2103,11 @@ do
 end
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then
-        if loaded and type(data.Money)=="number" then showEarnings(data.Money-state.Money) end
+        if type(data)~="table" or data.Ready~=true or type(data.Money)~="number"
+            or type(data.Inventory)~="table" or type(data.Permits)~="table" then return end
+        if loaded then showEarnings(data.Money-state.Money) end
         state=data loaded=true updateHUD() placeEarnings()
+        playerGui:SetAttribute("WCE_AccountSynced",true)
         if current=="Booth" then
             if not boothEditing then render() end
         elseif current=="Inventory" or current=="Dealer" or current=="Trade" or current=="Permits" or current=="Shop" or current=="RobuxShop" or current=="PanelHost" or current=="Travel" then render() end
@@ -2315,4 +2319,15 @@ RunService.RenderStepped:Connect(function()
         clawTimer.TextColor3=hit and colors.Green or colors.Muted
     end
 end)
-remote:FireServer("Ready")
+playerGui:SetAttribute("WCE_HUDConnected",true)
+-- The first packet can arrive before the account is ready, or a State
+-- message can arrive before the lengthy HUD construction is complete.
+-- Retry until a valid authoritative State actually reached the interface.
+task.spawn(function()
+    -- Acknowledge only after the authoritative snapshot has actually updated
+    -- this HUD. If the acknowledgement is delayed, keep retrying safely.
+    while not player:GetAttribute("WCE_AccountConfirmed") and player.Parent==Players do
+        remote:FireServer(playerGui:GetAttribute("WCE_AccountSynced") and "ReadyAck" or "Ready")
+        task.wait((config.Startup or {}).ReadyRetry or 2)
+    end
+end)

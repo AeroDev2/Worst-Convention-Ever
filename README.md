@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.22 room acoustics and startup](docs/v1.1.22.md) — Zones-aware extended range and bass leakage, two movable speakers, song identification, retryable account handshake and a dark milestone-based loading screen.
+
 [v1.1.17 asset repair and musket presentation](docs/v1.1.17.md) — cumulative Edit-mode asset repair, verified stock alternatives, dedicated musket holding/recoil/reload slots, inactive exact Vantage import for owner-only audit.
 
 [v1.1.16 personal equipment and world fixes](docs/v1.1.16.md) — separate stock and free personal-use library; consumable stock remains finite, fixed wallet, Ming_qiang gun, floods disabled, native R6 practice dummy.
@@ -53,9 +55,10 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 | Repository path | Studio path |
 |---|---|
-| src/server/ | ServerScriptService/WCE (73 ModuleScripts and Main Script) |
-| src/shared/ | ReplicatedStorage/WCE (6 ModuleScripts) |
-| src/client/ | StarterPlayer/StarterPlayerScripts (6 WCE LocalScripts) |
+| src/server/ | ServerScriptService/WCE |
+| src/shared/ | ReplicatedStorage/WCE |
+| src/client/ | StarterPlayer/StarterPlayerScripts |
+| src/first/ | ReplicatedFirst (initial loading screen) |
 
 The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
 

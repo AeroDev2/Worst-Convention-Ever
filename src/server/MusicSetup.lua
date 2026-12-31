@@ -1,4 +1,4 @@
--- v1.1.21 | Studio Edit-only. Imported models remain movable map instances.
+-- v1.1.22 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
@@ -13,6 +13,8 @@ local slots={
     {Key="Dealers",Name="Dealer Den Speaker",OldName="Dealer Den • Arcade Funk",Asset=470594308,Region="Dealers",Volume=.70},
     {Key="Panel",Name="Panel Room 1 Speaker",OldName="Panel Room 1 • House",Asset=470594308,Region="Panel1",Volume=.40},
     {Key="Lounge",Name="Panel Room 2 Boombox",OldName="Panel Room 2 • Lounge Jazz",Asset=11644532503,Region="Panel2",Volume=.65},
+    {Key="Extra1",Name="Movable Speaker 1",Asset=470594308,Volume=.65,Staging=3},
+    {Key="Extra2",Name="Movable Boombox 2",Asset=11644532503,Volume=.65,Staging=4},
 }
 local function edit() assert(Run:IsStudio() and not Run:IsRunning(),"Stop Play; use the Studio Edit Command Bar.") end
 local function folder(parent,name)
@@ -121,6 +123,9 @@ local function configure(model,s)
         sound.Parent=emitter
     end
     assert(sound:IsA("Sound"),"WCE_Track must be a Sound")
+    if sound.RollOffMinDistance==Config.Music.LegacyMinDistance then sound.RollOffMinDistance=Config.Music.MinDistance end
+    if sound.RollOffMaxDistance==Config.Music.LegacyMaxDistance then sound.RollOffMaxDistance=Config.Music.MaxDistance end
+    if model:GetAttribute("WCE_MusicAutoRoomRange")==nil then model:SetAttribute("WCE_MusicAutoRoomRange",true) end
     -- Retire previous v1.1.19 per-speaker soundtrack IDs. This is a volume/rolloff template now.
     sound.Playing=false sound.SoundId="" sound.Looped=false
     if model.Name==s.OldName then model.Name=s.Name end
@@ -182,6 +187,7 @@ local function bounds(node)
     return node and (node:IsA("BasePart") and node or node:FindFirstChild("Bounds") or node:FindFirstChild("Zone"))
 end
 local function region(base,s)
+    if not s.Region then return nil end -- free placement, no reserved zone
     local list
     if s.Region=="Dealers" then list=base:FindFirstChild("DealerZones")
     else list=workspace:FindFirstChild("PanelRooms") end
@@ -258,7 +264,7 @@ local function place(base,model,s)
     else
         local spawn=workspace:FindFirstChildWhichIsA("SpawnLocation",true)
         local pos=spawn and spawn.Position or V(0,3,0)
-        local offset=s.Region=="Dealers" and 0 or s.Region=="Panel1" and 1 or 2
+        local offset=s.Staging or (s.Region=="Dealers" and 0 or s.Region=="Panel1" and 1 or 2)
         model:PivotTo(CFrame.new(pos+V(offset*(math.max(8,size.X+2)),size.Y/2+1,0))*rel)
     end
     warn("[WCE Music] "..s.Key.." needs manual placement; no clear floor position was found. Move the selected acoustic speaker model.")
@@ -270,18 +276,33 @@ function S.install(ids)
     local base=folder(workspace,"WCEMap")
     local speakers=folder(base,"MusicSpeakers")
     folder(base,"MusicRooms")
-    local ready,selected=0,{}
+    local ready,selected,newlyAdded=0,{},{}
     local configured={}
     for _,s in ipairs(slots) do
         local ok,err=pcall(function()
             local model=existing(s.Key)
             if not model then
-                model=import(s.Asset)
+                -- Prefer a copy of the exact already-installed prop.
+                -- Sanitize the copy before installing its fresh emitter.
+                for _,candidate in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
+                    if candidate:IsDescendantOf(workspace) and candidate:GetAttribute("WCE_SourceAssetId")==s.Asset
+                        and candidate.Archivable then
+                        local ok,copy=pcall(function() return normalize(candidate:Clone()) end)
+                        if ok and copy then model=copy break end
+                    end
+                end
+                model=model or import(s.Asset)
                 if not model then return end
                 model.Name=s.Name
+                model:SetAttribute("WCE_MusicEnabled",true)
+                model:SetAttribute("WCE_MusicAutoRoomRange",true)
+                model:SetAttribute("WCE_RuntimeMusicId",nil)
+                model:SetAttribute("WCE_CurrentTrack",nil)
+                model:SetAttribute("WCE_CurrentTrackId",nil)
                 place(base,model,s)
                 configure(model,s)
                 model.Parent=speakers
+                newlyAdded[#newlyAdded+1]=model
             else
                 -- Idempotent: never reposition or replace an installed model.
                 configure(model,s)
@@ -302,8 +323,8 @@ function S.install(ids)
             if settings and settings:IsA("Sound") then settings.Playing=false settings.SoundId="" settings.Looped=false end
         end
     end
-    if #selected>0 then game:GetService("Selection"):Set(selected) end
-    print(string.format("[WCE Music Setup] FINISHED. Saved speakers %d/3, playable playlist entries %d/%d. Save the place.",ready,tracks,count))
+    if #selected>0 then game:GetService("Selection"):Set(#newlyAdded>0 and newlyAdded or selected) end
+    print(string.format("[WCE Music Setup] FINISHED. Saved speakers %d/%d, playable playlist entries %d/%d. Save the place.",ready,#slots,tracks,count))
     return ready,tracks
 end
 function S.setTrack(name,id)
@@ -325,7 +346,7 @@ function S.addTrack(name,id,duration)
 end
 function S.useSelected(key)
     edit()
-    local s=assert(findSlot(key),"Choose Dealers, Panel, or Lounge.")
+    local s=assert(findSlot(key),"Choose Dealers, Panel, Lounge, Extra1, or Extra2.")
     assert(not existing(key),"A speaker for this key already exists. Move it, or deliberately remove it before adoption.")
     local selected=game:GetService("Selection"):Get()
     assert(#selected==1,"Select just the original imported speaker Model, Tool or BasePart.")
@@ -335,6 +356,7 @@ function S.useSelected(key)
     local base=folder(workspace,"WCEMap")
     clone.Name=s.Name
     clone:SetAttribute("WCE_AdoptedSpeaker",true)
+    clone:SetAttribute("WCE_MusicEnabled",true)
     configure(clone,s)
     clone.Parent=folder(base,"MusicSpeakers")
     game:GetService("Selection"):Set({clone})
