@@ -1447,18 +1447,26 @@ for _,speaker in ipairs(speakers) do speaker.Parent=world end
 function world:GetServerTimeNow()return now end
 local shared=instance("Folder","WCE")
 function shared:WaitForChild(n)return n end
-local state,history,ended=nil,{},{}
-local cfg={TrackGapSeconds=.6,StartLeadSeconds=.35}
+local state,history,ended={}, {}, {}
+local cfg={TrackGapSeconds=.6,StartLeadSeconds=.35,MaxSpeakers=24}
 function shared:SetAttribute(k,v)
     assert(k=="WCE_MusicPlayback")
-    if v=="" then
-        if state then ended[#ended+1]=now state=nil end
-    else
-        assert(not state,"New state before clearing previous song")
-        assert(v.StartAt>=now and v.EndAt>v.StartAt)
-        if #ended>0 then assert(v.StartAt>=ended[#ended]+.6) end
-        state=v history[#history+1]=v
+    local nextState={}
+    local ids={}
+    if v~="" then
+        for _,song in ipairs(v) do
+            assert(not ids[song.Id],"duplicate song simultaneously")
+            ids[song.Id]=true
+            assert(song.EndAt>song.StartAt and song.EndAt>now)
+            if not state[song.Speaker] or state[song.Speaker].Sequence~=song.Sequence then
+                assert(song.StartAt>=now)
+                history[#history+1]=song
+            end
+            nextState[song.Speaker]=song
+        end
     end
+    for id,old in pairs(state) do if not nextState[id] then ended[#ended+1]=old end end
+    state=nextState
 end
 local services={ReplicatedStorage={WaitForChild=function()return shared end},
     CollectionService={GetTagged=function()return speakers end},
@@ -1468,19 +1476,18 @@ local env=setmetatable({
     require=function(n) return n=="Config" and {Music=cfg} or R end,
     Random={new=function()return {NextInteger=function(_,a,b)return a end}end},
     task={wait=function(dt)
+        local count=0
         for _,sp in ipairs(speakers) do
-            local isActive=state and sp:GetAttribute("WCE_RuntimeMusicId")==state.Speaker
-            if isActive then
-                assert(sp:GetAttribute("WCE_CurrentTrack")==state.Title and sp:GetAttribute("WCE_CurrentTrackId")==state.Id)
+            local current=state[sp:GetAttribute("WCE_RuntimeMusicId")]
+            if current then
+                count=count+1
+                assert(sp:GetAttribute("WCE_CurrentTrack")==current.Title and sp:GetAttribute("WCE_CurrentTrackId")==current.Id)
             else assert(sp:GetAttribute("WCE_CurrentTrack")==nil and sp:GetAttribute("WCE_CurrentTrackId")==nil) end
         end
+        if now==0 then assert(count==2,"both distinct tracks must play at once") end
         now=now+dt
         if now>12 then error("END_TEST",0) end
-        -- Disable the second active speaker mid track; must clear old state
-        -- and advance, not play simultaneously on two physical speakers.
-        if #history==2 and now>=history[2].StartAt+.5 then
-            speakers[2]:SetAttribute("WCE_MusicEnabled",false)
-        end
+        if now>=1 then speakers[2]:SetAttribute("WCE_MusicEnabled",false) end
     end},
     print=function()end
 },{__index=_G})
@@ -1488,22 +1495,23 @@ local body=assert(load('''+literal(lower((ROOT/"src/server/MusicDirector.server.
 local ok,err=pcall(body)
 assert(not ok and err=="END_TEST",tostring(err))
 assert(#history>=4 and #ended>=3)
-assert(history[1].Speaker==1 and history[2].Speaker==2 and history[3].Speaker==3)
+assert(history[1].Speaker==1 and history[2].Speaker==2)
 assert(history[1].Id~=history[2].Id)
-assert(ended[2]<history[2].EndAt)
 assert(not songs[1].Playing and not songs[2].Playing)
-for i=2,#history do
-    assert(history[i].Speaker~=2 or i==2)
+local third=false
+for i=3,#history do
+    assert(history[i].Speaker~=2)
+    if history[i].Speaker==3 then third=true end
 end
-print("PASS: actual director publishes one atomic song/source, clears old song before next, gaps and disabled-source recovery")
+assert(third,"unassigned speaker never got a slot")
+print("PASS: actual director independently schedules unique song IDs, disables sources, and allocates scarce tracks fairly")
 ''')
 client=(ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
-assert client.count('Instance.new("Sound")')==1
 assert 'sound.Looped=false' in client
-assert 'if not state or now>=state.EndAt then remove() return end' in client
-assert 'if rec then rec.Sound:Stop() rec.Sound:Destroy() rec=nil end' in client
 assert 'rec.Sound.TimePosition=elapsed' in client
-print("PASS: client structural single Sound, non-looping playback, shared time resume and hard deadline")
+assert 'now>=state.EndAt' in client and 'updated[id].Sequence~=rec.Sequence' in client
+assert 'WCE_MusicVolume' in client and 'used[s.Id]=true' in client
+print("PASS: client retains unchanged sources, no duplicate IDs, non-looping playback, shared time resume and per-listener volume")
 
 # v1.1.21: exercise the real setup's playlist portion against editable mock
 # instances. Check first install, migration and rerun do not lose authored IDs.
@@ -1892,4 +1900,60 @@ print("PASS: early opaque frame created before PlayerGui, mounted before content
 ''')
 assert 'GroupTransparency=1' not in loading
 assert 'Tween:Create(background,info,{BackgroundTransparency=1})' in loading
+# v1.1.25: real drop handler with mocked art and geometry, not a live physics test.
+drop=(ROOT/"src/server/DroppedGear.lua").read_text()
+handler=drop[drop.index("function D:dropPlayer("):drop.index("function D:spawn(npc")]
+load(r'''
+local D={}
+local p={Character={FindFirstChildOfClass=function()return {Health=100}end}}
+local data={Inventory={sword=2}}
+local notices={}
+local ctx={profiles={get=function(_,player)return player==p and data end},
+    config={Items={sword={Name="Sword",GearKind="Sword",Template="Sword"}}},
+    notice=function(_,_,msg)notices[#notices+1]=msg end, state=function()end,
+    gear={sync=function()end},panels={hosts={}},runtime={}}
+local mt={}
+local function vec(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end
+mt.__add=function(a,b)return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
+mt.__mul=function(a,b)return vec(a.X*b,a.Y*b,a.Z*b)end
+local root={Position=vec(0,3,0),CFrame={LookVector=vec(0,0,-1)}}
+local art={Archivable=true}
+local clear,fail=true,false
+local env=setmetatable({D=D,U={str=function(v)return type(v)=="string"end,root=function()return root end,isDown=function()return false end},
+    Art={template=function()return art end},Vector3={new=vec},RaycastParams={new=function()return {}end},
+    Enum={RaycastFilterType={Exclude=1}},workspace={Raycast=function(_,start,dir)
+        if dir.Y<0 and clear then return {Position=vec(0,0,-2.8)} end
+    end}},{__index=_G})
+assert(load('''+literal(lower(handler))+r''',"drop","t",env))()
+local drops=setmetatable({ctx=ctx,records={},cfg={MaxDrops=2},
+    spawnSpill=function(self,id,template,start,landing,playerDrop)
+        assert(id=="sword" and template==art and playerDrop==true)
+        if fail then return false end
+        self.records[#self.records+1]={PlayerDrop=true} return true
+    end},{__index=D})
+assert(not drops:dropPlayer(p,"unknown") and data.Inventory.sword==2)
+fail=true assert(not drops:dropPlayer(p,"sword") and data.Inventory.sword==2)
+fail=false clear=false assert(not drops:dropPlayer(p,"sword") and data.Inventory.sword==2)
+clear=true assert(drops:dropPlayer(p,"sword") and data.Inventory.sword==1)
+assert(drops:dropPlayer(p,"sword") and not data.Inventory.sword)
+drops.records={} assert(not drops:dropPlayer(p,"sword") and #drops.records==0)
+data.Inventory.sword=1 drops.records={{},{}}
+assert(not drops:dropPlayer(p,"sword") and data.Inventory.sword==1)
+ctx.panels.hosts[p]=true drops.records={}
+assert(not drops:dropPlayer(p,"sword") and data.Inventory.sword==1)
+print("PASS: actual player drop handler rejects free copies, missing floor, failure, cap and panel host; consumes exactly one stock unit on success")
+''')
+main=(ROOT/"src/server/Main.server.lua").read_text()
+gear=(ROOT/"src/server/MerchGear.lua").read_text()
+inventory=(ROOT/"src/client/InventoryUI.lua").read_text()
+hotbar=(ROOT/"src/client/WCE_Hotbar.client.lua").read_text()
+assert 'ctx.gear:take(player,a,true)' in main and 'if not carryOnly then' in gear
+assert 'ctx.gear:removeSelection(player,a)' in main
+assert 'Preview.draw(' in inventory and 'Preview.draw(' in hotbar
+assert 'WCE_InventoryDragging' in hotbar and 'InventoryDrop' in inventory
+assert 'TextScaled=true' in inventory and 'FillDirectionMaxCells=columns' in inventory
+assert 'ScreenInsets=Enum.ScreenInsets.TopbarSafeInsets' in (ROOT/"src/client/WCE_Settings.client.lua").read_text()
+assert 'function S.ensureExtras()' in setup and 'EXTRAS READY 2/2' in setup
+print("PASS: shared geometry thumbnail path, occupied-card/hotbar drag contracts, explicit server carry/drop handlers, safe-area settings and extra speaker remedy")
+
 lib.lua_close(st)

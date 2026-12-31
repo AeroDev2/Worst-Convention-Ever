@@ -332,7 +332,7 @@ function G:equip(r,id,character)
     WeaponAnim.load(self.ctx,e,item,hum)
     return true
 end
-function G:take(p,id)
+function G:take(p,id,carryOnly)
     local d=self.ctx.profiles:get(p)
     if not d or not U.str(id) or not Access.canUse(d,self.ctx.config,id) then return false end
     local item=self.ctx.config.Items[id]
@@ -355,9 +355,22 @@ function G:take(p,id)
         local e=r.Tools[id]
         local hum=living(p.Character)
         if not e or not hum then r.Selected[id]=nil self:sync(p,d) self.ctx:state(p) return false end
-        if e.Model.Parent~=p.Character then hum:EquipTool(e.Model) end
-        r.Tool=e
+        if not carryOnly then
+            if e.Model.Parent~=p.Character then hum:EquipTool(e.Model) end
+            r.Tool=e
+        end
     end
+    self.ctx:state(p)
+    return true
+end
+function G:removeSelection(p,id)
+    if not U.str(id) or self.ctx.panels and self.ctx.panels.hosts[p] then return false end
+    local r=self.players[p]
+    local d=self.ctx.profiles:get(p)
+    if not r or not d then return false end
+    if r.Pet and r.Pet.Id==id then self:clear(r,"Pet")
+    elseif r.Selected[id] then r.Selected[id]=nil self:sync(p,d)
+    else return false end
     self.ctx:state(p)
     return true
 end

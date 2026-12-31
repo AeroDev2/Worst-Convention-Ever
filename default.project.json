@@ -391,6 +391,10 @@
         "AdminSetup": {
           "$path": "src/server/AdminSetup.lua",
           "$ignoreUnknownInstances": true
+        },
+        "InventoryPreviews": {
+          "$path": "src/server/InventoryPreviews.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -430,6 +434,18 @@
         },
         "WCE_Hotbar": {
           "$path": "src/client/WCE_Hotbar.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "ItemPreview": {
+          "$path": "src/client/ItemPreview.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "InventoryUI": {
+          "$path": "src/client/InventoryUI.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_Settings": {
+          "$path": "src/client/WCE_Settings.client.lua",
           "$ignoreUnknownInstances": true
         }
       }

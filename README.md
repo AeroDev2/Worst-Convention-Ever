@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.25 visual inventory and room speakers](docs/v1.1.25.md) — shared item previews, avatar and contextual actions, occupied slots, drag/drop with real-stock validation, topbar settings, independent room music, and a direct Edit-mode two-speaker installer.
+
 [v1.1.24 first-frame cover and sync verification](docs/v1.1.24.md) — lightweight earliest dark loading cover and explicit source/runtime version checks. Includes v1.1.23 account and speaker repairs. Verify Studio has received the actual update before testing.
 
 [v1.1.23 account HUD and speaker hotfix](docs/v1.1.23.md) — early retained account snapshots, one persistent runtime HUD, diagnostic startup stages, and version-checked five-speaker Edit installation. Restart Studio after syncing.

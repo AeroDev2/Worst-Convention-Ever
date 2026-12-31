@@ -1,4 +1,4 @@
--- v1.1.22 | Exactly one local spatial music source at a time.
+-- v1.1.25 | Independent spatial sources; server assigns unique track IDs.
 -- The server picks the song and speaker, the listener controls room EQ.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
@@ -10,26 +10,35 @@ local shared=RS:WaitForChild("WCE")
 local cfg=require(shared:WaitForChild("Config")).Music
 local Rules=require(shared:WaitForChild("MusicRules"))
 if not cfg then return end
-local rec,state
+local records,states={},{}
+local guiParent=player:WaitForChild("PlayerGui")
 local rooms={}
 local nextScan,nextRooms=0,0
 local warned={}
-local function remove()
-    if rec then rec.Sound:Stop() rec.Sound:Destroy() rec=nil end
+local function remove(id)
+    local rec=records[id]
+    if rec then rec.Sound:Stop() rec.Sound:Destroy() records[id]=nil end
 end
 local function readState()
-    -- Clear old Sound *before* accepting a new source; no overlapping fades.
-    remove()
-    state=nil
     local raw=shared:GetAttribute("WCE_MusicPlayback")
-    if type(raw)~="string" or raw=="" then return end
-    local ok,s=pcall(function() return Http:JSONDecode(raw) end)
-    if ok and type(s)=="table" and Rules.assetId(s.Id) and type(s.Speaker)=="number"
-        and type(s.StartAt)=="number" and type(s.EndAt)=="number" and s.EndAt>s.StartAt
-        and type(s.Volume)=="number" and type(s.Sequence)=="number" then
-        state=s
-        nextScan=0
+    local updated,used={},{}
+    if type(raw)=="string" and raw~="" then
+        local ok,list=pcall(function() return Http:JSONDecode(raw) end)
+        if ok and type(list)=="table" then
+            for _,s in ipairs(list) do
+                if type(s)=="table" and Rules.assetId(s.Id) and not used[s.Id]
+                    and type(s.Speaker)=="number" and type(s.StartAt)=="number" and type(s.EndAt)=="number"
+                    and s.EndAt>s.StartAt and type(s.Volume)=="number" and type(s.Sequence)=="number" then
+                    updated[s.Speaker]=s used[s.Id]=true
+                end
+            end
+        end
     end
+    -- Retain unchanged sources across unrelated scheduling updates.
+    for id,rec in pairs(records) do
+        if not updated[id] or updated[id].Sequence~=rec.Sequence then remove(id) end
+    end
+    states=updated nextScan=0
 end
 shared:GetAttributeChangedSignal("WCE_MusicPlayback"):Connect(readState)
 readState()
@@ -79,8 +88,8 @@ local function source(model)
     local track=emitter and emitter:FindFirstChild("WCE_Track")
     if emitter and emitter:IsA("Attachment") and validPart(emitter.Parent) and track and track:IsA("Sound") then return emitter,track end
 end
-local function create(model,emitter,track,now,minRange,maxRange)
-    remove()
+local function create(state,model,emitter,track,now,minRange,maxRange)
+    remove(state.Speaker)
     local sound=Instance.new("Sound")
     sound.Name="WCE_LocalMusic" sound.SoundId=state.Id sound.Looped=false sound.Volume=0
     sound.RollOffMode=Enum.RollOffMode.Linear
@@ -89,12 +98,14 @@ local function create(model,emitter,track,now,minRange,maxRange)
     sound.PlaybackSpeed=1
     local eq=Instance.new("EqualizerSoundEffect") eq.Name="WCE_RoomMuffle" eq.Parent=sound
     sound.Parent=emitter
-    rec={Model=model,Emitter=emitter,Track=track,Sound=sound,EQ=eq,Sequence=state.Sequence,
+    local rec={Model=model,Emitter=emitter,Track=track,Sound=sound,EQ=eq,Sequence=state.Sequence,
         Gain=0,Low=0,Mid=0,High=0,TargetGain=0,TargetLow=0,TargetMid=0,TargetHigh=0,CreatedAt=now}
+    records[state.Speaker]=rec
     -- Load asynchronously; no audible pre-roll or playback before StartAt.
     task.spawn(function()
         pcall(function() game:GetService("ContentProvider"):PreloadAsync({sound}) end)
     end)
+    return rec
 end
 local function occlusion(exclude,listener,emitter)
     local params=RaycastParams.new()
@@ -113,42 +124,72 @@ local function scan(now)
     local root=char and char:FindFirstChild("HumanoidRootPart")
     local head=char and char:FindFirstChild("Head")
     local listener=validPart(root) and (validPart(head) and head.Position or root.Position+Vector3.new(0,1.5,0))
-    if rec then rec.TargetGain=0 end
-    if not state or now>=state.EndAt then remove() return end
-    local model,emitter,track
+    for _,rec in pairs(records) do rec.TargetGain=0 end
     local exclude={}
     local runtime=workspace:FindFirstChild("WCE_Runtime")
     if runtime then table.insert(exclude,runtime) end
     for _,p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(exclude,p.Character) end end
-    for _,candidate in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
-        table.insert(exclude,candidate)
-        if not emitter and candidate:GetAttribute("WCE_RuntimeMusicId")==state.Speaker
-            and candidate:GetAttribute("WCE_MusicEnabled")~=false then
-            local e,t=source(candidate)
-            if e then model,emitter,track=candidate,e,t end
+    local candidates={}
+    for _,model in ipairs(Tags:GetTagged("WCE_MusicSpeaker")) do
+        table.insert(exclude,model)
+        local id=model:GetAttribute("WCE_RuntimeMusicId")
+        if id and states[id] and model:GetAttribute("WCE_MusicEnabled")~=false then candidates[id]=model end
+    end
+    local relevant={}
+    local room=listener and Rules.roomAt(rooms,root.Position)
+    for id,state in pairs(states) do
+        local model=candidates[id]
+        local emitter,track
+        if model then emitter,track=source(model) end
+        local rec=records[id]
+        if not listener or not emitter or now>=state.EndAt then
+            remove(id)
+        else
+            local distance=(listener-emitter.WorldPosition).Magnitude
+            local speakerRoom,sourceBounds=Rules.roomAt(rooms,emitter.WorldPosition)
+            local minRange,maxRange=Rules.distances(cfg,track.RollOffMinDistance,track.RollOffMaxDistance,
+                sourceBounds,model:GetAttribute("WCE_MusicAutoRoomRange"))
+            if distance>=maxRange+12 then remove(id)
+            else
+                local sameRoom=room==speakerRoom
+                local blocked=sameRoom and room==nil and distance<maxRange and occlusion(exclude,listener,emitter.WorldPosition) or 0
+                local outside=not sameRoom and Rules.outsideDistance(sourceBounds,root.Position) or nil
+                local gain,lo,mid,hi=Rules.mix(cfg,distance,sameRoom,blocked,maxRange,outside)
+                local target=gain*math.clamp(track.Volume,0,1)*math.clamp(state.Volume,0,1)
+                local audible=target*math.clamp((maxRange-distance)/math.max(1,maxRange-minRange),0,1)
+                relevant[#relevant+1]={Id=id,State=state,Model=model,Emitter=emitter,Track=track,Distance=distance,
+                    Min=minRange,Max=maxRange,Gain=target,Low=lo,Mid=mid,High=hi,Audible=audible,Direct=sameRoom and blocked<.5}
+            end
         end
     end
-    if not emitter then remove() return end
-    if rec and (rec.Model~=model or rec.Emitter~=emitter or rec.Track~=track or rec.Sequence~=state.Sequence) then remove() end
-    if not listener then return end
-    local distance=(listener-emitter.WorldPosition).Magnitude
-    local room=Rules.roomAt(rooms,root.Position)
-    local speakerRoom,sourceBounds=Rules.roomAt(rooms,emitter.WorldPosition)
-    local minRange,maxRange=Rules.distances(cfg,track.RollOffMinDistance,track.RollOffMaxDistance,
-        sourceBounds,model:GetAttribute("WCE_MusicAutoRoomRange"))
-    if distance>=maxRange+12 then remove() return end
-    if not rec then create(model,emitter,track,now,minRange,maxRange) end
-    -- Maintain valid ordering even if the source was moved into a smaller room.
-    rec.Sound.RollOffMinDistance=math.min(minRange,rec.Sound.RollOffMaxDistance-1)
-    rec.Sound.RollOffMaxDistance=maxRange
-    rec.Sound.RollOffMinDistance=minRange
-    local sameRoom=room==speakerRoom
-    local blocked=sameRoom and room==nil and distance<maxRange and occlusion(exclude,listener,emitter.WorldPosition) or 0
-    local outside=not sameRoom and Rules.outsideDistance(sourceBounds,root.Position) or nil
-    local gain,lo,mid,hi=Rules.mix(cfg,distance,sameRoom,blocked,maxRange,outside)
-    rec.Distance,rec.MinRange,rec.MaxRange=distance,minRange,maxRange
-    rec.TargetGain=gain*math.clamp(track.Volume,0,1)*math.clamp(state.Volume,0,1)
-    rec.TargetLow,rec.TargetMid,rec.TargetHigh=lo,mid,hi
+    table.sort(relevant,function(a,b)
+        if a.Direct~=b.Direct then return a.Direct end
+        if a.Audible~=b.Audible then return a.Audible>b.Audible end
+        return a.Id<b.Id
+    end)
+    local chosen={}
+    for index,v in ipairs(relevant) do
+        -- One dominant local source; other rooms remain audible, but subdued.
+        -- Limit simultaneous decoded streams on lower-end devices.
+        if index<=(cfg.MaxLocalMusicSources or 4) and v.Audible>.001 then
+            local rec=records[v.Id]
+            if rec and (rec.Model~=v.Model or rec.Emitter~=v.Emitter or rec.Track~=v.Track or rec.Sequence~=v.State.Sequence) then
+                remove(v.Id) rec=nil
+            end
+            if not rec then rec=create(v.State,v.Model,v.Emitter,v.Track,now,v.Min,v.Max) end
+            chosen[v.Id]=true
+            rec.Sound.RollOffMinDistance=math.min(v.Min,rec.Sound.RollOffMaxDistance-1)
+            rec.Sound.RollOffMaxDistance=v.Max
+            rec.Sound.RollOffMinDistance=v.Min
+            rec.Distance,rec.MinRange,rec.MaxRange=v.Distance,v.Min,v.Max
+            local mix=index==1 and 1 or v.Direct and 0 or relevant[1].Direct and .30 or .55
+            rec.TargetGain=v.Gain*mix
+            rec.TargetLow,rec.TargetMid,rec.TargetHigh=v.Low,v.Mid,v.High
+        end
+    end
+    for id,rec in pairs(records) do
+        if not chosen[id] and rec.Gain<.002 then remove(id) end
+    end
 end
 local titleGui=Instance.new("ScreenGui")
 titleGui.Name="WCE_NowPlaying" titleGui.ResetOnSpawn=false titleGui.DisplayOrder=6
@@ -163,42 +204,48 @@ local stroke=Instance.new("UIStroke") stroke.Color=Color3.fromRGB(15,13,20)
 stroke.Thickness=1.3 stroke.Transparency=.15 stroke.Parent=title
 titleGui.Parent=player:WaitForChild("PlayerGui")
 local function showTitle()
-    local audible=rec and rec.Started and rec.Sound.IsPlaying and rec.Distance and rec.MaxRange
-        and rec.Distance<rec.MaxRange and rec.Gain*math.clamp((rec.MaxRange-rec.Distance)/math.max(1,rec.MaxRange-rec.MinRange),0,1)>.018
-    title.Visible=audible==true
-    if audible then title.Text="♪ "..tostring(state.Title).."  ·  "..rec.Model.Name end
+    local strongest,best=nil,.018
+    for id,rec in pairs(records) do
+        if rec.Started and rec.Sound.IsPlaying and rec.Distance and rec.MaxRange then
+            local gain=rec.Sound.Volume*math.clamp((rec.MaxRange-rec.Distance)/math.max(1,rec.MaxRange-rec.MinRange),0,1)
+            if gain>best then strongest=id best=gain end
+        end
+    end
+    title.Visible=strongest~=nil
+    if strongest then title.Text="♪ "..tostring(states[strongest].Title).."  ·  "..records[strongest].Model.Name end
 end
 Run.Heartbeat:Connect(function(dt)
     local now=workspace:GetServerTimeNow()
-    -- Strict hard deadline, including delayed replication of the next song.
-    if not state or now>=state.EndAt then remove() title.Visible=false return end
     if now>=nextScan then nextScan=now+cfg.UpdateSeconds scan(now) end
-    if not rec then title.Visible=false return end
-    if not rec.Sound.Parent or not rec.Emitter:IsDescendantOf(workspace)
-        or not Tags:HasTag(rec.Model,"WCE_MusicSpeaker") or rec.Model:GetAttribute("WCE_MusicEnabled")==false
-        or rec.Model:GetAttribute("WCE_RuntimeMusicId")~=state.Speaker then remove() title.Visible=false return end
-    if not rec.Started and Rules.activeAt(state,now) then
-        if rec.Sound.IsLoaded and rec.Sound.TimeLength>0 then
-            -- Joining late or streaming back in resumes the current position.
-            -- If the uploaded asset is shorter than the scheduled duration,
-            -- do not loop it or replay its beginning.
-            rec.Started=true
-            local elapsed=now-state.StartAt
-            if elapsed<rec.Sound.TimeLength then
-                rec.Sound:Play()
-                rec.Sound.TimePosition=elapsed
+    local volume=guiParent:GetAttribute("WCE_MusicVolume")
+    volume=type(volume)=="number" and math.clamp(volume,0,1) or 1
+    for id,rec in pairs(records) do
+        local state=states[id]
+        if not state or now>=state.EndAt or not rec.Sound.Parent or not rec.Emitter:IsDescendantOf(workspace)
+            or not Tags:HasTag(rec.Model,"WCE_MusicSpeaker") or rec.Model:GetAttribute("WCE_MusicEnabled")==false
+            or rec.Model:GetAttribute("WCE_RuntimeMusicId")~=id then remove(id)
+        else
+            if not rec.Started and Rules.activeAt(state,now) then
+                if rec.Sound.IsLoaded and rec.Sound.TimeLength>0 then
+                    rec.Started=true
+                    local elapsed=now-state.StartAt
+                    if elapsed<rec.Sound.TimeLength then
+                        rec.Sound:Play()
+                        rec.Sound.TimePosition=elapsed
+                    end
+                elseif now-rec.CreatedAt>12 and not warned[state.Id] then
+                    warned[state.Id]=true
+                    warn("[WCE Music] Audio did not load: "..tostring(state.Title).." ("..state.Id..") | check asset permission/moderation.")
+                end
             end
-        elseif now-rec.CreatedAt>12 and not warned[state.Id] then
-            warned[state.Id]=true
-            warn("[WCE Music] Audio did not load: "..tostring(state.Title).." ("..state.Id..") | check asset permission/moderation.")
+            rec.Gain=Rules.approach(rec.Gain,rec.TargetGain,dt,cfg.FadeSeconds)
+            rec.Low=Rules.approach(rec.Low,rec.TargetLow,dt,cfg.FadeSeconds)
+            rec.Mid=Rules.approach(rec.Mid,rec.TargetMid,dt,cfg.FadeSeconds)
+            rec.High=Rules.approach(rec.High,rec.TargetHigh,dt,cfg.FadeSeconds)
+            local endFade=math.clamp((state.EndAt-now)/cfg.EndFadeSeconds,0,1)
+            rec.Sound.Volume=rec.Started and rec.Gain*endFade*volume or 0
+            rec.EQ.LowGain=rec.Low rec.EQ.MidGain=rec.Mid rec.EQ.HighGain=rec.High
         end
     end
-    rec.Gain=Rules.approach(rec.Gain,rec.TargetGain,dt,cfg.FadeSeconds)
-    rec.Low=Rules.approach(rec.Low,rec.TargetLow,dt,cfg.FadeSeconds)
-    rec.Mid=Rules.approach(rec.Mid,rec.TargetMid,dt,cfg.FadeSeconds)
-    rec.High=Rules.approach(rec.High,rec.TargetHigh,dt,cfg.FadeSeconds)
-    local endFade=math.clamp((state.EndAt-now)/cfg.EndFadeSeconds,0,1)
-    rec.Sound.Volume=rec.Started and rec.Gain*endFade or 0
-    rec.EQ.LowGain=rec.Low rec.EQ.MidGain=rec.Mid rec.EQ.HighGain=rec.High
     showTitle()
 end)

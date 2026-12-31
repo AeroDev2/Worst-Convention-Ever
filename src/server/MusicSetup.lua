@@ -1,4 +1,4 @@
--- v1.1.23 | Studio Edit-only. Imported models remain movable map instances.
+-- v1.1.25 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
@@ -7,7 +7,7 @@ local shared=game:GetService("ReplicatedStorage").WCE
 local Config=require(shared.Config)
 local Rules=require(shared.MusicRules)
 local Catalog=require(shared.MusicCatalog)
-local S={Revision="v1.1.23"}
+local S={Revision="v1.1.25"}
 local V=Vector3.new
 local slots={
     {Key="Dealers",Name="Dealer Den Speaker",OldName="Dealer Den • Arcade Funk",Asset=470594308,Region="Dealers",Volume=.70},
@@ -359,6 +359,61 @@ function S.install(ids)
     if #selected>0 then game:GetService("Selection"):Set(#extras>0 and extras or (#newlyAdded>0 and newlyAdded or selected)) end
     print(string.format("[WCE Music Setup %s] FINISHED. Saved speakers %d/%d, playable playlist entries %d/%d. Save the place.",S.Revision,ready,#slots,tracks,count))
     return ready,tracks
+end
+-- Separate direct Edit-mode remedy for places where the original three
+-- speakers are already installed. Never fetch another model or move originals.
+function S.ensureExtras()
+    edit()
+    local base=folder(workspace,"WCEMap")
+    local speakers=folder(base,"MusicSpeakers")
+    local function locate(key,name)
+        local found=existing(key)
+        if found and found:IsA("Model") then return found end
+        for _,m in ipairs(speakers:GetChildren()) do
+            if m:IsA("Model") and (m:GetAttribute("WCE_MusicKey")==key or m.Name==name) then return m end
+        end
+    end
+    local extras={}
+    for _,spec in ipairs({{Slot=slots[4],SourceKey="Dealers",SourceName=slots[1].Name},
+        {Slot=slots[5],SourceKey="Lounge",SourceName=slots[3].Name}}) do
+        local slot=spec.Slot
+        local model=locate(slot.Key,slot.Name)
+        if not model then
+            local source=locate(spec.SourceKey,spec.SourceName)
+            if not source and slot.Key=="Extra1" then source=locate("Panel",slots[2].Name) end
+            assert(source,"Could not find original speaker art for "..slot.Name.." in WCEMap/MusicSpeakers.")
+            local old=source.Archivable
+            source.Archivable=true
+            local copied,clone=pcall(source.Clone,source)
+            source.Archivable=old
+            assert(copied and clone,"Could not clone "..source.Name)
+            model=assert(normalize(clone),"Original has no usable visible geometry: "..source.Name)
+            model.Name=slot.Name
+            model:SetAttribute("WCE_DuplicatedFrom",source.Name)
+            model:SetAttribute("WCE_RuntimeMusicId",nil)
+            model:SetAttribute("WCE_CurrentTrack",nil)
+            model:SetAttribute("WCE_CurrentTrackId",nil)
+            model:SetAttribute("WCE_MusicEnabled",true)
+            -- Stage immediately beside the known model, not at a guessed
+            -- origin or distant marker. Selection makes both easy to locate.
+            local cf,size=source:GetBoundingBox()
+            local _,newSize=model:GetBoundingBox()
+            model:PivotTo(model:GetPivot()+cf.RightVector*(size.X/2+newSize.X/2+2))
+            configure(model,slot)
+            model.Parent=speakers
+        else configure(model,slot) end
+        model:SetAttribute("WCE_MusicEnabled",true)
+        extras[#extras+1]=model
+        print("[WCE Music Extra] "..model:GetFullName().." | position "..tostring(model:GetPivot().Position))
+    end
+    -- Panel rooms are expected to play by default; never move their props.
+    for _,slot in ipairs({slots[2],slots[3]}) do
+        local m=locate(slot.Key,slot.Name)
+        if m then configure(m,slot) m:SetAttribute("WCE_MusicEnabled",true) end
+    end
+    game:GetService("Selection"):Set(extras)
+    print("[WCE Music Setup "..S.Revision.."] EXTRAS READY 2/2. Move the selected props to their desired rooms and save.")
+    return #extras
 end
 function S.setTrack(name,id)
     edit()

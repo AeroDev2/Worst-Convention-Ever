@@ -4,6 +4,7 @@ local PhysicsService=game:GetService("PhysicsService")
 local Art=require(script.Parent.MerchantArt)
 local U=require(script.Parent.Util)
 local Arrival=require(script.Parent.ArrivalData)
+local RS=game:GetService("ReplicatedStorage")
 local D={}
 D.__index=D
 function D.new(ctx)
@@ -52,16 +53,21 @@ function D:spillCount()
 end
 -- Persistent across scene cleanup, exact imported art, one physical assembly.
 -- New spills pause at the cap rather than deleting existing merchandise.
-function D:spawnSpill(id,template,start,landing)
-    if self:spillCount()>=self.ctx.config.MiniEvents.MaxSpilledItems then return false end
+function D:spawnSpill(id,template,start,landing,playerDrop,classicArt)
+    if not playerDrop and self:spillCount()>=self.ctx.config.MiniEvents.MaxSpilledItems then return false end
     local model=Instance.new("Model")
-    model.Name="WCE_SpilledMerchandise"
+    model.Name=playerDrop and "WCE_DroppedGear" or "WCE_SpilledMerchandise"
     local ok,err=pcall(function()
-        local art=template:Clone() art.Parent=model
+        local art=template:Clone()
+        if art:IsA("Tool") or art:IsA("Accessory") then
+            for _,child in ipairs(art:GetChildren()) do child.Parent=model end
+            art:Destroy()
+        else art.Parent=model end
         local count=Art.sanitize(model,"Visual")
         assert(count>=1 and count<=64,"spill art outside geometry budget")
         local cf,size=model:GetBoundingBox()
-        assert(size.Magnitude>.05 and size.Magnitude<12,"spill geometry outside size budget")
+        assert(size.Magnitude>.05 and size.Magnitude<(playerDrop and 40 or 12),"drop geometry outside size budget")
+        if classicArt then classicArt.Parent=assert(model:FindFirstChildWhichIsA("BasePart",true)) end
         local body=Instance.new("Part")
         body.Name="DropBody" body.Size=Vector3.new(math.max(.15,size.X),math.max(.15,size.Y),math.max(.15,size.Z))
         body.Transparency=1 body.CFrame=cf body.Parent=model
@@ -79,20 +85,77 @@ function D:spawnSpill(id,template,start,landing)
         end
         local modifier=Instance.new("PathfindingModifier") modifier.PassThrough=true modifier.Parent=body
         local click=Instance.new("ClickDetector") click.MaxActivationDistance=self.cfg.ClickRange click.Parent=model
-        model:SetAttribute("WCE_DroppedItem",id) model:SetAttribute("WCE_PersistentSpill",true)
+        model:SetAttribute("WCE_DroppedItem",id) model:SetAttribute("WCE_PersistentSpill",not playerDrop)
         model.Parent=self.ctx.runtime
         pcall(function() body:SetNetworkOwner(nil) end)
         local flight=.4
         body.AssemblyLinearVelocity=(landing-start)/flight+Vector3.new(0,workspace.Gravity*flight/2,0)
         body.AssemblyAngularVelocity=Vector3.new(4,1,3)
-        local rec={Model=model,Body=body,Id=id,At=os.clock(),Expires=math.huge,Spill=true}
+        local rec={Model=model,Body=body,Id=id,At=os.clock(),Expires=playerDrop and os.clock()+self.cfg.Lifetime or math.huge,Spill=not playerDrop,PlayerDrop=playerDrop==true}
         rec.Click=click.MouseClick:Connect(function(p)
             local good,why=pcall(self.claim,self,rec,p,os.clock())
             if not good then U.warn("Spill interaction: "..tostring(why)) end
         end)
         self.records[model]=rec
     end)
-    if not ok then model:Destroy() U.warn("Spilled merchandise failed: "..tostring(err)) return false end
+    if not ok then model:Destroy() if classicArt then classicArt:Destroy() end U.warn("Loose merchandise failed: "..tostring(err)) return false end
+    return true
+end
+-- Only finite unlisted stock can be transferred. A reusable personal unlock
+-- is not merchandise. The client never supplies a model, quantity or pose.
+function D:dropPlayer(p,id)
+    local ctx=self.ctx
+    local d=ctx.profiles:get(p)
+    local item=U.str(id) and ctx.config.Items[id]
+    local root=U.root(p)
+    local hum=p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    if not d or not item or not root or not hum or hum.Health<=0 or U.isDown(p.Character) or ctx.panels and ctx.panels.hosts[p] then return false end
+    local n=d.Inventory[id] or 0
+    if n<1 then ctx:notice(p,"Only actual stock can be dropped. Free equipment stays in your library.") return false end
+    local total=0
+    for _,r in pairs(self.records) do if not r.Spill then total+=1 end end
+    if total>=self.cfg.MaxDrops then ctx:notice(p,"Too many dropped items nearby. Pick something up first.") return false end
+    local template,folded
+    local temporary
+    if item.WearSlot=="Shirt" or item.WearSlot=="Pants" then
+        local Booth=require(script.Parent.BoothPresentation)
+        folded=Booth.topArt(ctx,item)
+        if folded then
+            temporary=Instance.new("Part") temporary.Size=Vector3.new(2,.2,2)
+            temporary.Color=Booth.foldedColor(id,item) temporary.Name="Folded clothing"
+            template=temporary
+        end
+    elseif item.GearKind and item.GearKind~="Pet" then
+        template=Art.template(item.Template)
+    else
+        local assets=RS.WCE:FindFirstChild("Assets")
+        local displays=assets and assets:FindFirstChild("StandDisplays")
+        local wear=assets and assets:FindFirstChild("Wearables")
+        template=displays and (displays:FindFirstChild(id) or displays:FindFirstChild(item.Template or ""))
+            or wear and wear:FindFirstChild(item.Template or "") or Art.template(item.Template)
+    end
+    if not template or not template.Archivable then ctx:notice(p,"No physical item model is available to drop.") return false end
+    local origin=root.Position
+    local direction=root.CFrame.LookVector
+    local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances={p.Character,ctx.runtime} params.RespectCanCollide=true
+    local hit=workspace:Raycast(origin,direction*3,params)
+    local start=origin+direction*(hit and math.max(.4,hit.Distance-.6) or 2.8)
+    local floor=workspace:Raycast(start,Vector3.new(0,-9,0),params)
+    if not floor then
+        if temporary then temporary:Destroy() end
+        if folded then folded:Destroy() end
+        ctx:notice(p,"Find a floor to drop the item onto.") return false
+    end
+    local landing=floor.Position+Vector3.new(0,.5,0)
+    -- spawnSpill is synchronous; no remote quantity or free-copy transaction.
+    local ok=self:spawnSpill(id,template,start,landing,true,folded)
+    if temporary then temporary:Destroy() end
+    if not ok then ctx:notice(p,"Could not drop that item. Your stock was unchanged.") return false end
+    d.Inventory[id]=n>1 and n-1 or nil
+    if ctx.gear then ctx.gear:sync(p,d) end
+    ctx:state(p)
+    ctx:notice(p,"Dropped: "..item.Name)
     return true
 end
 function D:spawn(npc,e)
@@ -150,10 +213,10 @@ function D:spawn(npc,e)
     for _,r in pairs(self.records) do
         if not r.Spill then
             n+=1
-            if r.Model~=model and (not oldest or r.At<oldest.At) then oldest=r end
+            if r.Model~=model and not r.PlayerDrop and (not oldest or r.At<oldest.At) then oldest=r end
         end
     end
-    if n>self.cfg.MaxDrops and oldest then self:discard(oldest) end
+    if n>self.cfg.MaxDrops then self:discard(oldest or self.records[model]) end
     return true
 end
 function D:tick(now)

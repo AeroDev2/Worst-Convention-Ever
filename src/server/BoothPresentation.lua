@@ -320,6 +320,8 @@ local function topArt(ctx,item)
     end
     return gui,tex
 end
+P.foldedColor=foldedColor
+P.topArt=topArt
 local function prepareLayout(ctx,s,entries,categories)
     local requests,models={},{}
     local sides={}

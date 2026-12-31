@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.24
+-- Worst Convention Ever | bootstrap v1.1.25
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.24 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.24" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.25 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.25" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -504,6 +504,9 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         if ctx.rigs then ctx.rigs:request(player,a) else ctx:send(player,"RigStatus",{Busy=false}) ctx:notice(player,"Rig switching unavailable.") end
     elseif action=="GearToggle" then ctx.gear:toggle(player,a)
     elseif action=="GearEquip" then ctx.gear:take(player,a)
+    elseif action=="GearAdd" then ctx.gear:take(player,a,true)
+    elseif action=="GearRemove" then ctx.gear:removeSelection(player,a)
+    elseif action=="InventoryDrop" then if ctx.gear.drops then ctx.gear.drops:dropPlayer(player,a) end
     elseif action=="StandPickup" then ctx.booths:pickupDisplay(player,a)
     elseif action=="DroppedPickup" then if typeof(a)=="Instance" and ctx.gear and ctx.gear.drops then ctx.gear.drops:pickup(a,player) end
     elseif action=="QuickWear" then
@@ -617,6 +620,8 @@ task.spawn(function()
 end)
 print("[WCE] " .. Config.Version .. " started. Persistent profiles: " .. tostring(ctx.profiles.persistent))
 -- Studio best-effort background recovery is intentionally after bootstrap.
+local previewsOK,previewsErr=pcall(function() require(script.Parent.InventoryPreviews).start(ctx) end)
+if not previewsOK then U.warn("Inventory preview startup: "..tostring(previewsErr)) end
 local recoveryOK,recoveryErr=pcall(MerchantArt.repairStudio,ctx,function(key)
     if key=="StaffVisor" and ctx.staff then
         for _,npc in ipairs(ctx.staff.staff) do

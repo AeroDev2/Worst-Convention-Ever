@@ -1,4 +1,4 @@
--- v1.1.22 | One song from one physical speaker per server.
+-- v1.1.25 | Independent physical speakers, globally unique simultaneous audio IDs.
 -- Shared atomic playback state uses server time; no server Sounds are played.
 -- A runtime speaker ID cannot be copied by duplicating a model in Edit mode.
 local RS=game:GetService("ReplicatedStorage")
@@ -13,9 +13,8 @@ local sequence=0
 local speakerIds=setmetatable({},{__mode="k"})
 local speakerById={}
 local nextSpeakerId=0
-local played={}
-local active,lastTrack,lastSpeaker
-local gapUntil=0
+local active,gaps,lastTrack={},{},{}
+local lastSpeaker
 local random=Random.new()
 local lastReport
 local function report(message)
@@ -32,6 +31,7 @@ local function scanSpeakers()
     local models=Tags:GetTagged("WCE_MusicSpeaker")
     table.sort(models,function(a,b) return a:GetFullName()<b:GetFullName() end)
     for _,model in ipairs(models) do
+        if #ids>=(cfg.MaxSpeakers or 24) then break end
         local emitter=model:FindFirstChild("WCE_SpeakerEmitter",true)
         local settings=emitter and emitter:FindFirstChild("WCE_Track")
         if model:IsDescendantOf(workspace) and emitter and emitter:IsA("Attachment")
@@ -47,7 +47,7 @@ local function scanSpeakers()
                 if model:GetAttribute("WCE_RuntimeMusicId")~=id then model:SetAttribute("WCE_RuntimeMusicId",id) end
                 live[id]=model
                 ids[#ids+1]=id
-                if not active or active.Speaker~=id then
+                if not active[id] then
                     if model:GetAttribute("WCE_CurrentTrack")~=nil then model:SetAttribute("WCE_CurrentTrack",nil) end
                     if model:GetAttribute("WCE_CurrentTrackId")~=nil then model:SetAttribute("WCE_CurrentTrackId",nil) end
                 end
@@ -88,40 +88,60 @@ while true do
     local now=workspace:GetServerTimeNow()
     local speakers=scanSpeakers()
     local tracks=scanTracks()
-    if active and (now>=active.EndAt or not stillValid(active,tracks)) then
-        -- Stop the old source first. The client also stops at EndAt even
-        -- if this replication update is late or the object is streamed out.
-        local previous=active.Model
-        if previous and previous.Parent then
-            previous:SetAttribute("WCE_CurrentTrack",nil)
-            previous:SetAttribute("WCE_CurrentTrackId",nil)
-        end
-        active=nil
-        publish(nil)
-        gapUntil=now+cfg.TrackGapSeconds
-    end
-    if not active and now>=gapUntil then
-        if #speakers==0 then
-            report("No configured physical speakers. Run WorldSetup.music() in Edit mode and save.")
-        elseif #tracks==0 then
-            report("No playable playlist entries. Assign authorized audio IDs under WCEMap/MusicPlaylist.")
+    local changed=false
+    local used={}
+    for id,record in pairs(active) do
+        if now>=record.EndAt or not stillValid(record,tracks) then
+            if record.Model and record.Model.Parent then
+                record.Model:SetAttribute("WCE_CurrentTrack",nil)
+                record.Model:SetAttribute("WCE_CurrentTrackId",nil)
+            end
+            active[id]=nil
+            gaps[id]=now+cfg.TrackGapSeconds
+            changed=true
         else
-            local speaker=Rules.nextSpeaker(speakers,lastSpeaker)
-            local track=Rules.nextTrack(tracks,played,lastTrack,function(n) return random:NextInteger(1,n) end)
-            if track and speaker then
+            used[record.Id]=true
+        end
+    end
+    -- Fair allocation even when the number of enabled speakers exceeds
+    -- the number of unique tracks. Never reuse an ID while it is assigned.
+    local first=Rules.nextSpeaker(speakers,lastSpeaker)
+    local index=1
+    for i,id in ipairs(speakers) do if id==first then index=i break end end
+    for offset=0,#speakers-1 do
+        local speaker=speakers[(index+offset-1)%#speakers+1]
+        if not active[speaker] and now>=(gaps[speaker] or 0) then
+            local available={}
+            for _,track in ipairs(tracks) do
+                if not used[track.Id] then available[#available+1]=track end
+            end
+            local track=Rules.nextTrack(available,{},lastTrack[speaker],function(n) return random:NextInteger(1,n) end)
+            if track then
                 sequence+=1
                 local starts=now+cfg.StartLeadSeconds
                 local state={Sequence=sequence,Id=track.Id,Title=track.Name,Speaker=speaker,
                     StartAt=starts,EndAt=starts+track.Duration,Volume=track.Volume}
-                publish(state)
                 local model=speakerById[speaker]
-                active={Speaker=speaker,Id=track.Id,EndAt=state.EndAt,Entry=track.Entry,Model=model}
+                active[speaker]={Speaker=speaker,Id=track.Id,EndAt=state.EndAt,Entry=track.Entry,Model=model,State=state}
+                used[track.Id]=true
+                lastTrack[speaker],lastSpeaker=track.Id,speaker
                 model:SetAttribute("WCE_CurrentTrack",track.Name)
                 model:SetAttribute("WCE_CurrentTrackId",track.Id)
-                lastTrack,lastSpeaker=track.Id,speaker
-                report("Now playing: "..track.Name.." | "..track.Id.." | "..speakerById[speaker]:GetFullName())
+                print("[WCE Music] Now playing: "..track.Name.." | "..track.Id.." | "..model:GetFullName())
+                changed=true
             end
         end
+    end
+    if changed then
+        local schedule={}
+        for _,record in pairs(active) do schedule[#schedule+1]=record.State end
+        table.sort(schedule,function(a,b) return a.Speaker<b.Speaker end)
+        publish(schedule)
+    end
+    if #speakers==0 then
+        report("No configured physical speakers. Run WorldSetup.music() in Edit mode and save.")
+    elseif #tracks==0 then
+        report("No playable playlist entries. Assign authorized audio IDs under WCEMap/MusicPlaylist.")
     end
     task.wait(.25)
 end

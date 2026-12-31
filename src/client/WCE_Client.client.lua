@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.24
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.25
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.24 | config="..tostring(config.Version))
-if config.Version~="v1.1.24" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.25 | config="..tostring(config.Version))
+if config.Version~="v1.1.25" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -380,6 +380,7 @@ local function closePanel()
     end
     leaveJob() leaveMachine()
     current=nil panelData=nil panel.Visible=false
+    playerGui:SetAttribute("WCE_InventoryOpen",false)
     playerGui:SetAttribute("WCE_HotbarBlocked",false)
 end
 close.Activated:Connect(closePanel)
@@ -404,7 +405,11 @@ local function updateClock(hour)
     clock.TextColor3=curfew and colors.Red or colors.Accent
 end
 local function fitPanel()
-    if current=="Booth" then
+    if current=="Inventory" then
+        panel.AnchorPoint=Vector2.new(.5,0) panel.Position=UDim2.new(.5,0,0,8)
+        panel.Size=UDim2.new(.95,0,1,-112) panelLimit.MaxSize=Vector2.new(920,720)
+        panel.BackgroundTransparency=0
+    elseif current=="Booth" then
         if gui.AbsoluteSize.X>=730 then
             panel.AnchorPoint=Vector2.new(1,.5) panel.Position=UDim2.new(1,-12,.53,0)
             panel.Size=UDim2.new(0,385,.80,0) panelLimit.MaxSize=Vector2.new(385,520)
@@ -428,8 +433,10 @@ local function open(kind,data)
     if current=="Machine" and kind~="Machine" then leaveMachine() end
     if kind=="Machine" then machineTab="Stock" machineChoice=nil machinePending=nil end
     if kind=="Mirror" and current~="Mirror" then mirrorAngle=0 end
+    if current=="Inventory" and kind~="Inventory" and playerGui:GetAttribute("WCE_InventoryOpen") then playerGui:SetAttribute("WCE_InventoryOpen",false) end
     current=kind panelData=data
-    playerGui:SetAttribute("WCE_HotbarBlocked",true)
+    playerGui:SetAttribute("WCE_InventoryOpen",kind=="Inventory")
+    playerGui:SetAttribute("WCE_HotbarBlocked",kind~="Inventory")
     if kind=="PanelRound" then panel.Visible=false else fitPanel() panel.Visible=true end
     content.CanvasPosition=Vector2.zero
     render()
@@ -798,7 +805,10 @@ close.Modal=false
 local cursorBound=false
 panel:GetPropertyChangedSignal("Visible"):Connect(function()
     close.Modal=panel.Visible
-    playerGui:SetAttribute("WCE_HotbarBlocked",panel.Visible or placement~=nil)
+    playerGui:SetAttribute("WCE_HotbarBlocked",panel.Visible and current~="Inventory" or placement~=nil)
+    playerGui:SetAttribute("WCE_InventoryOpen",panel.Visible and current=="Inventory")
+    playerGui:SetAttribute("WCE_MenuOpen",panel.Visible)
+    if not panel.Visible and view.InventoryUI then view.InventoryUI:close() end
     refreshRig()
     if panel.Visible and UIS.MouseEnabled then
         if not cursorBound then
@@ -1044,9 +1054,44 @@ render=function()
     for _,child in ipairs(actions:GetChildren()) do child:Destroy() end
     content.Size=UDim2.new(1,0,1,-48)
     restockButtons={}
+    if current=="Inventory" then
+        header.Text="Inventory"
+        if not view.InventoryUI then
+            local ready,library=pcall(function() return require(script.Parent:WaitForChild("InventoryUI",5)) end)
+            if not ready then clear() label(content,"Inventory interface unavailable. Reconnect Rojo.",50,14,colors.Red) return end
+            view.InventoryUI=library.new(content,panel,playerGui,{
+                send=function(...) remote:FireServer(...) end,notice=notice,
+                open=function(kind) open(kind,{}) end,
+                panels=function() requestPanels(true) end,
+                trade=function()
+                    if pendingOffer then open("Trade",pendingOffer) else
+                        selectedBuyer=nil draft={Give={Cash="0",Items={}},Want={Cash="0",Items={}}} open("Offer",{})
+                    end
+                end,
+                robux=function() open("RobuxShop",{}) remote:FireServer("Monetization","Open") end,
+            })
+        end
+        if not view.InventoryUI.root then clear() end
+        view.InventoryUI:render(state,pendingOffer)
+        return
+    elseif view.InventoryUI then view.InventoryUI:close() end
     clear()
     local data=panelData or {}
-    if current=="Business" then
+    if current=="Settings" then
+        header.Text="Settings"
+        local v=playerGui:GetAttribute("WCE_MusicVolume")
+        v=type(v)=="number" and math.clamp(v,0,1) or 1
+        label(content,"Music volume",28,17,colors.Ink)
+        label(content,tostring(math.floor(v*100+.5)).."%  •  Regional speaker music",30,14,colors.Muted)
+        strip(content,{{"− 10%",function() playerGui:SetAttribute("WCE_MusicVolume",math.max(0,v-.1)) render() end,v>0},
+            {v==0 and "Unmute" or "Mute",function()
+                if v>0 then view.PreMuteVolume=v playerGui:SetAttribute("WCE_MusicVolume",0)
+                else playerGui:SetAttribute("WCE_MusicVolume",view.PreMuteVolume or 1) end
+                render()
+            end},
+            {"+ 10%",function() playerGui:SetAttribute("WCE_MusicVolume",math.min(1,v+.1)) render() end,v<1}})
+        label(content,"Music changes only for you. Sound effects and Roblox master volume remain separate.",55,13,colors.Muted)
+    elseif current=="Business" then
         header.Text="Business"
         button(content,"Buy wholesale stock",function() view.ShopDetails=false remote:FireServer("OpenWholesale") end)
         button(content,"Apply for permits / certification",function() open("Permits",{}) end)
@@ -1255,102 +1300,6 @@ render=function()
                 function() if data.Bulk then remote:FireServer("SellItem",{Id=id,Quantity=n}) else remote:FireServer("SellItem",id) end end,
                 licensed(id) and item.NPCShop~=false)
         end
-    elseif current=="Inventory" then
-        header.Text="Inventory"
-        strip(content,{
-            {"Stock",function() view.InventoryTab="Items" view.FilterOpen=nil render() end,true,view.InventoryTab=="Items"},
-            {"Equipment",function() view.InventoryTab="Equipment" view.InventoryId=nil view.FilterOpen=nil render() end,true,view.InventoryTab=="Equipment"},
-            {"Wardrobe",function() view.InventoryTab="Wardrobe" view.InventoryId=nil view.FilterOpen=nil render() end,true,view.InventoryTab=="Wardrobe"},
-            {"Permits",function() view.InventoryTab="Permits" view.FilterOpen=nil render() end,true,view.InventoryTab=="Permits"},
-        })
-        if view.InventoryTab=="Items" or view.InventoryTab=="Equipment" then
-            local personal=view.InventoryTab=="Equipment"
-            local ids=personal and equipmentIds() or sortedItems()
-            table.sort(ids,itemSort)
-            local filtered=filter(ids,personal and "EquipmentCategory" or "InventoryCategory",function(id) return config.Items[id].Category end)
-            if not view.InventoryId or not table.find(filtered,view.InventoryId) then view.InventoryId=filtered[1] end
-            label(content,personal and "PERSONAL EQUIPMENT • CHOOSE WHAT TO CARRY" or "SELLABLE STOCK • QUANTITY",20,11,colors.Muted)
-            for _,id in ipairs(filtered) do
-                local item=config.Items[id]
-                local gear=state.ActiveGear or {}
-                local active=item.GearKind and gear[item.GearKind=="Pet" and "Pet" or "Tool"]==id or item.WearSlot and state.Equipped and state.Equipped[item.WearSlot]==id
-                local n=state.Inventory[id] or 0
-                local selected=gear.Selected and gear.Selected[id]
-                local status=personal and ((active and "Equipped · " or selected and "Hotbar · " or "")..(state.Equipment[id]=="Consumable" and (n.." uses") or "Free")) or ("×"..n)
-                selectRow(id,item.Name,status,view.InventoryId==id,function() view.InventoryId=id render() end,active and personal and colors.Green or nil)
-            end
-            if #filtered==0 then label(content,personal and "Unlock categories through permits or acquire items. Consumables require stock." or "No merchandise in this category.",42,13,colors.Muted) end
-        elseif view.InventoryTab=="Wardrobe" then
-            if state.StaffRole then label(content,"On duty • Staff role",24,13,colors.Green) end
-            for _,slot in ipairs(config.Avatar.Slots) do
-                local id=state.Equipped and state.Equipped[slot]
-                label(content,slot.."  ·  "..(id and config.Items[id] and config.Items[id].Name or "Native avatar"),30,14)
-                if id then compactButton(content,"Restore native "..slot,function() remote:FireServer("QuickWear","Native",slot) end) end
-            end
-            local ids=wardrobeIds()
-            table.sort(ids,itemSort)
-            local filtered=filter(ids,"WardrobeCategory",function(id) return config.Items[id].WearSlot end)
-            if not table.find(filtered,view.InventoryId) then view.InventoryId=filtered[1] end
-            for _,id in ipairs(filtered) do
-                local item=config.Items[id]
-                local worn=state.Equipped and state.Equipped[item.WearSlot]==id
-                selectRow(id,item.Name,worn and "Wearing" or "Free to wear",view.InventoryId==id,function()
-                    view.InventoryId=id render()
-                end,worn and colors.Green or nil)
-            end
-            if #filtered==0 then label(content,"No unlocked clothing or accessories in this category.",35,13,colors.Muted) end
-        else
-            compactButton(content,"Apply for permits / certification",function() open("Permits",{}) end)
-            compactButton(content,"Host certification panel",function() requestPanels(true) end)
-            local permits={}
-            for id in pairs(config.Permits) do table.insert(permits,id) end
-            table.sort(permits)
-            for _,id in ipairs(permits) do
-                local status=state.Permits[id] or "Not applied"
-                label(content,config.Permits[id].Name.."  ·  "..status,39,13,status=="Granted" and colors.Green or colors.Muted)
-            end
-        end
-        local wardrobe=view.InventoryTab=="Wardrobe"
-        local id=(view.InventoryTab=="Items" or view.InventoryTab=="Equipment" or wardrobe) and view.InventoryId
-        local item=id and config.Items[id]
-        local personal=view.InventoryTab=="Equipment" or wardrobe
-        local accessible=id and ((state.Equipment or {})[id] or (state.Wardrobe or {})[id])
-        local footer=actionArea(item and accessible and 100 or 61)
-        titleAt(footer,item and (item.Name.." · "..(personal and (accessible=="Free" and (wardrobe and "Free to wear" or "Free to use") or tostring(state.Inventory[id] or 0).." uses") or tostring(state.Inventory[id] or 0).." in stock")) or "Convention services",0,22,colors.Ink)
-        footerStrip(footer,24,{
-            {pendingOffer and "Review offer" or "Trade / give",function()
-                if pendingOffer then open("Trade",pendingOffer) else
-                    selectedBuyer=nil draft={Give={Cash="0",Items={}},Want={Cash="0",Items={}}} open("Offer",{})
-                end
-            end,pendingOffer~=nil or state.PeerEnabled},
-            {"Robux shop",function() open("RobuxShop",{}) remote:FireServer("Monetization","Open") end},
-        })
-        if item and accessible and not personal then
-            local b=compactButton(footer,item.WearSlot and "Open wardrobe" or "Personal equipment",function()
-                view.InventoryTab=item.WearSlot and "Wardrobe" or "Equipment"
-                view.WardrobeCategory=nil view.EquipmentCategory=nil view.FilterOpen=nil render()
-            end)
-            b.Position=UDim2.fromOffset(0,63)
-        elseif item and personal and not wardrobe and item.GearKind then
-            local gear=state.ActiveGear or {}
-            local selected=gear.Selected and gear.Selected[id]
-            local pet=item.GearKind=="Pet"
-            local active=pet and gear.Pet==id
-            if selected then
-                footerStrip(footer,63,{
-                    {"Equip & close",function() remote:FireServer("GearEquip",id) closePanel() end},
-                    {"Remove from hotbar",function() remote:FireServer("GearToggle",id) end},
-                })
-            else
-                local b=compactButton(footer,active and "Dismiss pet" or pet and "Bring pet along" or "Equip & close",function()
-                    if active then remote:FireServer("GearToggle",id) else remote:FireServer("GearEquip",id) closePanel() end
-                end)
-                b.Position=UDim2.fromOffset(0,63)
-            end
-        elseif item and wardrobe and item.WearSlot and accessible then
-            local b=compactButton(footer,"Wear & close",function() remote:FireServer("QuickWear",id) closePanel() end)
-            b.Position=UDim2.fromOffset(0,63)
-        end
     elseif current=="RobuxShop" then
         header.Text="Convention Robux shop"
         button(content,"Back to inventory",function() open("Inventory",{}) end)
@@ -1437,11 +1386,11 @@ render=function()
         label(content,"You give: "..describe(data.Want),85,16)
         button(content,"Accept exchange",function()
             remote:FireServer("ReplyOffer",data.Id,true)
-            pendingOffer=nil inventoryButton.Text="Inventory" closePanel()
+            pendingOffer=nil inventoryButton.Text="Inventory" playerGui:SetAttribute("WCE_TradeOffer",false) closePanel()
         end)
         button(content,"Decline",function()
             remote:FireServer("ReplyOffer",data.Id,false)
-            pendingOffer=nil inventoryButton.Text="Inventory" closePanel()
+            pendingOffer=nil inventoryButton.Text="Inventory" playerGui:SetAttribute("WCE_TradeOffer",false) closePanel()
         end)
     elseif current=="Permits" then
         header.Text="Business permits"
@@ -1974,11 +1923,36 @@ travelButton.Activated:Connect(function()
     if not loaded or activeRound then return end
     if current=="Travel" then closePanel() else open("Travel",{}) end
 end)
-inventoryButton.Activated:Connect(function()
+local function toggleInventory()
     if not loaded then notice("Your account is loading.") return end
-    if current=="PanelRound" and activeRound then notice("Finish your demonstration first.") return end
+    if activeRound then notice("Finish your demonstration first.") return end
     if current=="Inventory" then closePanel() else open("Inventory",{}) end
-end)
+end
+inventoryButton.Activated:Connect(toggleInventory)
+do
+    local signal=make("BindableEvent",playerGui,{Name="WCE_MenuRequest"})
+    signal.Event:Connect(function(kind)
+        if kind=="Inventory" then toggleInventory()
+        elseif kind=="Settings" then
+            if current=="Settings" then closePanel() else open("Settings",{}) end
+        end
+    end)
+    UIS.InputBegan:Connect(function(input,processed)
+        if not processed and not UIS:GetFocusedTextBox() and input.KeyCode==Enum.KeyCode.I then toggleInventory() end
+    end)
+    local oldPanelPos,oldPanelSize=panelsButton.Position,panelsButton.Size
+    local oldBusinessPos,oldBusinessSize=businessButton.Position,businessButton.Size
+    local function topbar()
+        local ready=playerGui:GetAttribute("WCE_TopbarInventory")==true
+        inventoryButton.Visible=not ready
+        panelsButton.Position=ready and UDim2.new(0,2,0,0) or oldPanelPos
+        panelsButton.Size=ready and UDim2.new(.5,-4,1,0) or oldPanelSize
+        businessButton.Position=ready and UDim2.new(.5,2,0,0) or oldBusinessPos
+        businessButton.Size=ready and UDim2.new(.5,-4,1,0) or oldBusinessSize
+    end
+    playerGui:GetAttributeChangedSignal("WCE_TopbarInventory"):Connect(topbar)
+    topbar()
+end
 local folder=make("Folder",workspace,{Name="WCE_LocalCash_"..player.UserId})
 local function removeDrop(id)
     if drops[id] then drops[id]:Destroy() drops[id]=nil end
@@ -2247,11 +2221,11 @@ remote.OnClientEvent:Connect(function(kind,data)
     elseif kind=="MoneyAdd" then addDrop(data)
     elseif kind=="MoneyRemove" then removeDrop(data)
     elseif kind=="TradeOffer" then
-        pendingOffer=data inventoryButton.Text="Inventory • Offer"
+        pendingOffer=data inventoryButton.Text="Inventory • Offer" playerGui:SetAttribute("WCE_TradeOffer",true)
         announce(data.Sender.." sent a trade offer. Open Inventory to review.")
         if current=="Inventory" then render() end
     elseif kind=="TradeClosed" then
-        if pendingOffer and pendingOffer.Id==data then pendingOffer=nil inventoryButton.Text="Inventory" end
+        if pendingOffer and pendingOffer.Id==data then pendingOffer=nil inventoryButton.Text="Inventory" playerGui:SetAttribute("WCE_TradeOffer",false) end
         if current=="Trade" and panelData.Id==data then closePanel() elseif current=="Inventory" then render() end
     elseif kind=="PanelGather" then
         clearPanelGuide() roundGeneration+=1
@@ -2298,7 +2272,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(0.2)
-        local hideHotbar=panel.Visible or placement~=nil
+        local hideHotbar=panel.Visible and current~="Inventory" or placement~=nil
         if playerGui:GetAttribute("WCE_HotbarBlocked")~=hideHotbar then playerGui:SetAttribute("WCE_HotbarBlocked",hideHotbar) end
         if not view.RigPending then refreshRig() end
         if earnings.Visible and os.clock()>=earningsUntil then earnings.Visible=false earnedTotal=0 end

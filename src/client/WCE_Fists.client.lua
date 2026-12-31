@@ -19,6 +19,7 @@ local function eligible(tool)
     local hum=char and char:FindFirstChildOfClass("Humanoid")
     return tool and tool.Parent==char and hum and hum.Health>0 and not hum.Sit
         and not char:GetAttribute("WCE_Ragdolled") and not UIS:GetFocusedTextBox()
+        and not (player.FindFirstChild and player:FindFirstChild("PlayerGui") and player.PlayerGui:GetAttribute("WCE_MenuOpen"))
 end
 local function start(tool,mouse)
     if not eligible(tool) then return end
