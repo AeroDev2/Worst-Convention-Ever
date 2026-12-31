@@ -51,6 +51,29 @@ assert set(paths.values())==set(files)|set(ROOT.glob("src/ui/*.rbxmx"))
 assert paths["StarterGui/WCE_Topbar"]==ROOT/"src/ui/WCE_Topbar.rbxmx"
 assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
+# XML well-formedness alone is insufficient: Rojo parses UDim offsets
+# as signed i32 pixel values, unlike the fractional scale components.
+models=sorted(ROOT.glob("src/**/*.rbxmx"))
+for model in models:
+    root=ET.parse(model).getroot()
+    def integer(node, lo, hi):
+        value=(node.text or "").strip()
+        assert re.fullmatch(r"[+-]?[0-9]+",value), f"{model.name}: {node.tag} has non-integer value {value!r}"
+        assert lo<=int(value)<=hi, f"{model.name}: {node.tag} is out of range: {value}"
+    for item in root.iter():
+        if item.tag in ("UDim","UDim2"):
+            for field in ("O",) if item.tag=="UDim" else ("XO","YO"):
+                node=item.find(field)
+                assert node is not None, f"{model.name}: missing {field}"
+                integer(node,-2147483648,2147483647)
+        elif item.tag=="int":
+            integer(item,-2147483648,2147483647)
+        elif item.tag=="int64":
+            integer(item,-9223372036854775808,9223372036854775807)
+        elif item.tag=="token":
+            integer(item,0,4294967295)
+print(f"PASS: {len(models)} rbxmx models have valid integer offsets and typed integer/enum properties")
+
 
 load(r'''
 local R='''+module("RagdollRules")+r'''

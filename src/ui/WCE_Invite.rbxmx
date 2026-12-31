@@ -114,9 +114,9 @@
           </Vector2>
           <UDim2 name="Position">
             <XS>0</XS>
-            <XO>13.6</XO>
+            <XO>14</XO>
             <YS>0</YS>
-            <YO>14.5</YO>
+            <YO>15</YO>
           </UDim2>
           <UDim2 name="Size">
             <XS>0</XS>
@@ -152,9 +152,9 @@
           </Vector2>
           <UDim2 name="Position">
             <XS>0</XS>
-            <XO>22.4</XO>
+            <XO>22</XO>
             <YS>0</YS>
-            <YO>14.5</YO>
+            <YO>15</YO>
           </UDim2>
           <UDim2 name="Size">
             <XS>0</XS>
