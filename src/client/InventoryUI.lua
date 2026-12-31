@@ -1,10 +1,10 @@
--- v1.1.25 | Convention inventory: occupied cards, avatar, contextual actions.
+-- v1.1.26 | Convention inventory: occupied cards, avatar, contextual actions.
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local GuiService=game:GetService("GuiService")
 local RS=game:GetService("ReplicatedStorage")
 local player=Players.LocalPlayer
-local Preview=require(script.Parent:WaitForChild("ItemPreview"))
+local Preview=require(assert(script.Parent:FindFirstChild("ItemPreview"),"ItemPreview not synced"))
 local shared=RS:WaitForChild("WCE")
 local config=require(shared.Config)
 local I={}
@@ -160,6 +160,13 @@ function I:close()
     self:cancelDrag()
     if self.root then self.root:Destroy() self.root=nil end
     self.signature=nil self.avatar=nil
+end
+-- Used only when a visual renderer fails; normal closes retain the controller.
+function I:destroy()
+    self:close()
+    for _,c in ipairs(self.connections) do c:Disconnect() end
+    for _,c in ipairs(self.avatarConnections or {}) do c:Disconnect() end
+    self.connections={} self.avatarConnections={}
 end
 function I:gear(id)
     local item=config.Items[id]

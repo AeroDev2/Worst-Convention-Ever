@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.25
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.26
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.25 | config="..tostring(config.Version))
-if config.Version~="v1.1.25" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.26 | config="..tostring(config.Version))
+if config.Version~="v1.1.26" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -1056,23 +1056,65 @@ render=function()
     restockButtons={}
     if current=="Inventory" then
         header.Text="Inventory"
-        if not view.InventoryUI then
-            local ready,library=pcall(function() return require(script.Parent:WaitForChild("InventoryUI",5)) end)
-            if not ready then clear() label(content,"Inventory interface unavailable. Reconnect Rojo.",50,14,colors.Red) return end
-            view.InventoryUI=library.new(content,panel,playerGui,{
-                send=function(...) remote:FireServer(...) end,notice=notice,
-                open=function(kind) open(kind,{}) end,
-                panels=function() requestPanels(true) end,
-                trade=function()
-                    if pendingOffer then open("Trade",pendingOffer) else
-                        selectedBuyer=nil draft={Give={Cash="0",Items={}},Want={Cash="0",Items={}}} open("Offer",{})
-                    end
-                end,
-                robux=function() open("RobuxShop",{}) remote:FireServer("Monetization","Open") end,
-            })
+        -- Catch failures in construction AND painting. Equipment still works
+        -- from a compact list while an incomplete client sync is repaired.
+        if not view.InventoryFailed then
+            local ok,err=pcall(function()
+                if not view.InventoryUI then
+                    local module=script.Parent:FindFirstChild("InventoryUI")
+                    assert(module,"InventoryUI not synced")
+                    local library=require(module)
+                    view.InventoryUI=library.new(content,panel,playerGui,{
+                        send=function(...) remote:FireServer(...) end,notice=notice,
+                        open=function(kind) open(kind,{}) end,
+                        panels=function() requestPanels(true) end,
+                        trade=function()
+                            if pendingOffer then open("Trade",pendingOffer) else
+                                selectedBuyer=nil draft={Give={Cash="0",Items={}},Want={Cash="0",Items={}}} open("Offer",{})
+                            end
+                        end,
+                        robux=function() open("RobuxShop",{}) remote:FireServer("Monetization","Open") end,
+                    })
+                end
+                if not view.InventoryUI.root then clear() end
+                view.InventoryUI:render(state,pendingOffer)
+            end)
+            if ok then return end
+            warn("[WCE Menu] Visual inventory failed: "..tostring(err))
+            if view.InventoryUI then pcall(function() view.InventoryUI:destroy() end) view.InventoryUI=nil end
+            view.InventoryFailed=true
         end
-        if not view.InventoryUI.root then clear() end
-        view.InventoryUI:render(state,pendingOffer)
+        clear()
+        label(content,"Visual inventory unavailable. Basic inventory is active.",38,13,colors.Accent)
+        strip(content,{{"Retry visual view",function() view.InventoryFailed=false render() end,true},
+            {"Settings",function() open("Settings",{}) end,true},{"Business",function() open("Business",{}) end,true}})
+        local tab=view.BasicInventoryTab or "Equipment"
+        local tabs={}
+        for _,name in ipairs({"Equipment","Stock","Wardrobe"}) do
+            tabs[#tabs+1]={name,function() view.BasicInventoryTab=name render() end,tab~=name}
+        end
+        strip(content,tabs)
+        local ids=tab=="Equipment" and equipmentIds() or tab=="Wardrobe" and wardrobeIds() or sortedItems()
+        table.sort(ids)
+        if #ids==0 then label(content,"Nothing here yet.",35,14,colors.Muted) end
+        for _,id in ipairs(ids) do
+            local item=config.Items[id]
+            if tab=="Equipment" then
+                local gear=state.ActiveGear or {}
+                local pet=item.GearKind=="Pet"
+                local selected=pet and gear.Pet==id or not pet and (gear.Selected or {})[id]
+                button(content,item.Name.." • "..(selected and "Remove" or pet and "Bring pet" or "Add to hotbar"),function()
+                    remote:FireServer(selected and "GearRemove" or pet and "GearEquip" or "GearAdd",id)
+                end)
+            elseif tab=="Wardrobe" then
+                local worn=(state.Equipped or {})[item.WearSlot]==id
+                button(content,item.Name.." • "..(worn and "Restore native" or "Wear"),function()
+                    if worn then remote:FireServer("QuickWear","Native",item.WearSlot) else remote:FireServer("QuickWear",id) end
+                end)
+            else
+                label(content,item.Name.." × "..tostring(state.Inventory[id]),30,14,colors.Ink)
+            end
+        end
         return
     elseif view.InventoryUI then view.InventoryUI:close() end
     clear()
@@ -1923,22 +1965,48 @@ travelButton.Activated:Connect(function()
     if not loaded or activeRound then return end
     if current=="Travel" then closePanel() else open("Travel",{}) end
 end)
-local function toggleInventory()
-    if not loaded then notice("Your account is loading.") return end
-    if activeRound then notice("Finish your demonstration first.") return end
-    if current=="Inventory" then closePanel() else open("Inventory",{}) end
-end
-inventoryButton.Activated:Connect(toggleInventory)
 do
-    local signal=make("BindableEvent",playerGui,{Name="WCE_MenuRequest"})
-    signal.Event:Connect(function(kind)
-        if kind=="Inventory" then toggleInventory()
-        elseif kind=="Settings" then
-            if current=="Settings" then closePanel() else open("Settings",{}) end
+    local function toggleMenu(kind,source)
+        if kind~="Inventory" and kind~="Settings" then return end
+        if kind=="Inventory" and not loaded then notice("Your account is loading.") return end
+        if activeRound then notice("Finish your demonstration first.") return end
+        local ok,err=pcall(function()
+            if current==kind and panel.Visible then closePanel() else open(kind,{}) end
+        end)
+        if not ok then
+            warn("[WCE Menu] "..kind.." failed via "..source..": "..tostring(err))
+            notice("The menu could not open. See Studio Output for details.")
+            return
         end
-    end)
-    UIS.InputBegan:Connect(function(input,processed)
-        if not processed and not UIS:GetFocusedTextBox() and input.KeyCode==Enum.KeyCode.I then toggleInventory() end
+        if RunService:IsStudio() then
+            print("[WCE Menu] "..kind..(panel.Visible and current==kind and " opened" or " closed").." via "..source)
+        end
+    end
+    inventoryButton.Activated:Connect(function() toggleMenu("Inventory","hub") end)
+    playerGui:SetAttribute("WCE_TopbarInventory",false)
+    task.defer(function()
+        local ok,binder=pcall(function()
+            local module=script.Parent:WaitForChild("MenuControls",5)
+            assert(module,"MenuControls not synced")
+            return require(module).bind(playerGui,game:GetService("GuiService"),UIS,
+                game:GetService("ContextActionService"),toggleMenu)
+        end)
+        if not ok then
+            warn("[WCE Menu] Topbar binding failed: "..tostring(binder))
+            -- Keep I and the original inventory button usable in a partial sync.
+            playerGui:SetAttribute("WCE_TopbarInventory",false)
+            UIS.InputBegan:Connect(function(input)
+                if input.KeyCode==Enum.KeyCode.I and not UIS:GetFocusedTextBox() and not game:GetService("GuiService").MenuIsOpen then
+                    toggleMenu("Inventory","fallback keyboard")
+                end
+            end)
+            return
+        end
+        task.delay(12,function()
+            if not binder.isBound() then
+                warn("[WCE Menu] Authored topbar missing; inventory remains accessible from the hub and I. Check StarterGui.WCE_Topbar and reconnect Rojo.")
+            end
+        end)
     end)
     local oldPanelPos,oldPanelSize=panelsButton.Position,panelsButton.Size
     local oldBusinessPos,oldBusinessSize=businessButton.Position,businessButton.Size

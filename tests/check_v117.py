@@ -7,6 +7,7 @@ import ctypes as C
 import ctypes.util
 import json
 import re
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 lib=C.CDLL(ctypes.util.find_library("lua5.4") or "liblua5.4.so.0")
@@ -46,8 +47,9 @@ def nodes(node,prefix=()):
     for name,child in node.items():
         if not name.startswith("$"): nodes(child,(*prefix,name))
 nodes(project["tree"])
-assert set(paths.values())==set(files)
-assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst"}
+assert set(paths.values())==set(files)|{ROOT/"src/ui/WCE_Topbar.rbxmx"}
+assert paths["StarterGui/WCE_Topbar"]==ROOT/"src/ui/WCE_Topbar.rbxmx"
+assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
 
 load(r'''
@@ -1952,8 +1954,108 @@ assert 'ctx.gear:removeSelection(player,a)' in main
 assert 'Preview.draw(' in inventory and 'Preview.draw(' in hotbar
 assert 'WCE_InventoryDragging' in hotbar and 'InventoryDrop' in inventory
 assert 'TextScaled=true' in inventory and 'FillDirectionMaxCells=columns' in inventory
-assert 'ScreenInsets=Enum.ScreenInsets.TopbarSafeInsets' in (ROOT/"src/client/WCE_Settings.client.lua").read_text()
+topbar=ET.parse(ROOT/"src/ui/WCE_Topbar.rbxmx").getroot().find("Item")
+assert topbar.attrib["class"]=="ScreenGui"
+def prop(item,name):
+    return item.find(f"Properties/*[@name='{name}']").text
+def child(item,name):
+    return next(c for c in item.findall("Item") if prop(c,"Name")==name)
+assert prop(topbar,"ScreenInsets")=="3" and prop(topbar,"ResetOnSpawn")=="false"
+assert prop(topbar,"Name")=="WCE_Topbar" and prop(topbar,"Enabled")=="true"
+for name in ["Inventory","Settings"]:
+    control=child(child(topbar,"Row"),name)
+    assert control.attrib["class"]=="TextButton" and prop(control,"Active")=="true"
+assert "WCE_MenuRequest" not in (ROOT/"src/client/WCE_Client.client.lua").read_text()
+assert "Instance.new" not in (ROOT/"src/client/WCE_Settings.client.lua").read_text()
 assert 'function S.ensureExtras()' in setup and 'EXTRAS READY 2/2' in setup
 print("PASS: shared geometry thumbnail path, occupied-card/hotbar drag contracts, explicit server carry/drop handlers, safe-area settings and extra speaker remedy")
 
+# v1.1.26: exercise the real topbar controller against deterministic signals.
+menu=(ROOT/"src/client/MenuControls.lua").read_text()
+load(r'''
+local function signal()
+    local callbacks={}
+    local s={}
+    function s:Connect(fn)
+        local c={connected=true,fn=fn}
+        function c:Disconnect() self.connected=false end
+        callbacks[#callbacks+1]=c
+        return c
+    end
+    function s:Fire(...)
+        for _,c in ipairs(callbacks) do if c.connected then c.fn(...) end end
+    end
+    return s
+end
+local deferred={}
+task={defer=function(fn) deferred[#deferred+1]=fn end}
+local function flush() while #deferred>0 do table.remove(deferred,1)() end end
+local function obj(name,class)
+    local o={Name=name,Class=class,Enabled=true,Visible=true,children={},attrs={},signals={},
+        Activated=signal(),ChildAdded=signal(),ChildRemoved=signal(),DescendantAdded=signal(),DescendantRemoving=signal()}
+    function o:IsA(c) return self.Class==c or self.Class=="TextButton" and (c=="GuiButton" or c=="GuiObject") or self.Class=="Frame" and c=="GuiObject" end
+    function o:FindFirstChild(n) for _,v in ipairs(self.children) do if v.Name==n then return v end end end
+    function o:GetChildren() return self.children end
+    function o:GetPropertyChangedSignal(n) self.signals[n]=self.signals[n] or signal() return self.signals[n] end
+    function o:GetAttributeChangedSignal(n) return self:GetPropertyChangedSignal("attr:"..n) end
+    function o:GetAttribute(n) return self.attrs[n] end
+    function o:SetAttribute(n,v) local old=self.attrs[n] self.attrs[n]=v if old~=v then self:GetAttributeChangedSignal(n):Fire() end end
+    function o:add(child) self.children[#self.children+1]=child child.Parent=self self.ChildAdded:Fire(child) end
+    function o:remove(child)
+        for i,v in ipairs(self.children) do if v==child then table.remove(self.children,i) break end end
+        child.Parent=nil self.ChildRemoved:Fire(child)
+    end
+    return o
+end
+local p=obj("PlayerGui","PlayerGui")
+local gs=obj("GuiService","GuiService")
+gs.TopbarInset={Min={X=0,Y=0},Max={X=300,Y=40}}
+local uis={GetFocusedTextBox=function(self)return self.focus end}
+local cas={}
+Enum={ContextActionPriority={High={Value=3000}},KeyCode={I="I"},ContextActionResult={Pass="pass",Sink="sink"},UserInputState={Begin="begin"}}
+function cas:BindActionAtPriority(action,fn,touch,priority,key)
+    assert(action=="WCE_InventoryToggle" and key=="I" and priority>3000 and not touch)
+    self.fn=fn
+end
+local M=assert(load('''+literal(lower(menu))+r'''))()
+local events={}
+local binding=M.bind(p,gs,uis,cas,function(kind,source) events[#events+1]=kind..":"..source end)
+assert(not binding.isBound() and not p:GetAttribute("WCE_TopbarInventory"))
+assert(cas.fn(nil,"begin")=="sink" and events[1]=="Inventory:keyboard")
+assert(cas.fn(nil,"end")=="sink" and #events==1)
+uis.focus=true assert(cas.fn(nil,"begin")=="pass" and #events==1) uis.focus=false
+gs.MenuIsOpen=true assert(cas.fn(nil,"begin")=="pass" and #events==1) gs.MenuIsOpen=false
+local old=obj("WCE_Topbar","ScreenGui")
+p:add(old) flush() assert(not old.Enabled)
+local function authored()
+    local g=obj("WCE_Topbar","ScreenGui")
+    local r=obj("Row","Frame")
+    local b=obj("Inventory","TextButton")
+    local s=obj("Settings","TextButton")
+    local dot=obj("OfferDot","Frame")
+    b:add(dot) r:add(b) r:add(s) g:add(r)
+    return g,b,s,dot
+end
+local g,b,s,dot=authored()
+p:add(g) flush()
+assert(binding.isBound() and p:GetAttribute("WCE_TopbarInventory") and not g.ResetOnSpawn)
+b.Activated:Fire() s.Activated:Fire()
+assert(events[2]=="Inventory:topbar" and events[3]=="Settings:topbar")
+p:SetAttribute("WCE_TradeOffer",true) assert(dot.Visible)
+gs.TopbarInset.Max.X=60 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
+assert(not b.Visible and not p:GetAttribute("WCE_TopbarInventory") and s.Visible)
+gs.TopbarInset.Max.X=300 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
+assert(b.Visible and p:GetAttribute("WCE_TopbarInventory"))
+local g2,b2,s2=authored()
+p:add(g2) flush() assert(not g2.Enabled)
+b.Activated:Fire() assert(#events==4)
+p:remove(g) flush()
+assert(binding.isBound() and g2.Enabled and p:GetAttribute("WCE_TopbarInventory"))
+b.Activated:Fire() assert(#events==4)
+b2.Activated:Fire() s2.Activated:Fire()
+assert(events[5]=="Inventory:topbar" and events[6]=="Settings:topbar")
+p:remove(g2) flush()
+assert(not binding.isBound() and not p:GetAttribute("WCE_TopbarInventory"))
+print("PASS: direct menu callbacks, high-priority I input, text/native-menu protection, late authored topbar, duplicate and respawn replacement, narrow-screen fallback")
+''')
 lib.lua_close(st)

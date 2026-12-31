@@ -447,6 +447,10 @@
         "WCE_Settings": {
           "$path": "src/client/WCE_Settings.client.lua",
           "$ignoreUnknownInstances": true
+        },
+        "MenuControls": {
+          "$path": "src/client/MenuControls.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -455,6 +459,14 @@
       "$ignoreUnknownInstances": true,
       "WCE_Loading": {
         "$path": "src/first/WCE_Loading.client.lua",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$ignoreUnknownInstances": true,
+      "WCE_Topbar": {
+        "$path": "src/ui/WCE_Topbar.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }
