@@ -3,7 +3,7 @@
 local H={}
 local bg=Color3.fromRGB(29,27,39)
 local surface=Color3.fromRGB(44,41,56)
-local ink=Color3.fromRGB(245,241,237)
+local ink=Color3.fromRGB(255,255,200)
 local muted=Color3.fromRGB(188,184,199)
 local accent=Color3.fromRGB(251,191,65)
 local green=Color3.fromRGB(106,225,145)
@@ -132,6 +132,11 @@ function H.create(parent,name)
         Text="‹",TextColor3=ink,TextSize=24,Font=Enum.Font.GothamBold,BackgroundColor3=bg,BackgroundTransparency=.08,ZIndex=3})
     corner(tab,6)
     H.migrate(gui)
+    -- New/fallback versions match the builder's transparent wallet.
+    gui.WalletDock.BackgroundTransparency=1
+    cash.Font=Enum.Font.GothamMedium
+    pcall(function() cash.FontFace=Font.new("rbxasset://fonts/families/GothamSSm.json",Enum.FontWeight.SemiBold) end)
+    new("UIStroke",cash,"Stroke",{Color=Color3.new(0,0,0),Thickness=1.5,Transparency=.10})
     gui.Parent=parent
     return gui
 end
@@ -141,6 +146,36 @@ end
 local runtimeNames={WorstConventionEver=true,WCE_HUDFallback=true,WCE_RuntimeHUD=true}
 function H.isRuntimeHUD(gui)
     return gui and gui:IsA("ScreenGui") and runtimeNames[gui.Name]==true
+end
+-- If StarterGui replicates late, preserve the bound controls and live wallet
+-- values. Copy the builder's visual properties/decorations, never their Text
+-- (the authored Text is a placeholder, not authoritative account state).
+local styleClasses={UIStroke=true,UICorner=true,UIGradient=true}
+local frameProperties={"BackgroundTransparency","BackgroundColor3","BorderSizePixel","BorderColor3"}
+local textProperties={"FontFace","TextColor3","TextStrokeColor3","TextStrokeTransparency","TextSize",
+    "TextScaled","TextWrapped","TextXAlignment","TextYAlignment","TextTransparency","RichText"}
+local function copyStyle(from,to)
+    if not from or not to then return end
+    for _,key in ipairs(frameProperties) do pcall(function() to[key]=from[key] end) end
+    if from:IsA("TextLabel") then
+        for _,key in ipairs(textProperties) do pcall(function() to[key]=from[key] end) end
+    end
+    for _,child in ipairs(to:GetChildren()) do if styleClasses[child.ClassName] then child:Destroy() end end
+    for _,child in ipairs(from:GetChildren()) do
+        if styleClasses[child.ClassName] and child.Archivable then child:Clone().Parent=to end
+    end
+end
+function H.copyWalletStyle(authored,active)
+    if not authored or authored==active or not H.valid(authored) or not H.valid(active) then return false end
+    local source=authored:FindFirstChild("WalletDock")
+    local target=active:FindFirstChild("WalletDock")
+    if not source or not target then return false end
+    local sr,tr=source.WalletRow,target.WalletRow
+    copyStyle(source,target)
+    copyStyle(sr,tr)
+    copyStyle(sr.Cash,tr.Cash)
+    copyStyle(sr.Earnings,tr.Earnings)
+    return true
 end
 function H.suppressDuplicates(parent,active)
     if not active or active.Parent~=parent then return 0 end
@@ -167,6 +202,7 @@ function H.claimRuntime(parent)
     gui.Name="WCE_RuntimeHUD"
     gui.ResetOnSpawn=false
     gui:SetAttribute("WCE_ActiveHUD",true)
+    gui:SetAttribute("WCE_FallbackHUD",fallback)
     gui.Enabled=true
     gui.Parent=parent
     local hidden=H.suppressDuplicates(parent,gui)

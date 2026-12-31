@@ -47,7 +47,7 @@ def nodes(node,prefix=()):
     for name,child in node.items():
         if not name.startswith("$"): nodes(child,(*prefix,name))
 nodes(project["tree"])
-assert set(paths.values())==set(files)|{ROOT/"src/ui/WCE_Topbar.rbxmx"}
+assert set(paths.values())==set(files)|{ROOT/"src/ui/WCE_Topbar.rbxmx",ROOT/"src/ui/WCE_InventoryDock.rbxmx"}
 assert paths["StarterGui/WCE_Topbar"]==ROOT/"src/ui/WCE_Topbar.rbxmx"
 assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
@@ -443,6 +443,30 @@ late.Enabled=true late:SetAttribute("WCE_ActiveHUD",true)
 assert(H.suppressDuplicates(parent,gui)==1 and not late.Enabled and not late:GetAttribute("WCE_ActiveHUD"))
 assert(gui.Enabled and other.Enabled)
 print("PASS: runtime HUD identity survives respawn and rejects late duplicate template while preserving unrelated GUI")
+-- Late authored wallet must change style without replacing live labels or values.
+local sourceWallet=node("Frame",{WalletRow=node("Frame",{Cash=node("TextLabel"),Earnings=node("TextLabel")})})
+local authored=node("ScreenGui",{Dock=gui.Dock,WalletDock=sourceWallet})
+local targetWallet=gui.WalletDock
+local function styled(obj,decorations)
+    obj.Decorations=decorations or {}
+    function obj:GetChildren()return self.Decorations end
+end
+for _,w in ipairs({sourceWallet,targetWallet}) do
+    styled(w) styled(w.WalletRow) styled(w.WalletRow.Cash) styled(w.WalletRow.Earnings)
+end
+local stroke={ClassName="UIStroke",Archivable=true}
+local clone
+function stroke:Clone() clone={ClassName="UIStroke",Thickness=2.7} return clone end
+sourceWallet.BackgroundTransparency=1
+sourceWallet.WalletRow.Cash.FontFace="CustomSemiBold"
+sourceWallet.WalletRow.Cash.Text="$0"
+sourceWallet.WalletRow.Cash.Decorations={stroke}
+local live=targetWallet.WalletRow.Cash live.Text="$3500"
+targetWallet.BackgroundTransparency=.1
+assert(H.copyWalletStyle(authored,gui))
+assert(targetWallet.WalletRow.Cash==live and live.Text=="$3500")
+assert(targetWallet.BackgroundTransparency==1 and live.FontFace=="CustomSemiBold" and clone.Parent==live)
+print("PASS: late authored transparent wallet, exact font and UIStroke copied without replacing live cash or placeholder text")
 print("PASS: HUD left-side migration, independent permanent wallet, responsive collapse, idempotent migration")
 ''')
 load(r'''
@@ -1962,7 +1986,12 @@ def child(item,name):
     return next(c for c in item.findall("Item") if prop(c,"Name")==name)
 assert prop(topbar,"ScreenInsets")=="3" and prop(topbar,"ResetOnSpawn")=="false"
 assert prop(topbar,"Name")=="WCE_Topbar" and prop(topbar,"Enabled")=="true"
-for name in ["Inventory","Settings"]:
+dock=ET.parse(ROOT/"src/ui/WCE_InventoryDock.rbxmx").getroot().find("Item")
+assert prop(dock,"ScreenInsets")=="2" and prop(dock,"ResetOnSpawn")=="false"
+assert prop(dock,"Name")=="WCE_InventoryDock"
+assert child(child(dock,"Row"),"Inventory").attrib["class"]=="TextButton"
+assert child(topbar,"Row").find("Properties/Vector2[@name='AnchorPoint']/X").text=="0"
+for name in ["Settings","Trade","RobuxShop"]:
     control=child(child(topbar,"Row"),name)
     assert control.attrib["class"]=="TextButton" and prop(control,"Active")=="true"
 assert "WCE_MenuRequest" not in (ROOT/"src/client/WCE_Client.client.lua").read_text()
@@ -2025,37 +2054,86 @@ assert(cas.fn(nil,"begin")=="sink" and events[1]=="Inventory:keyboard")
 assert(cas.fn(nil,"end")=="sink" and #events==1)
 uis.focus=true assert(cas.fn(nil,"begin")=="pass" and #events==1) uis.focus=false
 gs.MenuIsOpen=true assert(cas.fn(nil,"begin")=="pass" and #events==1) gs.MenuIsOpen=false
+Vector2={new=function(x,y)return {X=x,Y=y}end}
+UDim2={new=function(xs,xo,ys,yo)return {X={Scale=xs,Offset=xo},Y={Scale=ys,Offset=yo}}end}
 local old=obj("WCE_Topbar","ScreenGui")
 p:add(old) flush() assert(not old.Enabled)
-local function authored()
-    local g=obj("WCE_Topbar","ScreenGui")
+local function authored(key,names)
+    local g=obj(key,"ScreenGui")
     local r=obj("Row","Frame")
-    local b=obj("Inventory","TextButton")
-    local s=obj("Settings","TextButton")
+    local bs={}
+    for _,name in ipairs(names) do
+        local button=obj(name,"TextButton") r:add(button) bs[name]=button
+    end
     local dot=obj("OfferDot","Frame")
-    b:add(dot) r:add(b) r:add(s) g:add(r)
-    return g,b,s,dot
+    if bs.Trade then bs.Trade:add(dot) end
+    g:add(r)
+    return g,r,bs,dot
 end
-local g,b,s,dot=authored()
-p:add(g) flush()
-assert(binding.isBound() and p:GetAttribute("WCE_TopbarInventory") and not g.ResetOnSpawn)
-b.Activated:Fire() s.Activated:Fire()
-assert(events[2]=="Inventory:topbar" and events[3]=="Settings:topbar")
+local top,row,bs,dot=authored("WCE_Topbar",{"Settings","Trade","RobuxShop"})
+local dock,dr,db=authored("WCE_InventoryDock",{"Inventory"})
+p:add(top) flush() assert(not binding.isBound() and not p:GetAttribute("WCE_TopbarInventory"))
+p:add(dock) flush() assert(binding.isBound() and p:GetAttribute("WCE_TopbarInventory"))
+db.Inventory.Activated:Fire() bs.Settings.Activated:Fire() bs.Trade.Activated:Fire() bs.RobuxShop.Activated:Fire()
+assert(events[2]=="Inventory:toolbar" and events[3]=="Settings:topbar" and events[4]=="Trade:topbar" and events[5]=="RobuxShop:topbar")
 p:SetAttribute("WCE_TradeOffer",true) assert(dot.Visible)
+p:SetAttribute("WCE_HotbarWidth",200) assert(dr.AnchorPoint.X==1 and dr.Position.X.Offset==-105)
+p:SetAttribute("WCE_HotbarWidth",0) assert(dr.AnchorPoint.X==.5 and dr.Position.X.Offset==0)
 gs.TopbarInset.Max.X=60 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
-assert(not b.Visible and not p:GetAttribute("WCE_TopbarInventory") and s.Visible)
+assert(not bs.Trade.Visible and not bs.RobuxShop.Visible and not p:GetAttribute("WCE_UtilityIcons") and db.Inventory.Visible)
 gs.TopbarInset.Max.X=300 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
-assert(b.Visible and p:GetAttribute("WCE_TopbarInventory"))
-local g2,b2,s2=authored()
-p:add(g2) flush() assert(not g2.Enabled)
-b.Activated:Fire() assert(#events==4)
-p:remove(g) flush()
-assert(binding.isBound() and g2.Enabled and p:GetAttribute("WCE_TopbarInventory"))
-b.Activated:Fire() assert(#events==4)
-b2.Activated:Fire() s2.Activated:Fire()
-assert(events[5]=="Inventory:topbar" and events[6]=="Settings:topbar")
-p:remove(g2) flush()
+assert(bs.Trade.Visible and p:GetAttribute("WCE_UtilityIcons"))
+local dock2,dr2,db2=authored("WCE_InventoryDock",{"Inventory"})
+p:add(dock2) flush() assert(not dock2.Enabled)
+db.Inventory.Activated:Fire() assert(#events==6)
+p:remove(dock) flush()
+assert(binding.isBound() and dock2.Enabled and p:GetAttribute("WCE_TopbarInventory"))
+db.Inventory.Activated:Fire() assert(#events==6)
+db2.Inventory.Activated:Fire() assert(events[7]=="Inventory:toolbar")
+p:remove(dock2) flush()
 assert(not binding.isBound() and not p:GetAttribute("WCE_TopbarInventory"))
-print("PASS: direct menu callbacks, high-priority I input, text/native-menu protection, late authored topbar, duplicate and respawn replacement, narrow-screen fallback")
+print("PASS: direct menu callbacks, high-priority I, left safe-area utilities, hotbar-adjacent inventory, late/duplicate/replacement controls and narrow fallback")
 ''')
+# v1.1.27: clock transitions and acoustic reach without modifying stored audio.
+load(r'''
+local L=assert(load('''+literal(lower((ROOT/"src/server/CeilingLights.lua").read_text()))+r'''))()
+local c={OnHour=18,OffHour=6}
+assert(not L.night(6,c) and not L.night(12,c) and not L.night(17.999,c))
+assert(L.night(18,c) and L.night(23.99,c) and L.night(0,c) and L.night(5.999,c))
+local R=assert(load('''+literal(lower((ROOT/"src/shared/MusicRules.lua").read_text()))+r'''))()
+local base={MinDistance=60,MaxDistance=260,MaxRoomReach=730,LegacyMinDistance=14,LegacyMaxDistance=115}
+local a,b=R.distances(base,60,260,nil)
+base.RangeMultiplier=1.12
+local x,y=R.distances(base,60,260,nil)
+assert(x>a and y>b and math.abs(x/a-1.12)<.000001 and math.abs(y/b-1.12)<.000001)
+print("PASS: precise night/day boundaries and 12% extended music reach")
+local signal={}
+function signal:Connect(fn) self.fn=fn end
+local added={}
+function added:Connect(fn) self.fn=fn end
+local lighting={ClockTime=12,GetPropertyChangedSignal=function(_,key)assert(key=="ClockTime") return signal end}
+local lamp={Enabled=true,IsA=function(_,class)return class=="Light" end}
+local neon={Material="Neon",IsA=function(_,class)return class=="BasePart" end}
+local root={DescendantAdded=added,GetFullName=function()return "Workspace.Lights" end,GetDescendants=function()return {lamp,neon}end}
+local env=setmetatable({game={GetService=function(_,key)return key=="Lighting" and lighting or {} end},
+    workspace={FindFirstChild=function(_,name)if name=="Lights" then return root end end},
+    Enum={Material={Neon="Neon",SmoothPlastic="SmoothPlastic"}}},{__index=_G})
+local Light=assert(load('''+literal(lower((ROOT/"src/server/CeilingLights.lua").read_text()))+r''',"light","t",env))()
+Light.start(c)
+assert(lamp.Enabled==false and neon.Material=="SmoothPlastic")
+lighting.ClockTime=18 signal.fn()
+assert(lamp.Enabled==true and neon.Material=="Neon")
+lighting.ClockTime=6 signal.fn()
+assert(lamp.Enabled==false and neon.Material=="SmoothPlastic")
+local newcomer={Enabled=true,IsA=lamp.IsA}
+added.fn(newcomer) assert(newcomer.Enabled==false)
+print("PASS: actual night controller sets daytime lights off, restores neon at night, and handles new fixtures")
+''')
+assert "MasterGain=.60" in (ROOT/"src/shared/Config.lua").read_text()
+assert "rec.Gain*endFade*volume*(cfg.MasterGain or 1)" in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
+assert "local height=cardWidth" in inventory
+assert "slot.Holder.LayoutOrder=i" in hotbar and "SelectedScale" in hotbar and "slot.Button.Size=UDim2.fromOffset(equipped and expanded or width,equipped and expanded or height)" in hotbar
+assert "CFrame.Angles(0,0,-math.pi/4)" in (ROOT/"src/client/ItemPreview.lua").read_text()
+assert "H.copyWalletStyle" in (ROOT/"src/shared/HUDTemplate.lua").read_text()
+print("PASS: 60% local music master, square item cards, fixed-layout expanding toolbar, diagonal crop, late wallet-style recovery")
 lib.lua_close(st)

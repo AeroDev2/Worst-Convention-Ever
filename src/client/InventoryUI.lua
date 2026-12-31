@@ -12,7 +12,7 @@ I.__index=I
 local bg=Color3.fromRGB(27,25,36)
 local surface=Color3.fromRGB(43,40,54)
 local edge=Color3.fromRGB(76,70,89)
-local ink=Color3.fromRGB(245,241,237)
+local ink=Color3.fromRGB(255,255,200)
 local muted=Color3.fromRGB(181,175,192)
 local gold=Color3.fromRGB(251,191,65)
 local green=Color3.fromRGB(106,225,145)
@@ -134,8 +134,9 @@ function I.new(content,panel,guiParent,callbacks)
     end)
     -- Update on a responsive viewport resize, not on every account packet.
     self.connections[#self.connections+1]=content:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        if self.root and not self.drag and math.abs(content.AbsoluteSize.X-(self.width or 0))>12 then
-            self:build()
+        if self.root and not self.drag then
+            if math.abs(content.AbsoluteSize.X-(self.width or 0))>12 then self:build()
+            else self:fitHeight() end
         end
     end)
     -- A late asset repair should replace a text fallback without restarting.
@@ -149,6 +150,9 @@ function I.new(content,panel,guiParent,callbacks)
             if self.root and not self.drag then self:cards() end
         end)
     end)
+    self.connections[#self.connections+1]=guiParent:GetAttributeChangedSignal("WCE_UtilityIcons"):Connect(function()
+        if self.root and not self.drag then self:build() end
+    end)
     return self
 end
 function I:cancelDrag()
@@ -159,7 +163,7 @@ end
 function I:close()
     self:cancelDrag()
     if self.root then self.root:Destroy() self.root=nil end
-    self.signature=nil self.avatar=nil
+    self.signature=nil self.avatar=nil self.rootLayout=nil
 end
 -- Used only when a visual renderer fails; normal closes retain the controller.
 function I:destroy()
@@ -208,7 +212,7 @@ function I:finish(point)
         local target=hotbar and hotbar:FindFirstChild("DragTarget")
         if hit(self.guiParent,point,slots) or hit(self.guiParent,point,target) then
             if not self:gear(drag.id) then self.callbacks.notice("Only usable tools can go in the hotbar.") end
-        elseif not hit(self.guiParent,point,self.panel) and not hit(self.guiParent,point,self.guiParent:FindFirstChild("WCE_Topbar")) then
+        elseif not hit(self.guiParent,point,self.panel) and not hit(self.guiParent,point,self.guiParent:FindFirstChild("WCE_Topbar")) and not hit(self.guiParent,point,self.guiParent:FindFirstChild("WCE_InventoryDock")) then
             if (self.state.Inventory[drag.id] or 0)>0 then self.callbacks.send("InventoryDrop",drag.id)
             else self.callbacks.notice("Free equipment cannot be dropped as merchandise.") end
         end
@@ -315,7 +319,7 @@ function I:cards()
     self.page=math.clamp(self.page,1,maxPage)
     local count=math.min(perPage,math.max(0,#ids-(self.page-1)*perPage))
     local cardWidth=math.floor(((self.width or 600)-12-(columns-1)*6)/columns)
-    local height=100
+    local height=cardWidth
     self.grid.Size=UDim2.new(1,0,0,math.max(38,math.ceil(count/columns)*(height+6)))
     self.pager.Size=UDim2.new(1,0,0,maxPage>1 and 30 or 0)
     self.pager.Visible=maxPage>1
@@ -341,16 +345,21 @@ function I:cards()
                 local status=text(card,(self.state.Permits or {})[id] or "Not applied",12,gold,UDim2.fromOffset(5,6),UDim2.new(1,-10,0,54))
                 status.TextXAlignment=Enum.TextXAlignment.Center
             else
-                local view=viewport(card,UDim2.fromOffset(5,4),UDim2.new(1,-10,0,62))
-                local shown=Preview.draw(source(id,item),view,cardWidth-10,62,item)
+                local view=viewport(card,UDim2.fromOffset(2,2),UDim2.new(1,-4,1,-28))
+                local shown=Preview.draw(source(id,item),view,cardWidth-4,height-28,item)
                 if not shown then local t=text(card,item.Category or "Item",11,muted,UDim2.fromOffset(5,13),UDim2.new(1,-10,0,40)) t.TextXAlignment=Enum.TextXAlignment.Center end
                 local onbar=((self.state.ActiveGear or {}).Selected or {})[id]
                 local worn=item.WearSlot and (self.state.Equipped or {})[item.WearSlot]==id
                 local status=available>0 and ("×"..available..((onbar or worn) and " ✓" or "")) or (onbar or worn) and "✓" or nil
-                if status then local t=text(card,status,11,(onbar or worn) and green or ink,UDim2.new(1,-46,0,3),UDim2.fromOffset(42,16)) t.TextXAlignment=Enum.TextXAlignment.Right t.ZIndex=3 end
+                if status then
+                    local t=text(card,status,13,(onbar or worn) and green or ink,UDim2.fromOffset(4,3),UDim2.fromOffset(55,17))
+                    t.TextXAlignment=Enum.TextXAlignment.Left t.ZIndex=3
+                    make("UIStroke",t,{Color=Color3.fromRGB(15,13,20),Thickness=1.5,Transparency=0})
+                end
             end
-            local name=text(card,item.Name,11,muted,UDim2.fromOffset(4,66),UDim2.new(1,-8,0,31))
-            name.TextXAlignment=Enum.TextXAlignment.Center name.TextScaled=true
+            local name=text(card,item.Name,11,ink,UDim2.new(0,4,1,-28),UDim2.new(1,-8,0,26))
+            name.TextXAlignment=Enum.TextXAlignment.Center name.TextScaled=true name.ZIndex=2
+            make("UIStroke",name,{Color=Color3.fromRGB(15,13,20),Thickness=1.25,Transparency=.08})
             make("UITextSizeConstraint",name,{MinTextSize=7,MaxTextSize=12})
             if permit then
                 card.Activated:Connect(function() self.callbacks.open("Permits") end)
@@ -369,18 +378,37 @@ function I:cards()
     end
     self:updateSelection()
 end
+function I:fitHeight()
+    if not self.root or not self.root.Parent or not self.rootLayout or self.guiParent:GetAttribute("WCE_InventoryOpen")~=true then return end
+    local measured=self.rootLayout.AbsoluteContentSize.Y
+    if measured<1 then return end
+    local parent=self.panel.Parent
+    if not parent or parent.AbsoluteSize.Y<1 then return end
+    local hotbar=config.Hotbar
+    local reserve=math.ceil((hotbar.SlotSize or 72)*(hotbar.SelectedScale or 1.16))+18
+    local maxHeight=math.max(120,math.min(720,parent.AbsoluteSize.Y-reserve))
+    local desired=math.floor(math.clamp(measured+48,math.min(200,maxHeight),maxHeight))
+    local size=self.panel.Size
+    if size.Y.Scale~=0 or size.Y.Offset~=desired then
+        self.panel.Size=UDim2.new(size.X.Scale,size.X.Offset,0,desired)
+    end
+end
 function I:build()
     if self.root then self.root:Destroy() end
     self.width=math.max(220,self.content.AbsoluteSize.X-8)
     local root=make("Frame",self.content,{Name="ConventionInventory",Size=UDim2.new(1,-5,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1})
-    self.root=root list(root,true,7)
-    local tabs=make("Frame",root,{LayoutOrder=1,Size=UDim2.new(1,0,0,32),BackgroundTransparency=1}) list(tabs,false,4)
+    self.root=root
+    self.rootLayout=list(root,true,4)
+    self.rootLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        if self.root==root then self:fitHeight() end
+    end)
+    local tabs=make("Frame",root,{LayoutOrder=1,Size=UDim2.new(1,0,0,28),BackgroundTransparency=1}) list(tabs,false,4)
     for index,tab in ipairs({"Equipment","Stock","Wardrobe","Permits"}) do
         local b=button(tabs,tab,function() self.tab=tab self.category="All" self.page=1 self.selected=nil self.confirm=nil self:build() end)
         b.Size=UDim2.new(.25,-3,1,0) b.LayoutOrder=index
         if self.tab==tab then b.TextColor3=gold b.BackgroundColor3=edge end
     end
-    local hero=make("Frame",root,{Size=UDim2.new(1,0,0,190),BackgroundColor3=bg,BorderSizePixel=0,LayoutOrder=2})
+    local hero=make("Frame",root,{Size=UDim2.new(1,0,0,156),BackgroundColor3=bg,BorderSizePixel=0,LayoutOrder=2})
     round(hero)
     local avatarWidth=math.clamp(math.floor(self.width*.39),94,230)
     self.avatar=viewport(hero,UDim2.fromOffset(0,0),UDim2.new(0,avatarWidth,1,0))
@@ -414,13 +442,18 @@ function I:build()
     self.prev=button(self.pager,"‹",function() self.page-=1 self:cards() end) self.prev.Size=UDim2.fromOffset(45,30)
     self.next=button(self.pager,"›",function() self.page+=1 self:cards() end) self.next.AnchorPoint=Vector2.new(1,0) self.next.Position=UDim2.fromScale(1,0) self.next.Size=UDim2.fromOffset(45,30)
     self.pageLabel=text(self.pager,"",12,muted,UDim2.fromOffset(46,0),UDim2.new(1,-92,1,0)) self.pageLabel.TextXAlignment=Enum.TextXAlignment.Center
-    local actions=make("Frame",root,{Size=UDim2.new(1,0,0,32),BackgroundTransparency=1,LayoutOrder=7})
-    list(actions,false,4)
-    for index,v in ipairs({{self.pending and "Review offer" or "Trade / give",self.callbacks.trade,self.pending~=nil or self.state.PeerEnabled},
-        {"Business",function() self.callbacks.open("Business") end,true},{"Robux shop",self.callbacks.robux,true},{"Settings",function() self.callbacks.open("Settings") end,true}}) do
-        local b=button(actions,v[1],v[2],v[3]) b.LayoutOrder=index b.Size=UDim2.new(.25,-3,1,0)
+    -- Utility shortcuts live in the native-safe top-left bar; use a
+    -- compact fallback only when they cannot fit or were not synced.
+    if self.guiParent:GetAttribute("WCE_UtilityIcons")~=true then
+        local actions=make("Frame",root,{Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,LayoutOrder=7})
+        list(actions,false,4)
+        for index,v in ipairs({{self.pending and "Review offer" or "Trade / give",self.callbacks.trade,self.pending~=nil or self.state.PeerEnabled},
+            {"Robux shop",self.callbacks.robux,true},{"Settings",function() self.callbacks.open("Settings") end,true}}) do
+            local b=button(actions,v[1],v[2],v[3]) b.LayoutOrder=index b.Size=UDim2.new(1/3,-3,1,0)
+        end
     end
     self:cards()
+    task.defer(function() if self.root==root then self:fitHeight() end end)
 end
 function I:refresh()
     if not self.root or not self.root.Parent then self:build() else

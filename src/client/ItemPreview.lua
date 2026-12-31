@@ -56,18 +56,19 @@ function P.geometry(tool,viewport,width,height,item)
     local axes={{V(1,0,0),dim.X},{V(0,1,0),dim.Y},{V(0,0,1),dim.Z}}
     table.sort(axes,function(a,b)return a[2]>b[2]end)
     local long,side=axes[1][1],axes[2][1]
-    local longItem=(kind=="Sword" or kind=="Polearm" or kind=="Magic") and axes[1][2]>2.5
-        and axes[1][2]>axes[2][2]*1.5
+    local sword=kind=="Sword"
+    local staff=kind=="Polearm" or kind=="Magic"
+    local gun=kind=="Gun" or kind=="Laser"
+    local longItem=(sword or staff or gun) and axes[1][2]>2.2 and axes[1][2]>axes[2][2]*1.35
     local basis
     if longItem then
-        -- The original Tool grip point is an approximate base of the blade/
-        -- staff. Orient away from that point; single legacy meshes can need
-        -- the optional WCE_PreviewFlip override on their original template.
+        -- In native Tool coordinates the handle center/grip is the best
+        -- available direction hint. WCE_PreviewFlip remains an art override.
         local grip=h and h:IsA("BasePart") and tool:IsA("Tool") and tool.Grip.Position or V(0,0,0)
         if (box.Position-grip):Dot(long)<0 then long=-long end
         if tool:GetAttribute("WCE_PreviewFlip")==true then long=-long end
         basis=CFrame.fromMatrix(V(0,0,0),side,long)
-    elseif kind=="Gun" or kind=="Laser" then
+    elseif gun then
         basis=CFrame.fromMatrix(V(0,0,0),long,side)
     end
     if basis then
@@ -76,21 +77,33 @@ function P.geometry(tool,viewport,width,height,item)
         box,dim=model:GetBoundingBox()
     end
     local center=box.Position
-    local frameY=dim.Y
+    local aspect=math.max(.65,width/math.max(1,height))
+    local frameY,frameX=dim.Y,dim.X
     if longItem then
-        -- Crop optically, never scale or change the live tool. Sword preview
-        -- shows the grip/lower blade; staffs and polearms show their head.
-        local direction=kind=="Sword" and -1 or 1
-        center+=V(0,dim.Y*.23*direction,0)
-        frameY=dim.Y*.57
+        -- Show the grip end of swords, the head of polearms/magic staffs,
+        -- and the muzzle end of long guns. Optical crop, not physical scaling.
+        local direction=sword and -1 or 1
+        center+=V(0,dim.Y*.29*direction,0)
+        local segment=dim.Y*.48
+        -- Rotate around the optical center so the selected end stays framed.
+        local tilt=CFrame.Angles(0,0,-math.pi/4)
+        local pivot=CFrame.new(center)
+        for _,part in ipairs(model:GetChildren()) do
+            part.CFrame=pivot*tilt*pivot:ToObjectSpace(part.CFrame)
+        end
+        local diagonal=math.sqrt(.5)
+        frameX=(segment+dim.X)*diagonal
+        frameY=frameX
     end
-    local aspect=math.max(.7,width/math.max(1,height))
-    local fov=32
-    local extent=math.max(frameY,dim.X/aspect,.18)
+    -- Tight perspective approximates orthographic framing. Use most of
+    -- the tile's available dimension; a slender blade naturally has less
+    -- filled pixel area than a broad helmet even at the same visual span.
+    local fov=22
+    local extent=math.max(frameY,frameX/aspect,.10)
     local scale=tool:GetAttribute("WCE_PreviewScale")
     scale=type(scale)=="number" and math.clamp(scale,.5,4) or 1
-    local distance=(extent/(2*math.tan(math.rad(fov/2)))*1.16+math.max(0,dim.Z)*.5)*scale
-    local camera=create("Camera",viewport,{FieldOfView=fov,CFrame=CFrame.lookAt(center+V(distance*.10,distance*.04,distance),center)})
+    local distance=(extent/(2*math.tan(math.rad(fov/2))*.94)+math.max(0,dim.Z)*.5)*scale
+    local camera=create("Camera",viewport,{FieldOfView=fov,CFrame=CFrame.lookAt(center+V(0,0,distance),center)})
     model.Parent=viewport viewport.CurrentCamera=camera
     return true
 end
@@ -105,7 +118,7 @@ function P.draw(source,viewport,width,height,item)
     local image=source and source:IsA("Tool") and source.TextureId or nil
     if source and source:IsA("Shirt") then image=source.ShirtTemplate end
     if source and source:IsA("Pants") then image=source.PantsTemplate end
-    local asset=item and (item.CatalogAssetId or (source and source:GetAttribute("WCE_SourceAssetId")))
+    local asset=item and (item.CatalogAssetId or item.AssetId or (source and source:GetAttribute("WCE_SourceAssetId")))
     if (not image or image=="") and type(asset)=="number" and asset>0 then
         image="rbxthumb://type=Asset&id="..asset.."&w=150&h=150"
     end

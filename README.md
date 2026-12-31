@@ -25,6 +25,8 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 
 ## Latest update
 
+[v1.1.27 ceiling fixtures and compact HUD](docs/v1.1.27.md) — Edit-mode light replacement, automatic night lighting, lower music mix, authored wallet recovery, square close-up inventory and movable menu controls.
+
 [v1.1.26 menu input hotfix](docs/v1.1.26.md) — direct menu callbacks, dedicated inventory shortcut, editable StarterGui topbar, and basic inventory recovery.
 
 [v1.1.25 visual inventory and room speakers](docs/v1.1.25.md) — shared item previews, avatar and contextual actions, occupied slots, drag/drop with real-stock validation, topbar settings, independent room music, and a direct Edit-mode two-speaker installer.
@@ -68,6 +70,7 @@ From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving
 | src/client/ | StarterPlayer/StarterPlayerScripts |
 | src/first/ | ReplicatedFirst (initial loading screen) |
 | src/ui/WCE_Topbar.rbxmx | StarterGui/WCE_Topbar (editable topbar) |
+| src/ui/WCE_InventoryDock.rbxmx | StarterGui/WCE_InventoryDock (editable inventory icon) |
 
 The explicit mapping is in default.project.json. New scripts must be added to that map. Unmapped children are protected using $ignoreUnknownInstances on the mapped nodes; Workspace, ServerStorage, unrelated scripts, and existing assets are not mapped. The three generic Hello World scripts from the Rojo test template are not managed by this repo. They can be cleaned up separately if confirmed unwanted. The old WCE backup folders are also not managed.
 

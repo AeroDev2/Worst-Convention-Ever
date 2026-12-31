@@ -51,6 +51,10 @@ function R.distances(c,minimum,maximum,room,auto)
         min=clamp(math.max(min,diagonal*c.RoomFillFraction),1,cap-1)
         max=clamp(math.max(max,diagonal+c.RoomExtraRange,min+1),min+1,cap)
     end
+    -- Expand the propagation radius without modifying saved speaker volumes.
+    local scale=c.RangeMultiplier or 1
+    min=clamp(min*scale,1,cap-1)
+    max=clamp(max*scale,min+1,cap)
     return min,max
 end
 function R.mix(c,distance,sameRoom,blocked,reach,outside)

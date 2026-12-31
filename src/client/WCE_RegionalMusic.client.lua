@@ -243,7 +243,7 @@ Run.Heartbeat:Connect(function(dt)
             rec.Mid=Rules.approach(rec.Mid,rec.TargetMid,dt,cfg.FadeSeconds)
             rec.High=Rules.approach(rec.High,rec.TargetHigh,dt,cfg.FadeSeconds)
             local endFade=math.clamp((state.EndAt-now)/cfg.EndFadeSeconds,0,1)
-            rec.Sound.Volume=rec.Started and rec.Gain*endFade*volume or 0
+            rec.Sound.Volume=rec.Started and rec.Gain*endFade*volume*(cfg.MasterGain or 1) or 0
             rec.EQ.LowGain=rec.Low rec.EQ.MidGain=rec.Mid rec.EQ.HighGain=rec.High
         end
     end

@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.26
+-- Worst Convention Ever | v1.1.27
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.26",
+    Version = "v1.1.27",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -47,7 +47,7 @@ local C = {
     DefaultRig = "R6", -- also set the place Avatar Settings to R6 for the first native spawn
     RigSwitchCooldown=10,
     FirstPerson={Enabled=true,HeadYaw=70,BodyStart=60,HipTilt=15,PitchLimit=85,SendInterval=.10,RemoteRange=120},
-    Hotbar={Enabled=true,SlotWidth=84,SlotHeight=76,MaxPreviewParts=64},
+    Hotbar={Enabled=true,SlotSize=72,SlotWidth=72,SlotHeight=72,SelectedScale=1.16,MaxPreviewParts=64},
     Avatar = {MirrorSeconds=180, Slots={"Hat","Shirt","Pants"}, BodyColors={
         mint={Name="Questionable Mint",R=112,G=209,B=163},
         lavender={Name="Convention Lavender",R=177,G=137,B=233},
@@ -231,8 +231,9 @@ local C = {
     AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
     Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
     Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500},
-    Music={MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
-        DefaultVolume=.65, MinDistance=60, MaxDistance=260, MaxRoomReach=650, LeakDistance=135,
+    CeilingLights={OnHour=18,OffHour=6,SearchAbove=8},
+    Music={MasterGain=.60,RangeMultiplier=1.12,MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
+        DefaultVolume=.65, MinDistance=60, MaxDistance=260, MaxRoomReach=730, LeakDistance=155,
         RoomFillFraction=.48, RoomExtraRange=100, LegacyMinDistance=14, LegacyMaxDistance=115,
         TrackGapSeconds=.6, StartLeadSeconds=.35, EndFadeSeconds=.35,
         AdjacentVolume=.36, AdjacentLow=-1.5, AdjacentMid=-13, AdjacentHigh=-29},

@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.26
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.27
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.26 | config="..tostring(config.Version))
-if config.Version~="v1.1.26" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.27 | config="..tostring(config.Version))
+if config.Version~="v1.1.27" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -53,7 +53,7 @@ local drops={}
 local guideData,attendanceData,guideShow,guideMarker,guideRefresh
 local monetizationData
 local colors={Bg=Color3.fromRGB(29,27,39),Surface=Color3.fromRGB(44,41,56),
-    Accent=Color3.fromRGB(251,191,65),Ink=Color3.fromRGB(245,241,237),Muted=Color3.fromRGB(188,184,199),
+    Accent=Color3.fromRGB(251,191,65),Ink=Color3.fromRGB(255,255,200),Muted=Color3.fromRGB(188,184,199),
     Green=Color3.fromRGB(106,225,145),Red=Color3.fromRGB(255,126,124)}
 
 local function make(class,parent,props)
@@ -170,13 +170,47 @@ if fallback then
 end
 if hidden>0 then print("[WCE Startup] Suppressed "..hidden.." stale WCE HUD(s).") end
 end
-playerGui.ChildAdded:Connect(function(child)
-    if child~=gui and template.isRuntimeHUD(child) then
-        local count=template.suppressDuplicates(playerGui,gui)
-        if count>0 then print("[WCE Startup] Suppressed a late WCE HUD copy.") end
-        task.defer(function() template.suppressDuplicates(playerGui,gui) end)
+-- Preserve the builder's authored wallet even when a late StarterGui copy
+-- loses the bootstrap race. Keep the same live Cash/Earnings references.
+do
+    local applied=setmetatable({},{__mode="k"})
+    local scheduled=setmetatable({},{__mode="k"})
+    local function adopt(child,force)
+        if gui:GetAttribute("WCE_FallbackHUD")~=true or child==gui or child.Name~="WorstConventionEver" or child.Parent~=playerGui then return end
+        if applied[child] and not force then return end
+        local ok,result=pcall(template.copyWalletStyle,child,gui)
+        if ok and result then
+            if not applied[child] then print("[WCE HUD] Adopted authored wallet styling from late StarterGui copy.") end
+            applied[child]=true
+        elseif not ok then warn("[WCE HUD] Wallet styling recovery: "..tostring(result)) end
     end
-end)
+    playerGui.ChildAdded:Connect(function(child)
+        if child~=gui and template.isRuntimeHUD(child) then
+            adopt(child,false)
+            local count=template.suppressDuplicates(playerGui,gui)
+            if count>0 then print("[WCE Startup] Suppressed a late WCE HUD copy.") end
+            task.defer(function() template.suppressDuplicates(playerGui,gui) end)
+            -- Allow the child visual decorators to finish replicating.
+            task.delay(1,function() adopt(child,true) end)
+        end
+    end)
+    playerGui.DescendantAdded:Connect(function(child)
+        if gui:GetAttribute("WCE_FallbackHUD")~=true then return end
+        local authored=child:FindFirstAncestor("WorstConventionEver")
+        if authored and authored.Parent==playerGui and not scheduled[authored] then
+            scheduled[authored]=true
+            task.delay(.25,function() scheduled[authored]=nil adopt(authored,true) end)
+        end
+    end)
+    -- Also cover a copy that arrived between claimRuntime and event wiring.
+    task.spawn(function()
+        for _=1,20 do
+            if gui.Parent~=playerGui or gui:GetAttribute("WCE_FallbackHUD")~=true then return end
+            for _,child in ipairs(playerGui:GetChildren()) do adopt(child,false) end
+            task.wait(.5)
+        end
+    end)
+end
 local dock=gui:WaitForChild("Dock")
 local hud=dock:WaitForChild("HUD")
 local arrow=dock:WaitForChild("CollapseArrow")
@@ -406,8 +440,9 @@ local function updateClock(hour)
 end
 local function fitPanel()
     if current=="Inventory" then
-        panel.AnchorPoint=Vector2.new(.5,0) panel.Position=UDim2.new(.5,0,0,8)
-        panel.Size=UDim2.new(.95,0,1,-112) panelLimit.MaxSize=Vector2.new(920,720)
+        local reserved=math.ceil((config.Hotbar.SlotSize or 72)*(config.Hotbar.SelectedScale or 1.16))+10
+        panel.AnchorPoint=Vector2.new(.5,1) panel.Position=UDim2.new(.5,0,1,-reserved)
+        panel.Size=UDim2.new(.95,0,1,-reserved-8) panelLimit.MaxSize=Vector2.new(920,720)
         panel.BackgroundTransparency=0
     elseif current=="Booth" then
         if gui.AbsoluteSize.X>=730 then
@@ -779,7 +814,7 @@ local function refreshRig()
         local text=view.Rig and ("Rig: "..view.Rig..(left>0 and (" · "..left.."s") or " ↔")) or "Rig —"
         if view.RigButton.Text~=text then view.RigButton.Text=text end
     end
-    view.RigButton.Visible=not panel.Visible
+    view.RigButton.Visible=true
 end
 view.RigButton=footer:WaitForChild("Rig")
 view.RigButton.Activated:Connect(function()
@@ -1052,7 +1087,19 @@ render=function()
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
     for _,child in ipairs(actions:GetChildren()) do child:Destroy() end
-    content.Size=UDim2.new(1,0,1,-48)
+    local inventory=current=="Inventory"
+    local top=inventory and 30 or 48
+    local panelPad=panel:FindFirstChildWhichIsA("UIPadding")
+    if panelPad then
+        panelPad.PaddingTop=UDim.new(0,inventory and 5 or 12)
+        panelPad.PaddingBottom=UDim.new(0,inventory and 5 or 12)
+    end
+    header.Size=UDim2.new(1,-44,0,inventory and 25 or 40)
+    header.TextSize=inventory and 18 or 21
+    close.Size=UDim2.fromOffset(inventory and 29 or 42,inventory and 25 or 40)
+    close.TextSize=inventory and 19 or 25
+    content.Position=UDim2.fromOffset(0,top)
+    content.Size=UDim2.new(1,0,1,-top)
     restockButtons={}
     if current=="Inventory" then
         header.Text="Inventory"
@@ -1967,11 +2014,21 @@ travelButton.Activated:Connect(function()
 end)
 do
     local function toggleMenu(kind,source)
-        if kind~="Inventory" and kind~="Settings" then return end
-        if kind=="Inventory" and not loaded then notice("Your account is loading.") return end
+        if kind~="Inventory" and kind~="Settings" and kind~="Trade" and kind~="RobuxShop" then return end
+        if kind~="Settings" and not loaded then notice("Your account is loading.") return end
         if activeRound then notice("Finish your demonstration first.") return end
         local ok,err=pcall(function()
-            if current==kind and panel.Visible then closePanel() else open(kind,{}) end
+            if kind=="Trade" then
+                if panel.Visible and (current=="Offer" or current=="Trade") then closePanel()
+                elseif pendingOffer then open("Trade",pendingOffer)
+                elseif state.PeerEnabled then
+                    selectedBuyer=nil draft={Give={Cash="0",Items={}},Want={Cash="0",Items={}}} open("Offer",{})
+                else notice("Player trading is not available right now.") end
+            elseif current==kind and panel.Visible then closePanel()
+            else
+                open(kind,{})
+                if kind=="RobuxShop" then remote:FireServer("Monetization","Open") end
+            end
         end)
         if not ok then
             warn("[WCE Menu] "..kind.." failed via "..source..": "..tostring(err))
@@ -2004,19 +2061,24 @@ do
         end
         task.delay(12,function()
             if not binder.isBound() then
-                warn("[WCE Menu] Authored topbar missing; inventory remains accessible from the hub and I. Check StarterGui.WCE_Topbar and reconnect Rojo.")
+                warn("[WCE Menu] Authored controls missing; check StarterGui.WCE_Topbar and WCE_InventoryDock. Hub and I remain available.")
             end
         end)
     end)
-    local oldPanelPos,oldPanelSize=panelsButton.Position,panelsButton.Size
-    local oldBusinessPos,oldBusinessSize=businessButton.Position,businessButton.Size
+    local function equalRow(buttons)
+        local n=#buttons
+        for i,b in ipairs(buttons) do
+            b.Position=UDim2.new((i-1)/n,2,0,0)
+            b.Size=UDim2.new(1/n,-4,1,0)
+        end
+    end
     local function topbar()
         local ready=playerGui:GetAttribute("WCE_TopbarInventory")==true
         inventoryButton.Visible=not ready
-        panelsButton.Position=ready and UDim2.new(0,2,0,0) or oldPanelPos
-        panelsButton.Size=ready and UDim2.new(.5,-4,1,0) or oldPanelSize
-        businessButton.Position=ready and UDim2.new(.5,2,0,0) or oldBusinessPos
-        businessButton.Size=ready and UDim2.new(.5,-4,1,0) or oldBusinessSize
+        equalRow(ready and {panelsButton,businessButton} or {inventoryButton,panelsButton,businessButton})
+        equalRow(guideButton.Visible and {guideButton,attendanceButton} or {attendanceButton})
+        equalRow({travelButton,view.RigButton})
+        for _,r in ipairs({menuRow,links,footer}) do r.Size=UDim2.new(1,0,0,34) end
     end
     playerGui:GetAttributeChangedSignal("WCE_TopbarInventory"):Connect(topbar)
     topbar()

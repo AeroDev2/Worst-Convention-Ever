@@ -14,6 +14,10 @@ function W.hud()
     print("[WCE HUD] Editable layout: "..gui:GetFullName())
     return gui
 end
+function W.ceilingLights(root,source)
+    assertEdit()
+    return require(script.Parent.CeilingLights).replace(Config.CeilingLights,root,source)
+end
 function W.combatAnimations()
     assertEdit()
     return require(script.Parent.PunchAnimations).setup()

@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.26
+-- Worst Convention Ever | bootstrap v1.1.27
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.26 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.26" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.27 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.27" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -619,6 +619,11 @@ task.spawn(function()
     end
 end)
 print("[WCE] " .. Config.Version .. " started. Persistent profiles: " .. tostring(ctx.profiles.persistent))
+-- Lights are independent of account bootstrap and never replace map assets during Play.
+task.defer(function()
+    local ok,err=pcall(function() require(script.Parent.CeilingLights).start(Config.CeilingLights) end)
+    if not ok then U.warn("Ceiling light cycle: "..tostring(err)) end
+end)
 -- Studio best-effort background recovery is intentionally after bootstrap.
 local previewsOK,previewsErr=pcall(function() require(script.Parent.InventoryPreviews).start(ctx) end)
 if not previewsOK then U.warn("Inventory preview startup: "..tostring(previewsErr)) end

@@ -1,93 +1,111 @@
--- v1.1.26 | Bind the authored topbar to the persistent client controller.
--- No spawn-sensitive BindableEvent in PlayerGui, no server request to open menus.
+-- v1.1.27 | Author-owned top-left utility controls and hotbar-adjacent inventory.
 local M={}
 function M.bind(parent,guiService,uis,cas,onMenu)
-    local gui,row,bag,settings,dot
-    local guiConnections={}
+    local active={}
     local suppressed=setmetatable({},{__mode="k"})
-    local binding={}
-    local function disconnect()
-        for _,c in ipairs(guiConnections) do c:Disconnect() end
-        guiConnections={}
-        gui,row,bag,settings,dot=nil,nil,nil,nil,nil
-        parent:SetAttribute("WCE_TopbarInventory",false)
+    local function disconnect(key)
+        local old=active[key]
+        if old then for _,c in ipairs(old.Connections) do c:Disconnect() end end
+        active[key]=nil
     end
-    local function controls(candidate)
-        if not candidate or candidate.Name~="WCE_Topbar" or not candidate:IsA("ScreenGui") then return end
-        local r=candidate:FindFirstChild("Row")
-        local b=r and r:FindFirstChild("Inventory")
-        local s=r and r:FindFirstChild("Settings")
-        if r and r:IsA("GuiObject") and b and b:IsA("GuiButton") and s and s:IsA("GuiButton") then
-            return r,b,s
+    local function controls(key,candidate)
+        if not candidate or candidate.Name~=key or not candidate:IsA("ScreenGui") then return end
+        local row=candidate:FindFirstChild("Row")
+        if not row or not row:IsA("GuiObject") then return end
+        local names=key=="WCE_Topbar" and {"Settings","Trade","RobuxShop"} or {"Inventory"}
+        local buttons={}
+        for _,name in ipairs(names) do
+            local b=row:FindFirstChild(name)
+            if not b or not b:IsA("GuiButton") then return end
+            buttons[name]=b
         end
+        return row,buttons
     end
     local function fit()
-        if not gui or gui.Parent~=parent then return end
-        local inset=guiService.TopbarInset
-        local w,h=inset.Max.X-inset.Min.X,inset.Max.Y-inset.Min.Y
-        -- The authored right-aligned buttons retain their Studio positions.
-        row.Visible=w>=40 and h>=30
-        bag.Visible=w>=85
-        parent:SetAttribute("WCE_TopbarInventory",gui.Enabled and row.Visible and bag.Visible)
-        if dot then dot.Visible=parent:GetAttribute("WCE_TradeOffer")==true end
+        local top=active.WCE_Topbar
+        if top then
+            local inset=guiService.TopbarInset
+            local w,h=inset.Max.X-inset.Min.X,inset.Max.Y-inset.Min.Y
+            top.Row.Visible=w>=40 and h>=30
+            top.Buttons.Settings.Visible=w>=40
+            top.Buttons.Trade.Visible=w>=80
+            top.Buttons.RobuxShop.Visible=w>=120
+            local dot=top.Buttons.Trade:FindFirstChild("OfferDot")
+            if dot and dot:IsA("GuiObject") then dot.Visible=parent:GetAttribute("WCE_TradeOffer")==true end
+            local legacy=top.Row:FindFirstChild("Inventory")
+            if legacy and legacy:IsA("GuiObject") then legacy.Visible=false end
+        end
+        local dock=active.WCE_InventoryDock
+        local ready=false
+        if dock then
+            local width=parent:GetAttribute("WCE_HotbarWidth") or 0
+            local visible=math.max(0,width)
+            local b=dock.Buttons.Inventory
+            dock.Row.AnchorPoint=Vector2.new(visible>0 and 1 or .5,1)
+            dock.Row.Position=UDim2.new(.5,visible>0 and -visible/2-5 or 0,1,-5)
+            ready=dock.Gui.Enabled and dock.Row.Visible and b.Visible
+        end
+        parent:SetAttribute("WCE_TopbarInventory",ready)
+        parent:SetAttribute("WCE_UtilityIcons",top~=nil and top.Gui.Enabled and top.Row.Visible and top.Buttons.RobuxShop.Visible)
     end
-    local function scan()
-        local r,b,s=controls(gui)
-        if not r or gui.Parent~=parent or r~=row or b~=bag or s~=settings then
-            disconnect()
+    local function scanOne(key)
+        local old=active[key]
+        local row,buttons
+        if old then row,buttons=controls(key,old.Gui) end
+        local changed=not row or old.Gui.Parent~=parent or old.Row~=row
+        if not changed then
+            for name,b in pairs(buttons) do if old.Buttons[name]~=b then changed=true break end end
+        end
+        if changed then
+            disconnect(key)
             for _,candidate in ipairs(parent:GetChildren()) do
-                local cr,cb,cs=controls(candidate)
-                if cr then
-                    gui,row,bag,settings=candidate,cr,cb,cs
-                    dot=bag:FindFirstChild("OfferDot")
-                    if dot and not dot:IsA("GuiObject") then dot=nil end
-                    gui.ResetOnSpawn=false
-                    if suppressed[gui]~=nil then gui.Enabled=suppressed[gui] suppressed[gui]=nil end
-                    table.insert(guiConnections,bag.Activated:Connect(function() onMenu("Inventory","topbar") end))
-                    table.insert(guiConnections,settings.Activated:Connect(function() onMenu("Settings","topbar") end))
-                    table.insert(guiConnections,gui:GetPropertyChangedSignal("Enabled"):Connect(fit))
-                    table.insert(guiConnections,gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
-                    print("[WCE Menu] Bound authored StarterGui topbar: "..gui.Name)
+                local r,bs=controls(key,candidate)
+                if r then
+                    local rec={Gui=candidate,Row=r,Buttons=bs,Connections={}}
+                    active[key]=rec
+                    candidate.ResetOnSpawn=false
+                    if suppressed[candidate]~=nil then candidate.Enabled=suppressed[candidate] suppressed[candidate]=nil end
+                    for name,b in pairs(bs) do
+                        local kind=name
+                        table.insert(rec.Connections,b.Activated:Connect(function()
+                            onMenu(kind,key=="WCE_Topbar" and "topbar" or "toolbar")
+                        end))
+                    end
+                    table.insert(rec.Connections,candidate:GetPropertyChangedSignal("Enabled"):Connect(fit))
+                    table.insert(rec.Connections,candidate:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+                    print("[WCE Menu] Bound authored "..key)
                     break
                 end
             end
         end
-        -- Ignore obsolete runtime topbars and late duplicate copies.
-        for _,other in ipairs(parent:GetChildren()) do
-            if other~=gui and other.Name=="WCE_Topbar" and other:IsA("ScreenGui") then
-                if suppressed[other]==nil then suppressed[other]=other.Enabled end
-                other.Enabled=false
+        local rec=active[key]
+        for _,candidate in ipairs(parent:GetChildren()) do
+            if candidate.Name==key and candidate:IsA("ScreenGui") and (not rec or candidate~=rec.Gui) then
+                if suppressed[candidate]==nil then suppressed[candidate]=candidate.Enabled end
+                candidate.Enabled=false
             end
         end
-        fit()
     end
+    local function scan() scanOne("WCE_Topbar") scanOne("WCE_InventoryDock") fit() end
     local pending=false
     local function schedule()
         if pending then return end
-        pending=true
-        task.defer(function() pending=false scan() end)
+        pending=true task.defer(function() pending=false scan() end)
     end
-    parent.ChildAdded:Connect(schedule)
-    parent.ChildRemoved:Connect(schedule)
-    -- A ScreenGui can arrive before its descendants during startup.
-    parent.DescendantAdded:Connect(function(obj)
-        if obj.Name=="Row" or obj.Name=="Inventory" or obj.Name=="Settings" then schedule() end
-    end)
-    parent.DescendantRemoving:Connect(function(obj)
-        if obj==row or obj==bag or obj==settings then schedule() end
-    end)
+    parent.ChildAdded:Connect(schedule) parent.ChildRemoved:Connect(schedule)
+    local names={Row=true,Inventory=true,Settings=true,Trade=true,RobuxShop=true,OfferDot=true}
+    parent.DescendantAdded:Connect(function(o) if names[o.Name] then schedule() end end)
+    parent.DescendantRemoving:Connect(function(o) if names[o.Name] then schedule() end end)
     guiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
     parent:GetAttributeChangedSignal("WCE_TradeOffer"):Connect(fit)
+    parent:GetAttributeChangedSignal("WCE_HotbarWidth"):Connect(fit)
     scan()
-    -- I is also a Roblox camera shortcut. Bind above camera/high-priority
-    -- actions, but never steal text entry or the native settings menu.
     cas:BindActionAtPriority("WCE_InventoryToggle",function(_,inputState)
         if uis:GetFocusedTextBox() or guiService.MenuIsOpen then return Enum.ContextActionResult.Pass end
         if inputState==Enum.UserInputState.Begin then onMenu("Inventory","keyboard") end
         return Enum.ContextActionResult.Sink
     end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.I)
-    function binding.isBound() return gui~=nil and gui.Parent==parent end
     print("[WCE Menu] Inventory keyboard shortcut bound.")
-    return binding
+    return {isBound=function() return active.WCE_Topbar~=nil and active.WCE_InventoryDock~=nil end}
 end
 return M

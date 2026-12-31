@@ -18,25 +18,30 @@ local function create(class,parent,props)
     o.Parent=parent
     return o
 end
-local Ink=Color3.fromRGB(245,241,237)
+local Ink=Color3.fromRGB(255,255,200)
 local Accent=Color3.fromRGB(251,191,65)
 local Muted=Color3.fromRGB(188,184,199)
 local gui=create("ScreenGui",guiParent,{Name="WCE_Hotbar",ResetOnSpawn=false,DisplayOrder=10,
     IgnoreGuiInset=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,Enabled=false})
-local width,height=cfg.SlotWidth or 84,cfg.SlotHeight or 76
+local width=cfg.SlotSize or 72
+local height=width
+local expanded=math.ceil(width*(cfg.SelectedScale or 1.16))
+local gutter=math.ceil((expanded-width)/2)+2
+local rowHeight=expanded+3
 local bar=create("ScrollingFrame",gui,{Name="Slots",AnchorPoint=Vector2.new(.5,1),
-    Position=UDim2.new(.5,0,1,-8),Size=UDim2.fromOffset(width,height+4),
+    Position=UDim2.new(.5,0,1,-5),Size=UDim2.fromOffset(width+2*gutter,rowHeight),
     BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,0),
     ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2,
     ScrollBarImageColor3=Muted,ClipsDescendants=true})
 local layout=create("UIListLayout",bar,{FillDirection=Enum.FillDirection.Horizontal,
-    SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),VerticalAlignment=Enum.VerticalAlignment.Top})
+    SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,5),VerticalAlignment=Enum.VerticalAlignment.Bottom})
+create("UIPadding",bar,{PaddingLeft=UDim.new(0,gutter),PaddingRight=UDim.new(0,gutter),PaddingBottom=UDim.new(0,3)})
 local dragTarget=create("TextLabel",gui,{Name="DragTarget",AnchorPoint=Vector2.new(.5,1),
-    Position=UDim2.new(.5,0,1,-height-12),Size=UDim2.fromOffset(240,22),
+    Position=UDim2.new(.5,0,1,-rowHeight-6),Size=UDim2.fromOffset(240,22),
     Text="Release over toolbar to add",BackgroundColor3=Color3.fromRGB(44,41,56),BackgroundTransparency=.1,
     TextColor3=Accent,TextSize=13,Font=Enum.Font.GothamMedium,Visible=false})
 local tip=create("TextLabel",gui,{Name="ToolName",AnchorPoint=Vector2.new(.5,1),
-    Position=UDim2.new(.5,0,1,-height-14),Size=UDim2.new(.92,0,0,20),
+    Position=UDim2.new(.5,0,1,-rowHeight-8),Size=UDim2.new(.92,0,0,20),
     BackgroundTransparency=1,TextColor3=Ink,TextStrokeTransparency=.25,TextSize=13,
     Font=Enum.Font.GothamMedium,TextTruncate=Enum.TextTruncate.AtEnd,Visible=false})
 local ordered,slots={},{}
@@ -52,22 +57,27 @@ end
 local function blocked()
     return guiParent:GetAttribute("WCE_HotbarBlocked")==true
 end
+local shownWidth=0
 local function refreshVisibility()
     gui.Enabled=customReady and (#ordered>0 or guiParent:GetAttribute("WCE_InventoryDragging")==true) and not blocked()
+    guiParent:SetAttribute("WCE_HotbarWidth",gui.Enabled and shownWidth or 0)
     if not gui.Enabled then tip.Visible=false hovered=nil end
 end
 local function sizeBar()
-    local content=math.max(guiParent:GetAttribute("WCE_InventoryDragging")==true and width or 0,#ordered*width+math.max(0,#ordered-1)*5)
-    local available=math.max(width,gui.AbsoluteSize.X-22)
+    local content=math.max(guiParent:GetAttribute("WCE_InventoryDragging")==true and width or 0,#ordered*width+math.max(0,#ordered-1)*5)+2*gutter
+    -- Reserve space on both sides for the adjacent authored inventory button.
+    local available=math.max(width+2*gutter,gui.AbsoluteSize.X-110)
     local w=math.min(content,available)
-    bar.Size=UDim2.fromOffset(math.max(1,w),height+4)
-    bar.CanvasSize=UDim2.fromOffset(content,height+4)
+    shownWidth=w
+    bar.Size=UDim2.fromOffset(math.max(1,w),rowHeight)
+    bar.CanvasSize=UDim2.fromOffset(content,rowHeight)
     bar.ScrollingEnabled=content>w
     bar.ScrollBarThickness=content>w and 3 or 0
     local dragging=guiParent:GetAttribute("WCE_InventoryDragging")==true
     dragTarget.Visible=dragging
     bar.BackgroundTransparency=dragging and .45 or 1
     bar.BackgroundColor3=Color3.fromRGB(44,41,56)
+    if gui.Enabled then guiParent:SetAttribute("WCE_HotbarWidth",shownWidth) end
 end
 local function disconnect(list)
     for _,c in ipairs(list) do c:Disconnect() end
@@ -94,28 +104,33 @@ local function removeSlot(tool)
     if not slot then return end
     disconnect(slot.Connections)
     if hovered==tool then hovered=nil tip.Visible=false end
-    slot.Button:Destroy() slots[tool]=nil
+    slot.Holder:Destroy() slots[tool]=nil
 end
 local function buildSlot(tool)
-    local b=create("TextButton",bar,{Size=UDim2.fromOffset(width,height),Text="",
+    -- Layout uses a fixed square holder. The selected child grows above
+    -- it and across the padding without changing any neighboring positions.
+    local holder=create("Frame",bar,{Size=UDim2.fromOffset(width,height),BackgroundTransparency=1,ClipsDescendants=false})
+    local b=create("TextButton",holder,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,1),Size=UDim2.fromOffset(width,height),Text="",
         BackgroundColor3=Color3.fromRGB(31,29,42),BackgroundTransparency=.13,
         AutoButtonColor=true,BorderSizePixel=0,Active=true,Selectable=true})
     create("UICorner",b,{CornerRadius=UDim.new(0,8)})
     local stroke=create("UIStroke",b,{Color=Muted,Thickness=1,Transparency=.55})
-    local viewport=create("ViewportFrame",b,{Name="Item",Position=UDim2.fromOffset(3,2),Size=UDim2.new(1,-6,1,-24),
+    local viewport=create("ViewportFrame",b,{Name="Item",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-21),
         BackgroundTransparency=1,Ambient=Color3.fromRGB(205,205,205),LightColor=Color3.fromRGB(255,244,230),
         LightDirection=V(-1,-1,-1),Active=false})
     local number=create("TextLabel",b,{Position=UDim2.fromOffset(5,3),Size=UDim2.fromOffset(16,16),BackgroundTransparency=1,
-        Text="",TextColor3=Muted,Font=Enum.Font.GothamBold,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3})
+        Text="",TextColor3=Ink,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3})
+    create("UIStroke",number,{Color=Color3.fromRGB(15,13,20),Thickness=1.5,Transparency=0})
     local name=create("TextLabel",b,{Position=UDim2.new(0,4,1,-23),Size=UDim2.new(1,-8,0,21),BackgroundTransparency=1,
-        Text=tool.Name,TextColor3=Ink,TextSize=11,Font=Enum.Font.GothamMedium,TextWrapped=true,TextScaled=true})
+        Text=tool.Name,TextColor3=Ink,TextSize=11,Font=Enum.Font.GothamMedium,TextWrapped=true,TextScaled=true,ZIndex=2})
     create("UITextSizeConstraint",name,{MinTextSize=8,MaxTextSize=11})
-    local slot={Button=b,Stroke=stroke,Number=number,Name=name,View=viewport,Connections={}}
+    create("UIStroke",name,{Color=Color3.fromRGB(15,13,20),Thickness=1.2,Transparency=.1})
+    local slot={Holder=holder,Button=b,Stroke=stroke,Number=number,Name=name,View=viewport,Connections={}}
     slots[tool]=slot
     local function artwork()
         viewport:ClearAllChildren() viewport.CurrentCamera=nil
-        name.Position=UDim2.new(0,4,1,-26) name.Size=UDim2.new(1,-8,0,24)
-        local shown=Preview.draw(tool,viewport,width-6,height-28)
+        name.Position=UDim2.new(0,4,1,-21) name.Size=UDim2.new(1,-8,0,19)
+        local shown=Preview.draw(tool,viewport,width-4,height-21)
         if not shown then
             name.Position=UDim2.fromOffset(5,17) name.Size=UDim2.new(1,-10,1,-21)
         end
@@ -165,13 +180,15 @@ local function reconcile()
     end
     for i,tool in ipairs(ordered) do
         local slot=slots[tool]
-        slot.Button.LayoutOrder=i
+        slot.Holder.LayoutOrder=i
         slot.Number.Text=i<=10 and tostring(i%10) or ""
         local equipped=tool.Parent==character
         slot.Stroke.Color=equipped and Accent or Muted
         slot.Stroke.Transparency=equipped and 0 or .55
         slot.Stroke.Thickness=equipped and 2 or 1
         slot.Button.BackgroundTransparency=equipped and .02 or .13
+        slot.Holder.ZIndex=equipped and 5 or 1
+        slot.Button.Size=UDim2.fromOffset(equipped and expanded or width,equipped and expanded or height)
     end
     sizeBar() refreshVisibility()
 end
@@ -184,7 +201,7 @@ local function schedule()
         local ok,err=pcall(reconcile)
         if not ok then
             if not failed then warn("[WCE Hotbar] Restoring native inventory: "..tostring(err)) end
-            failed=true customReady=false gui.Enabled=false core(true)
+            failed=true customReady=false gui.Enabled=false guiParent:SetAttribute("WCE_HotbarWidth",0) core(true)
         elseif not customReady and not failed then
             if core(false) then customReady=true refreshVisibility() end
         end
@@ -242,5 +259,6 @@ script.Destroying:Connect(function()
     disconnect(connections) disconnect(characterConnections) disconnect(backpackConnections)
     for tool in pairs(slots) do removeSlot(tool) end
     if customReady then core(true) end
+    guiParent:SetAttribute("WCE_HotbarWidth",0)
     gui:Destroy()
 end)

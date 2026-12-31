@@ -395,6 +395,10 @@
         "InventoryPreviews": {
           "$path": "src/server/InventoryPreviews.lua",
           "$ignoreUnknownInstances": true
+        },
+        "CeilingLights": {
+          "$path": "src/server/CeilingLights.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -467,6 +471,10 @@
       "$ignoreUnknownInstances": true,
       "WCE_Topbar": {
         "$path": "src/ui/WCE_Topbar.rbxmx",
+        "$ignoreUnknownInstances": true
+      },
+      "WCE_InventoryDock": {
+        "$path": "src/ui/WCE_InventoryDock.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }
