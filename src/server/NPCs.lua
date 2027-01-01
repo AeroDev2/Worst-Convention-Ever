@@ -21,8 +21,18 @@ function NPCs.new(ctx)
     end)
     return self
 end
-function NPCs:register(model,fixed,role)
-    if not model:IsA("Model") or self.byModel[model] or #self.records>=self.ctx.config.Booth.MaxNPCs then return nil end
+function NPCs:population()
+    local count=0
+    for _,r in ipairs(self.records) do if not r.PanelExtra then count+=1 end end
+    return count
+end
+function NPCs:register(model,fixed,role,panelExtra)
+    local cap=self.ctx.config.Booth.MaxNPCs
+    if not model:IsA("Model") or self.byModel[model] then return nil end
+    if panelExtra then
+        local reserve=self.ctx.config.Panel.SpawnReserve or 16
+        if #self.records-self:population()>=reserve or #self.records>=cap+reserve then return nil end
+    elseif self:population()>=cap then return nil end
     local hum=model:FindFirstChildOfClass("Humanoid")
     local root=U.part(model,"HumanoidRootPart")
     if not hum or not root then return nil end
@@ -32,7 +42,7 @@ function NPCs:register(model,fixed,role)
     self.Registered=(self.Registered or 0)+1
     local premium=booth.NPCPremiumEvery and self.Registered%booth.NPCPremiumEvery==0
     local cap=premium and booth.NPCPremiumBudget or booth.NPCBudget
-    local r={Model=model,Hum=hum,Root=root,Home=root.Position,Fixed=fixed,
+    local r={Model=model,Hum=hum,Root=root,Home=root.Position,Fixed=fixed,PanelExtra=panelExtra==true,
         Budget=cap,BudgetCap=cap,RechargeAt=os.clock()+self.ctx.config.Booth.RechargeSeconds,
         BuyAt=0,Wardrobe={},Owned={},LastPurchase={},LastBudgetAt=os.clock()}
     self.byModel[model]=r table.insert(self.records,r)

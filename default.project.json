@@ -240,6 +240,14 @@
           "$path": "src/server/NPCs.lua",
           "$ignoreUnknownInstances": true
         },
+        "PanelAudience": {
+          "$path": "src/server/PanelAudience.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "SpecialNPCs": {
+          "$path": "src/server/SpecialNPCs.lua",
+          "$ignoreUnknownInstances": true
+        },
         "Panels": {
           "$path": "src/server/Panels.lua",
           "$ignoreUnknownInstances": true

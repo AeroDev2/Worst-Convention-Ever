@@ -109,3 +109,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.21 Creator Store soundtrack](docs/v1.1.21.md) — eight licensed APM tracks preconfigured by ID, no audio upload, preserves earlier playlist entries and physical speaker locations.
 
 [v1.1.32 map and first-person hotfix](docs/v1.1.32.md) — shared menu close and cleanup, and physics-isolated first-person rendering.
+
+[v1.1.34 venue owner and panel audience reserve](docs/v1.1.34.md) — arrival-based seat filling, a separate suited special NPC, harmless fist bumps, temporary weapon inspections, projectile sidesteps, local dialogue and automatic respawn.

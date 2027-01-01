@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.33
+-- Worst Convention Ever | v1.1.34
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.33",
+    Version = "v1.1.34",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -170,7 +170,7 @@ local C = {
     Booth = {MaxListings=10, LargeRentalPrice=80, RestockDefaultQuantity=3, SignDistance=100, MaxVisiblePerPile=16, MaxPrice=1000, NPCPriceMultiplier=2, Tick=3, NPCPurchaseCooldown=28,
         NPCBudget=180, NPCPremiumBudget=320, NPCPremiumEvery=4, BudgetRecharge=15, RechargeSeconds=60, ShopperRadius=90, MaxNPCs=32},
     Panel = {Rounds=3, Steps=3, GatherSeconds=12, RevealSeconds=4, AnswerSeconds=24, FeedbackSeconds=1.25, AnswerGrace=0.35, MaxFailures=1,
-        Reward=45, StageRadius=22, AudienceRadius=35, AudienceCap=8, InviteRadius=100, IdleReserve=5, InviteRetry=5, HostCooldown=60,
+        Reward=45, StageRadius=22, AudienceRadius=35, AudienceCap=8, MinimumAudience=4, SpawnReserve=16, SpawnLifetime=180, InviteRadius=100, IdleReserve=5, InviteRetry=5, HostCooldown=60,
         RageSeconds=22, RageDamage=7, RageAttackCooldown=1.4, NPCWalkSpeed=12, NPCChaseSpeed=18,
         Topics={
             {Name="Advanced Hat Appreciation", Challenge="Fashion"},
@@ -182,6 +182,7 @@ local C = {
             {Name="Rage bait 101", Challenge="RageBait", Entertainment=true, Description="Teach the crowd how to start pointless disputes."},
         },
     },
+    SpecialNPCs = {VenueOwner={Enabled=true, RespawnSeconds=8, WalkSpeed=10, ObserveRadius=45, SpeakCooldown=7, InspectionSeconds=3}},
     Items = {
         stock_red_cap={Name="Red Roblox Cap",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockRedCap",AssetId=48474313,SellPrice=32,ShopPrice=32,DisplayLimit=2},
         stock_visor={Name="Roblox Visor",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockVisor",AssetId=2646473721,SellPrice=36,ShopPrice=36,DisplayLimit=2},

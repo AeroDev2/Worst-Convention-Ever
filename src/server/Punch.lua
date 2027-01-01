@@ -62,6 +62,9 @@ function P:findTarget(player,root,char)
     for _,record in ipairs(ctx.staff and ctx.staff.staff or {}) do
         add(record.Model,record.Hum,record.Root)
     end
+    for _,record in ipairs(ctx.specialNPCs and ctx.specialNPCs.records or {}) do
+        add(record.Model,record.Hum,record.Root)
+    end
     return P.selectTarget(root.Position,root.CFrame.LookVector,candidates,self.cfg,function(target)
         return U.isClear(root.Position,target.Root.Position,{char,target.Model})
     end)
@@ -81,10 +84,12 @@ function P:attack(player,r,tool)
             if not root then return end
             local target=self:findTarget(player,root,char)
             if not target then return end
+            if self.ctx.specialNPCs and self.ctx.specialNPCs:punchContact(target.Model,player,char) then return end
             local damage=target.Player and self.cfg.PlayerDamage or self.cfg.NPCDamage
             if target.Player and self.ctx.panels and self.ctx.panels:canPvP(char,target.Model) then damage=self.cfg.NPCDamage end
             local before=target.Hum.Health
             if damage>0 then target.Hum:TakeDamage(damage) end
+            if target.Hum.Health<before and self.ctx.specialNPCs then self.ctx.specialNPCs:observeFight(target.Model,char) end
             -- No forced stagger/velocity/knockdown. A nonlethal hit still
             -- gets a visible partial-weight reaction and positional thud.
             if target.Hum.Health>0 then self.anim:play(target.Model,"Hit") end

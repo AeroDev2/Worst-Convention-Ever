@@ -209,15 +209,17 @@ function P:trace(rec,delta)
         local hit=workspace:Raycast(rec.Position,delta,params)
         if not hit then return end
         local target=modelOf(hit.Instance)
-        if target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then
+        if target and self.ctx.specialNPCs and self.ctx.specialNPCs:dodge(target,rec.Character,rec.Velocity) then
+            excluded[#excluded+1]=target
+        elseif target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then
             -- Worn hats, long staffs and invisible accessory handles must
             -- not make meteors detonate above the actual body/floor.
             if rec.Kind~="Meteor" or hit.Instance.Parent==target and hit.Instance.Name~="HumanoidRootPart" then return hit,target end
             excluded[#excluded+1]=hit.Instance
-            continue
+        else
+            if hit.Instance==workspace.Terrain or hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then return hit,nil end
+            excluded[#excluded+1]=target or hit.Instance
         end
-        if hit.Instance==workspace.Terrain or hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then return hit,nil end
-        excluded[#excluded+1]=target or hit.Instance
     end
 end
 function P:tick(dt,now)

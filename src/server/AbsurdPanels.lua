@@ -112,6 +112,7 @@ local function message(self,panel,phase,prompt,seconds)
     local e=panel.Entertainment
     e.Phase=phase e.Ends=workspace:GetServerTimeNow()+seconds e.Text=prompt
     panel.Deadline=e.Ends
+    if (phase=="Fight" or phase=="Use" or phase=="Suction") and self.ctx.specialNPCs then self.ctx.specialNPCs:panelChaos(panel) end
     if panel.Host.Character==panel.Character and U.root(panel.Host) then
         self.ctx:send(panel.Host,"PanelRound",{Id=panel.Id,Topic=panel.Topic.Name,Round=1,Rounds=1,Failures=0,MaxFailures=0,
             Mode="Entertainment",Entertainment=true,Prompt=prompt,Deadline=e.Ends,NPCs=#e.Roster})

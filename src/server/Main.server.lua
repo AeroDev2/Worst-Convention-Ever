@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.33
+-- Worst Convention Ever | bootstrap v1.1.34
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.33 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.33" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.34 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.34" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -246,6 +246,10 @@ local travelOK,travel=pcall(function() return require(script.Parent.Travel).new(
 if travelOK then ctx.travel=travel else U.warn("Fast travel unavailable: "..tostring(travel)) end
 local punchOK,punch=pcall(function() return require(script.Parent.Punch).new(ctx) end)
 if punchOK then ctx.punch=punch else U.warn("Optional fist combat unavailable: "..tostring(punch)) end
+for _,entry in ipairs({{"panelAudience","PanelAudience"},{"specialNPCs","SpecialNPCs"}}) do
+    local ok,result=pcall(function() return require(script.Parent[entry[2]]).new(ctx) end)
+    if ok then ctx[entry[1]]=result else U.warn(entry[2].." unavailable: "..tostring(result)) end
+end
 function ctx.npcUse(rig,target,humanoid)
     if ctx.gear and ctx.gear:npcAttack(rig,target,humanoid) then return true end
     for id,count in pairs(rig.Owned) do

@@ -271,6 +271,10 @@ end
 function Panels:round(panel)
     if panel.Stage.Active~=panel then return end
     local c=self.ctx.config.Panel
+    if self.ctx.panelAudience then
+        local ok,err=pcall(self.ctx.panelAudience.ensure,self.ctx.panelAudience,panel)
+        if not ok then U.warn("Panel audience fallback: "..tostring(err)) end
+    end
     panel.Gathering=false panel.Round+=1
     if panel.Entertainment then
         local ok,err=pcall(Absurd.begin,self,panel)
@@ -353,6 +357,7 @@ function Panels:finish(panel,success,reason,quiet,setupError)
     end
     Challenge.clean(self,panel)
     local ctx,c=self.ctx,self.ctx.config
+    if not success and not cancelled and ctx.specialNPCs then ctx.specialNPCs:panelChaos(panel) end
     panel.Stage.Active=nil self.hosts[panel.Host]=nil
     self.cooldowns[panel.Host]=os.clock()+(setupError and 3 or c.Panel.HostCooldown)
     panel.Waiting=false panel.Gathering=false

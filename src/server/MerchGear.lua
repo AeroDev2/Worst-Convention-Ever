@@ -273,6 +273,59 @@ local function passiveTool(tool,hand)
     -- Do not parent to the live rig until the complete passive assembly exists.
     return model
 end
+-- Server-only temporary loan. The actual Tool is held in escrow while the
+-- owner displays harmless art; no inventory/permission/stock changes occur.
+function G:beginInspection(player,e,character,owner,vault)
+    local r=self.players[player]
+    local item=e and self.ctx.config.Items[e.Id]
+    local data=self.ctx.profiles:get(player)
+    if not r or not item or (item.GearKind~="Sword" and item.GearKind~="Polearm") or not data
+        or not Access.canUse(data,self.ctx.config,e.Id) or r.Tools[e.Id]~=e or e.Inspection
+        or player.Character~=character or e.Character~=character or e.Model.Parent~=character then return end
+    local tool=Art.tool(item.Template)
+    if not tool then return end
+    tool.Name=item.Name
+    local art=passiveTool(tool,U.part(owner,"RightHand") or U.part(owner,"Right Arm"))
+    if not art then tool:Destroy() return end
+    local enabled=e.Model.Enabled
+    e.Inspection=true
+    e.Model.Enabled=false
+    -- Unequip only the actual validated Tool, never another player's item.
+    e.Model.Parent=vault
+    art.Name="WCE_InspectionVisual" art.Parent=owner
+    pcall(function() U.part(owner,"HumanoidRootPart"):SetNetworkOwner(nil) end)
+    local visual={Model=art,Id=e.Id,Character=owner,NPC=true,Next=0}
+    -- Existing stock carrying clip raises the display prop into view. This
+    -- visual entry is never registered in gear.npcs and is never activated.
+    WeaponAnim.load(self.ctx,visual,item,owner:FindFirstChildOfClass("Humanoid"))
+    return art,enabled,visual
+end
+function G:clearInspectionArt(visual)
+    if visual then WeaponAnim.clear(visual) end
+end
+function G:inspectionCurrent(player,e,character,vault)
+    local r=self.players[player]
+    local data=self.ctx.profiles:get(player)
+    return r and data and player.Character==character and living(character) and r.Tools[e.Id]==e
+        and r.Selected[e.Id] and Access.canUse(data,self.ctx.config,e.Id) and e.Inspection and e.Model.Parent==vault
+end
+function G:returnInspection(player,e,character,vault,enabled)
+    local valid=self:inspectionCurrent(player,e,character,vault)
+    e.Inspection=nil
+    if e.Model.Parent~=vault then return false end
+    local backpack=player:FindFirstChildOfClass("Backpack")
+    if not valid or not backpack then
+        e.Model:Destroy() -- normal gear sync rebuilds a selected, authorized view if appropriate
+        return false
+    end
+    e.Model.Enabled=enabled
+    e.Model.Parent=backpack
+    local hum=living(character)
+    if hum and not character:FindFirstChildOfClass("Tool") then
+        pcall(function() hum:EquipTool(e.Model) end)
+    end
+    return true
+end
 function G:equip(r,id,character)
     local item=self.ctx.config.Items[id]
     local hum,root=living(character)
@@ -355,6 +408,7 @@ function G:take(p,id,carryOnly)
         local e=r.Tools[id]
         local hum=living(p.Character)
         if not e or not hum then r.Selected[id]=nil self:sync(p,d) self.ctx:state(p) return false end
+        if e.Inspection then self.ctx:notice(p,"The venue owner is admiring that weapon.") return false end
         if not carryOnly then
             if e.Model.Parent~=p.Character then hum:EquipTool(e.Model) end
             r.Tool=e
@@ -488,10 +542,11 @@ function G:canHit(target,player,character,intended,ambient)
     return n:actor(target)~=nil
 end
 function G:damage(target,hum,damage,player,character)
-    if damage<=0 then return false end
+    if damage<=0 or self.ctx.specialNPCs and self.ctx.specialNPCs:record(target) then return false end
     local before=hum.Health
     hum:TakeDamage(damage)
     if hum.Health>=before then return false end
+    if self.ctx.specialNPCs then self.ctx.specialNPCs:observeFight(target,character) end
     if hum.Health>0 then
         if self.ctx.punch then self.ctx.punch:react(target) end
         if player and character and player.Character==character and self.ctx.npcs then
@@ -641,7 +696,7 @@ end
 function G:use(r,npcTarget,ambient,aimPoint)
     if r.Player and self.ctx.jobs and self.ctx.jobs.shifts[r.Player] then return false end
     if r.Player and self.ctx.panels and self.ctx.panels:blocksEquipment(r.Player) then return false end
-    local e=r.Tool if not e then return false end
+    local e=r.Tool if not e or e.Inspection then return false end
     local character=e.Character
     local hum,root=living(character)
     if not hum or e.Model.Parent~=character or os.clock()<e.Next then return false end
@@ -653,6 +708,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if kind=="Potion" or kind=="Coil" or kind=="Toy" or kind=="Grenade" then
         local used,consumed=self.actions:use(r,e,item,hum,root,npcTarget,ambient,aimPoint)
         if not used then return false end
+        if kind=="Grenade" and r.Player and not ambient and self.ctx.specialNPCs then self.ctx.specialNPCs:observeWeapon(r.Player,character) end
         WeaponAnim.play(e)
         if consumed then
             owned[e.Id]-=1
@@ -722,6 +778,11 @@ function G:use(r,npcTarget,ambient,aimPoint)
         e.Next=os.clock()+spec.Cooldown
         WeaponAnim.play(e)
         Audio.play(self.ctx,"Laser",root,2)
+        -- Projectile tracing reports the observation only after establishing
+        -- whether the actual shot was aimed at the venue owner.
+        if r.Player and not ambient and self.ctx.specialNPCs then
+            self.ctx.specialNPCs:observeRanged(r.Player,character,from,aim,limit)
+        end
         return true
     end
     if kind=="Fish" then
@@ -733,13 +794,17 @@ function G:use(r,npcTarget,ambient,aimPoint)
         if r.Player then self.ctx:state(r.Player) end
         return true
     end
-    local hit
+    local hit,dodged
     if kind=="Gun" then
         local excluded={character}
         for _=1,24 do
             hit=cast(from,aim*limit,excluded)
-            if not hit or targetModel(hit.Instance) or hit.Instance==workspace.Terrain or hit.Instance.CanCollide then break end
-            excluded[#excluded+1]=hit.Instance hit=nil
+            if not hit then break end
+            local target=targetModel(hit.Instance)
+            if target and self.ctx.specialNPCs and self.ctx.specialNPCs:dodge(target,character,aim) then
+                excluded[#excluded+1]=target hit=nil dodged=true
+            elseif target or hit.Instance==workspace.Terrain or hit.Instance.CanCollide then break
+            else excluded[#excluded+1]=hit.Instance hit=nil end
         end
     else hit=cast(from,aim*limit,{character}) end
     local target=hit and targetModel(hit.Instance)
@@ -751,6 +816,9 @@ function G:use(r,npcTarget,ambient,aimPoint)
     end
     if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
+    local special=self.ctx.specialNPCs
+    if special and (kind=="Sword" or kind=="Polearm") and target and special:meleeContact(target,r.Player,character,e) then return true end
+    if special and r.Player and not ambient and not dodged and weapons[kind] then special:observeWeapon(r.Player,character) end
     local th,tr=living(target)
     if th and not self.ctx.hotel:anyRoomAt(tr.Position) and
         self:canHit(target,r.Player,character,npcTarget,ambient) then

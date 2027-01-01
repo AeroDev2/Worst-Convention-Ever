@@ -125,8 +125,13 @@ function G:positions()
 end
 function G:rootPosition(marker,model)
     if not self:markerAllowed(marker) then return nil end
-    local floor=G.surface(self.ctx,marker.Position,G.exclusions(self.ctx,{model}))
-    if not floor or (T.GroundOnly and math.abs(floor.Y-self.Reference)>T.GroundTolerance) then return nil end
+    return self:rootAt(marker.Position,model,marker,T.SpawnSpacing)
+end
+-- Panel seats and special actors use the same actual floor/clearance checks.
+function G:rootAt(position,model,marker,spacing)
+    local floor=G.surface(self.ctx,position,G.exclusions(self.ctx,{model,marker}))
+    if not floor or (T.GroundOnly and (self.Reference==nil or math.abs(floor.Y-self.Reference)>T.GroundTolerance)) then return nil end
+    spacing=spacing or T.SpawnSpacing
     local hum=U.part(model,"HumanoidRootPart")
     local humanoid=model:FindFirstChildOfClass("Humanoid")
     if not hum or not humanoid then return nil end
@@ -142,11 +147,16 @@ function G:rootPosition(marker,model)
     if self.nav.Policy:zoneAt(pos) or self.ctx.hotel:anyRoomAt(pos) then return nil end
     -- Never spawn another attendee on top of a character already there.
     for _,r in ipairs(self.ctx.npcs.records) do
-        if self.ctx.npcs:alive(r) and (r.Root.Position-pos).Magnitude<T.SpawnSpacing then return nil end
+        if self.ctx.npcs:alive(r) and (r.Root.Position-pos).Magnitude<spacing then return nil end
+    end
+    for _,group in ipairs({self.ctx.npcs.events or {},self.ctx.staff and self.ctx.staff.staff or {},self.ctx.specialNPCs and self.ctx.specialNPCs.records or {}}) do
+        for _,r in pairs(group) do
+            if r.Model~=model and r.Root and r.Hum and r.Hum.Health>0 and r.Model.Parent and (r.Root.Position-pos).Magnitude<spacing then return nil end
+        end
     end
     for _,p in ipairs(Players:GetPlayers()) do
         local root=U.root(p)
-        if root and (root.Position-pos).Magnitude<T.SpawnSpacing then return nil end
+        if root and (root.Position-pos).Magnitude<spacing then return nil end
     end
     local overlap=OverlapParams.new()
     overlap.FilterType=Enum.RaycastFilterType.Exclude

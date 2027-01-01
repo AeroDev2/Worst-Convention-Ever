@@ -2987,4 +2987,136 @@ assert(guest.Character.Root.Position.X==18 and guest.Character.Root.Position.Z==
 print("PASS: four real entertainment state machines, opt-in/cancel and conservation/cap, phase and PvP scope, original-character portal return")
 ''')
 
+# v1.1.34: test the real audience fallback and the independent special actor.
+load(r'''
+local t=10
+os.clock=function()return t end
+local function v(x,y,z)
+    return setmetatable({X=x,Y=y,Z=z},{
+        __index=function(a,k)
+            if k=="Magnitude" then return math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) end
+            if k=="Unit" then local n=math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) return v(a.X/n,a.Y/n,a.Z/n) end
+            if k=="Dot" then return function(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end end
+        end,
+        __add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end,
+        __sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end,
+        __mul=function(a,b)return v(a.X*b,a.Y*b,a.Z*b)end})
+end
+Vector3={new=v}
+local function cf(a)
+    local pos=a or v(0,0,0)
+    return setmetatable({Position=pos},{__index=function(a,k)
+        if k=="Rotation" then return cf() end
+        if k=="ToObjectSpace" then return function(a,b)return cf(b.Position-a.Position)end end
+    end,__mul=function(a,b)return cf(a.Position+b.Position)end})
+end
+CFrame={new=cf,lookAt=function(a,b)return cf(a)end}
+Color3={fromRGB=function(...)return {...}end}
+local function model(x)
+    local m={Parent=true,Head={},Hum={Health=100},Root={Position=v(x,3,0),CFrame=cf(v(x,3,0))}}
+    function m:FindFirstChildOfClass(k)return k=="Humanoid" and self.Hum end
+    function m:GetDescendants()return {}end
+    function m:GetPivot()return self.Root.CFrame end
+    function m:PivotTo(c)self.Root.Position=c.Position self.Root.CFrame=c end
+    function m:SetAttribute(k,val)self[k]=val end
+    function m:Destroy()self.Parent=nil self.Destroyed=true end
+    function m.Hum:MoveTo(p)self.Goal=p end
+    return m
+end
+local player={Character=model(1)}
+local players={GetPlayers=function()return {player}end}
+game={GetService=function(_,name)return name=="Players" and players or {}end}
+local U={part=function(m)return m and m.Root end,root=function(p)return p.Character.Root end,isDown=function(m)return m.Down end,
+    inside=function(_,p)return p.X<60 end,isClear=function()return true end,warn=function()end}
+local template={Clone=function()return model(0)end}
+local Actors={template=function()return template end,sanitize=function()end}
+local Anim={update=function()end,destroy=function()end}
+local Exact={}
+script={Parent={Util="Util",Actors="Actors",CrowdAnimation="Anim",ExactAssets="Exact"}}
+require=function(k)return ({Util=U,Actors=Actors,Anim=Anim,Exact=Exact})[k]end
+local A='''+module("PanelAudience")+r'''
+local S='''+module("SpecialNPCs")+r'''
+local ctx={runtime={},config={Panel={AudienceCap=8,MinimumAudience=4,SpawnReserve=16,SpawnLifetime=180}},hotel={anyRoomAt=function()return false end}}
+local roster={}
+ctx.npcs={records=roster,byModel={},alive=function(_,r)return r.Model.Parent and r.Hum.Health>0 end,
+    register=function(_,m,fixed,role,extra)
+        assert(extra==true and role=="Attendee")
+        if #roster>=5 then return end
+        local r={Model=m,Root=m.Root,Hum=m.Hum,PanelExtra=true}
+        roster[#roster+1]=r return r
+    end,
+    stop=function(_,r)r.Stopped=true end,
+    unregister=function(_,r)r.Unregistered=true return true end,
+    nav={registerAmbient=function()end}}
+ctx.soloCrowd={template=template,ground={rootAt=function(_,p)if p.X~=8 then return p end end}}
+local a=setmetatable({ctx=ctx,extras={}},A)
+local panel={Stage={Model={Name="Room1"},Room={},Audience={Position=v(0,3,0)},Seats={}},NPCs={}}
+panel.Stage.Active=panel
+for i=1,8 do panel.Stage.Seats[i]={Position=v(i*4,3,0),CFrame=cf(v(i*4,3,0))} end
+local real=model(4);local late=model(45)
+local arrived={Model=real,Hum=real.Hum,Root=real.Root,Seat=v(4,3,0),Panel=panel,PanelSeat=1}
+local delayed={Model=late,Hum=late.Hum,Root=late.Root,Seat=v(12,3,0),Panel=panel,PanelSeat=3}
+panel.NPCs[arrived]=true panel.NPCs[delayed]=true
+assert(a:ensure(panel)==4 and arrived.PanelArrived)
+assert(delayed.Panel==nil and delayed.Stopped and panel.Rejected[delayed] and not panel.NPCs[delayed])
+assert(#roster==3)
+local seats={} for r in pairs(panel.NPCs) do assert(not seats[r.PanelSeat]) seats[r.PanelSeat]=true end
+assert(not seats[2]) -- blocked physical seat
+assert(a:ensure(panel)==4 and #roster==3)
+local spare=roster[1];spare.Panel=nil
+a.extras[spare]=t-61 a:retire(t)
+assert(spare.Unregistered and spare.Model.Destroyed and not a.extras[spare])
+assert(roster[2].Model.Parent) -- active panel never retired
+panel.Stage.Active=nil assert(a:ensure(panel)==0)
+print("PASS: actual arrived-seat minimum, blocked seat, displaced late invitation, duplicate prevention, bounded extra lifetime and active panel safety")
+local m=model(0); local r={Model=m,Root=m.Root,Hum=m.Hum,SpeechAt={}}
+local rootResult=ctx.soloCrowd.ground
+rootResult.rootAt=function()return v(1,3,0)end
+local s=setmetatable({ctx=ctx,owner=r,records={r},byModel={[m]=r},cfg={InspectionSeconds=3,ObserveRadius=45,SpeakCooldown=7},ground=rootResult,
+    nav={stop=function()end,forget=function()end,Traffic={flatClear=function()return true end},Policy={}}},S)
+local lines={}
+function s:say(_,key,line)lines[#lines+1]=line return true end
+local punches=0
+ctx.punch={anim={play=function(_,actor,kind)assert(actor==m and kind=="Punch")punches=punches+1 end}}
+assert(s:punchContact(m,player,player.Character) and m.Hum.Health==100 and punches==1)
+assert(s:punchContact(m,player,player.Character) and punches==1)
+assert(lines[#lines]=="Thanks for the fist bump bro")
+local art={Destroy=function(self)self.Destroyed=true end}
+local escrow=0
+ctx.gear={beginInspection=function()escrow=escrow+1 return art,true,{}end,
+    clearInspectionArt=function()end,
+    returnInspection=function(_,p,e,char,vault,enabled)assert(p==player and char==player.Character and enabled)escrow=escrow-1 end}
+local entry={}
+t=15
+assert(s:meleeContact(m,player,player.Character,entry) and escrow==1 and s.loan)
+assert(s:meleeContact(m,player,player.Character,entry) and escrow==1)
+s:finishLoan() s:finishLoan()
+assert(escrow==0 and art.Destroyed and not s.loan)
+assert(s:dodge(m,player.Character,v(1,0,0)) and m.Hum.Goal and m.Hum.WalkSpeed==22)
+local previous=m.Hum.Goal
+s.nav.Traffic.flatClear=function()return false end t=18
+assert(s:dodge(m,player.Character,v(1,0,0)) and m.Hum.Goal==previous)
+ctx.npcs.byModel[late]=delayed
+s:observeFight(late,player.Character)
+assert(lines[#lines]=="Very realistic role play!")
+s:observeWeapon(player,player.Character)
+assert(lines[#lines]=="Amazing prop artists nowadays!")
+s:panelChaos(panel)
+assert(lines[#lines]=="Wow I wonder what that one was about")
+assert(not s:record(late) and not s:punchContact(late,player,player.Character))
+assert(not ctx.npcs.byModel[m])
+m.Hum.Health=0 assert(not s:record(m))
+print("PASS: independent owner registry, harmless fist bump rate limit, single loan and idempotent return, safe dodge and observation dialogue")
+''')
+
+# Verify the live integration points are mapped and use the owner registry rather
+# than granting ordinary gear or crowd membership to the venue owner.
+assert 'specialNPCs:punchContact' in (ROOT/'src/server/Punch.lua').read_text()
+assert 'specialNPCs:dodge' in (ROOT/'src/server/CombatProjectiles.lua').read_text()
+gear=(ROOT/'src/server/MerchGear.lua').read_text()
+assert 'e.Model.Parent=vault' in gear and 'e.Model.Parent=backpack' in gear
+assert 'r.Tools[e.Id]==e' in gear and 'Access.canUse(data,self.ctx.config,e.Id)' in gear
+assert 'self.ctx.panelAudience.ensure' in (ROOT/'src/server/Panels.lua').read_text()
+assert 'r.PanelExtra' in (ROOT/'src/server/SoloCrowd.lua').read_text()
+print("PASS: owner contact integration, real Tool escrow/authorization, and reserved attendance population")
 lib.lua_close(st)

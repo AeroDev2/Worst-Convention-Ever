@@ -58,13 +58,15 @@ function S:getTemplate()
     local authored=Actors.template("AmbientShopper")
     if authored and U.part(authored,"HumanoidRootPart") and authored:FindFirstChildOfClass("Humanoid") then return authored end
     if self.template then return self.template end
-    if self.retryAt and os.clock()<self.retryAt then return nil end
+    if self.templateLoading or self.retryAt and os.clock()<self.retryAt then return nil end
+    self.templateLoading=true
     local description=Instance.new("HumanoidDescription")
     description.TorsoColor=Color3.fromRGB(68,158,220)
     description.LeftLegColor=Color3.fromRGB(58,65,92)
     description.RightLegColor=description.LeftLegColor
     local ok,model=pcall(function() return Players:CreateHumanoidModelFromDescriptionAsync(description,Enum.HumanoidRigType.R6) end)
     description:Destroy()
+    self.templateLoading=false
     if ok and model then model.Archivable=true self.template=model return model end
     self.retryAt=os.clock()+60
     U.warn("Solo shopper fallback failed; supply an AmbientShopper rig for guaranteed population.")
@@ -89,7 +91,7 @@ function S:refresh()
     local desired=n==0 and 0 or (n<=self.cfg.FewPlayers and self.cfg.SoloMinShoppers or math.min(self.cfg.SoloMinShoppers,T.BusyServerShoppers))
     local mobile,generated=0,0
     for _,r in ipairs(self.ctx.npcs.records) do
-        if not r.Fixed and self.ctx.npcs:alive(r) then mobile+=1 end
+        if not r.Fixed and not r.PanelExtra and self.ctx.npcs:alive(r) then mobile+=1 end
     end
     for marker,r in pairs(self.generated) do
         if not self.ctx.npcs:alive(r) or not (r.SpawnMarker or marker):IsDescendantOf(workspace) then
@@ -106,7 +108,7 @@ function S:refresh()
     if #Players:GetPlayers()==0 then return end
     local created=0
     for _,marker in ipairs(self.spawn) do
-        if created>=T.MaxSpawnsPerRefresh or mobile>=desired or generated>=self.cfg.SoloMaxGenerated or #self.ctx.npcs.records>=self.ctx.config.Booth.MaxNPCs then break end
+        if created>=T.MaxSpawnsPerRefresh or mobile>=desired or generated>=self.cfg.SoloMaxGenerated or (self.ctx.npcs.population and self.ctx.npcs:population() or #self.ctx.npcs.records)>=self.ctx.config.Booth.MaxNPCs then break end
         if self.ground:markerAllowed(marker) and os.clock()>=(self.spawnAt[marker] or 0) then
             local model=template:Clone()
             if model then
