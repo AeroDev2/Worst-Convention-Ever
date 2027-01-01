@@ -23,6 +23,10 @@ Roblox Studio + GitHub + Rojo 7.8.1. The repository contains the convention's ga
 
 From ~/Projects/Worst-Convention-Ever, run `git pull --ff-only` before receiving an update. If Rojo is running it can watch the changed files. Disconnect/stop the test server before switching projects. Keep using Studio to build and edit the physical convention. Save and publish the place in Studio yourself after testing; Git pushes don't publish a Roblox place.
 
+## Cross-platform development
+
+Every applicable update must support touch, gamepad and keyboard/mouse. See [the cross-platform review, consolidation proposal, and release checklist](docs/CROSS_PLATFORM.md) and [the project development requirements](AGENTS.md). This review does not modify game behavior or certify real-device testing.
+
 ## Latest update
 
 [v1.1.29 friend invitations](docs/v1.1.29.md) — editable top-right envelope, native Roblox invite dialog, active-play qualification, persistent one-time invite rewards and offline delivery.

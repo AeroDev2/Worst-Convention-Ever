@@ -1,0 +1,45 @@
+# Worst Convention Ever — development requirements
+
+## Cross-platform release contract
+
+Mobile and gamepad/console support are requirements for every gameplay, UI,
+input or content update, not an optional later PC port. Preserve keyboard/mouse
+support too. Apply the audit and verification matrix in
+[docs/CROSS_PLATFORM.md](docs/CROSS_PLATFORM.md).
+
+- Every normal player action must be reachable using touch alone and a standard
+  gamepad alone, without a keyboard, mouse cursor, hover, drag, or chat command.
+  Give each new action an input-neutral path through the same server-validated
+  operation; device-specific shortcuts must remain optional.
+- Use the player's current preferred input (including changes during a session),
+  not device capability flags alone, for prompts and aiming. Preserve Roblox's
+  standard movement, camera, jump, core menus, and native platform UI.
+- Author persistent UI in StarterGui (mapped .rbxmx or existing Edit-mode
+  template); keep dynamic contents and bindings in scripts. Preserve builder
+  edits, the permanently visible wallet, occupied square item slots, and the
+  WCE cream (255,255,220) / plum-black (30,0,30) theme. Never reset existing
+  authored visual choices merely to support another device.
+- Size/position UI against actual safe-area and available viewport dimensions.
+  Avoid Roblox core controls, thumbstick, jump and other touch actions, notches,
+  and TV edges. Use readable text, generous tap targets, focus indication, and
+  concise contextual controls; do not hide access just to fit a small screen.
+- Gamepad menus need entry, deterministic selection, focus restoration after
+  re-render/scroll, confirm and back/cancel. Clear or restore focus on close,
+  death, input change and native-dialog handoff. Prevent UI actions from also
+  firing weapons or interrupting unrelated movement. Do not rely on the native
+  virtual cursor for a core task.
+- Preserve equivalent economy, progression, interaction range, cooldowns,
+  validation and safety across inputs. Never trust an input mode claimed by
+  the client to grant money, stock, damage or a longer interaction range.
+- Consider client workload from NPCs, imported meshes, particles, lights,
+  viewport previews, physics and sound. Profile before cutting gameplay.
+  Cosmetic quality settings must not change the economy or gameplay outcomes.
+- For every applicable update, report the touch, gamepad and keyboard/mouse
+  paths; run available automated/source checks; list required Studio emulator
+  and real-device checks. Distinguish verified behavior from untested behavior.
+  Do not describe a release as device-tested until it actually was tested.
+
+Do not make unrelated mass GUI rewrites, overwrite the physical Studio map, or
+alter the player's authored UI merely because it appears in this audit. The
+document's proposed navigation consolidation/control map is a design proposal
+until implemented and tested. Retain the existing Rojo ownership boundaries.
