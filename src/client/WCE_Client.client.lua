@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.31
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.32
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.31 | config="..tostring(config.Version))
-if config.Version~="v1.1.31" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.32 | config="..tostring(config.Version))
+if config.Version~="v1.1.32" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -412,6 +412,18 @@ local function leaveMachine()
         remote:FireServer("MachineAction",{Session=panelData.Session,Action="Close"})
     end
 end
+local view={InventoryTab="Items",InventoryCategory="All",BoothCategory="All",RigPending=false}
+-- Shared menu state must be declared before any closure that reads it.
+-- Release the map synchronously (Destroying signals can be deferred).
+function view.releaseMap()
+    local root,cleanup=view.MapRoot,view.MapCleanup
+    view.MapRoot=nil view.MapCleanup=nil
+    if cleanup then
+        local ok,err=pcall(cleanup)
+        if not ok then warn("[WCE Map] Cleanup: "..tostring(err)) end
+    end
+    if root and root.Parent then root:Destroy() end
+end
 local render
 local function closePanel()
     if placement and stopPlacement then stopPlacement(false) end
@@ -427,11 +439,12 @@ local function closePanel()
         return
     end
     leaveJob() leaveMachine()
-    if view.MapRoot then view.MapRoot:Destroy() view.MapRoot=nil end
-    playerGui:SetAttribute("WCE_MapOpen",false)
     current=nil panelData=nil panel.Visible=false
+    playerGui:SetAttribute("WCE_MapOpen",false)
     playerGui:SetAttribute("WCE_InventoryOpen",false)
     playerGui:SetAttribute("WCE_HotbarBlocked",false)
+    view.releaseMap()
+    if view.JobControls then view.JobControls:stop() end
 end
 close.Activated:Connect(closePanel)
 local function updateHUD()
@@ -759,7 +772,6 @@ local function avatarPreview()
 end
 -- Single selection + shared actions. Rows are buttons only for selection;
 -- quantities, prices and status are independent, low-emphasis text.
-local view={InventoryTab="Items",InventoryCategory="All",BoothCategory="All",RigPending=false}
 local actions=make("Frame",panel,{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,0,1,0),
     Size=UDim2.new(1,0,0,100),BackgroundColor3=colors.Bg,Visible=false})
 local function actionArea(height)
@@ -1115,7 +1127,7 @@ end
 
 render=function()
     if current~="Job" and current~="Map" and view.JobControls then view.JobControls:stop() end
-    if current~="Map" and view.MapRoot then view.MapRoot:Destroy() view.MapRoot=nil end
+    view.releaseMap()
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
     for _,child in ipairs(actions:GetChildren()) do child:Destroy() end
@@ -1222,13 +1234,15 @@ render=function()
     if current=="Map" then
         header.Text="Convention map · First floor"
         local ok,err=pcall(function()
-            view.MapRoot=require(assert(script.Parent:FindFirstChild("FloorMapUI"),"FloorMapUI not synced")).mount(content,player)
+            view.MapRoot,view.MapCleanup=require(assert(script.Parent:FindFirstChild("FloorMapUI"),"FloorMapUI not synced")).mount(content,player)
             if not view.JobControls then
                 view.JobControls=require(assert(script.Parent:FindFirstChild("JobControls"),"JobControls not synced")).new(panel,content,close,closePanel)
             end
             view.JobControls:apply({},"map")
         end)
         if not ok then
+            view.releaseMap()
+            clear()
             warn("[WCE Map] "..tostring(err))
             label(content,"Map unavailable. Try reconnecting or rejoining.",55,15,colors.Muted)
         end

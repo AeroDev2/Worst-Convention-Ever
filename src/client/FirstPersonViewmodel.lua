@@ -1,5 +1,5 @@
--- v1.1.31 | Standard local viewmodel: mirror native animated parts under
--- CurrentCamera, never drive the character's joints or move the real weapon.
+-- v1.1.32 | Render-only viewmodel: mirror native animated parts inside
+-- a PlayerGui WorldModel, outside Workspace physics and collision handling.
 -- Only the camera-local presentation is offset to keep the shoulder ends out
 -- of the view frustum. No custom clips, new mesh art, or server hitboxes.
 local Tags=game:GetService("CollectionService")
@@ -56,8 +56,8 @@ local function shoulderDrop(camera,part)
     end
     return M.capDrop(points,math.tan(math.rad(camera.FieldOfView*.5)),.12)
 end
-function M.new()
-    return setmetatable({arms={},tools={},hidden={},shell={},connections={}},M)
+function M.new(playerGui)
+    return setmetatable({playerGui=playerGui,arms={},tools={},hidden={},shell={},connections={}},M)
 end
 function M:clear(fp)
     for src,kind in pairs(self.hidden) do
@@ -69,13 +69,36 @@ function M:clear(fp)
     end
     for _,c in ipairs(self.connections) do c:Disconnect() end
     self.connections={} self.hidden={} self.arms={} self.tools={} self.shell={}
-    if self.model then self.model:Destroy() end
+    -- Also cover a detached model if construction failed before parenting.
+    if self.model and not self.model.Parent then self.model:Destroy() end
+    if self.gui then self.gui:Destroy() end
+    self.gui=nil self.frame=nil self.renderCamera=nil self.world=nil
     self.model=nil self.char=nil self.tool=nil self.camera=nil self.dirty=nil
 end
 function M:build(char,h,tool,camera)
     self:clear(true)
     self.char=char self.tool=tool self.camera=camera
+    -- A camera descendant is still inside Workspace. Use a dedicated
+    -- WorldModel in a transparent full-screen viewport instead: its parts
+    -- are rendered but never simulated by Workspace physics.
+    local gui=Instance.new("ScreenGui") self.gui=gui
+    gui.Name="WCE_FirstPersonOverlay" gui.ResetOnSpawn=false
+    gui.DisplayOrder=-10 gui.IgnoreGuiInset=true
+    gui.ScreenInsets=Enum.ScreenInsets.None gui.ClipToDeviceSafeArea=false
+    local frame=Instance.new("ViewportFrame") self.frame=frame
+    frame.Name="Arms" frame.Size=UDim2.fromScale(1,1)
+    frame.BackgroundTransparency=1 frame.BorderSizePixel=0
+    frame.Active=false frame.Selectable=false frame.Interactable=false
+    frame.Ambient=Color3.fromRGB(180,180,180) frame.LightColor=Color3.fromRGB(220,220,220)
+    frame.LightDirection=Vector3.new(-1,-1,-1)
+    frame.Parent=gui
+    local renderCamera=Instance.new("Camera") self.renderCamera=renderCamera
+    renderCamera.FieldOfViewMode=Enum.FieldOfViewMode.Vertical
+    renderCamera.CFrame=CFrame.identity renderCamera.Focus=CFrame.new(0,0,-5)
+    renderCamera.Parent=frame frame.CurrentCamera=renderCamera
+    local world=Instance.new("WorldModel") self.world=world world.Parent=frame
     local model=Instance.new("Model") model.Name="WCE_LocalViewmodel" self.model=model
+    model.Parent=world
     -- Preserve classic shirt rendering on authentic rig pieces. Only the
     -- arms are rendered; the anchored body shell supports native clothing.
     local humanoid=Instance.new("Humanoid")
@@ -157,23 +180,28 @@ function M:step(char,h,tool,camera,eligible,fp)
     if next(self.tools) then
         local d=math.max(drops.Right,drops.Left) drops.Right=d drops.Left=d
     end
-    local up=camera.CFrame.UpVector
+    local view=camera.CFrame
+    self.renderCamera.FieldOfView=camera.FieldOfView
     for src,copy in pairs(self.shell) do
-        if src.Parent then copy.CFrame=src.CFrame copy.Size=src.Size copy.LocalTransparencyModifier=1 end
+        if src.Parent then
+            copy.CFrame=view:ToObjectSpace(src.CFrame)
+            copy.Size=src.Size copy.LocalTransparencyModifier=1
+        end
     end
     for src,copy in pairs(self.arms) do
         if src.Parent==char then
-            copy.Size=src.Size copy.CFrame=src.CFrame-up*drops[side[src.Name]]
+            copy.Size=src.Size copy.CFrame=view:ToObjectSpace(src.CFrame)-Vector3.new(0,drops[side[src.Name]],0)
             copy.Transparency=src.Transparency
             self:hide(src,"arm")
         else self.dirty=true end
     end
     for src,copy in pairs(self.tools) do
         if tool and src:IsDescendantOf(tool) then
-            copy.CFrame=src.CFrame-up*drops.Right copy.Size=src.Size copy.Transparency=src.Transparency
+            copy.CFrame=view:ToObjectSpace(src.CFrame)-Vector3.new(0,drops.Right,0)
+            copy.Size=src.Size copy.Transparency=src.Transparency
             self:hide(src,"tool")
         else self.dirty=true end
     end
-    if self.model.Parent~=camera then self.model.Parent=camera end
+    if self.gui.Parent~=self.playerGui then self.gui.Parent=self.playerGui end
 end
 return M

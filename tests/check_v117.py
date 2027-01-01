@@ -2648,12 +2648,166 @@ assert(M.capDrop({p(2,-.02),p(0,.4)},.7,.12)>2)
 print("PASS: viewmodel proximal cap stays behind the lower viewport plane across FOV and near-plane crossings")
 ''')
 assert "p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false" in viewmodel
-assert "copy.CFrame=src.CFrame-up*drops.Right" in viewmodel
+assert "copy.CFrame=view:ToObjectSpace(src.CFrame)-Vector3.new(0,drops.Right,0)" in viewmodel
 assert 'src.LocalTransparencyModifier=1' in viewmodel
-assert 'model.Parent=camera' in viewmodel or 'self.model.Parent=camera' in viewmodel
+assert 'model.Parent=camera' not in viewmodel and 'self.model.Parent=camera' not in viewmodel
+assert 'Instance.new("WorldModel")' in viewmodel and 'Instance.new("ViewportFrame")' in viewmodel
+assert 'model.Parent=world' in viewmodel and 'self.gui.Parent=self.playerGui' in viewmodel
 fp=(ROOT/"src/client/WCE_FirstPerson.client.lua").read_text()
 assert "viewmodel:clear(false)" in fp and "visibleArms(" not in fp
 assert 'RangeMultiplier=1.12' in (ROOT/"src/shared/Config.lua").read_text()
-print("PASS: local-only non-colliding viewmodel, synchronized gear offsets, native pose pipeline retained, exact 25% music gain reduction without range edit")
+print("PASS: render-only WorldModel, synchronized gear offsets, native pose pipeline retained, music range preserved")
+
+# v1.1.32: execute the real shared close callback, including its lexical
+# bindings. A source-level syntax check alone missed the v1.1.31 nil global.
+client=(ROOT/"src/client/WCE_Client.client.lua").read_text()
+close_code=client[client.index('local view={InventoryTab='):client.index('close.Activated:Connect(closePanel)')+len('close.Activated:Connect(closePanel)')]
+assert close_code.index("local view=")<close_code.index("local function closePanel")
+load(r'''
+local current,panelData,placement,activeRound,stopPlacement
+local attrs,closeCallback={},nil
+local panel={Visible=true}
+local playerGui={SetAttribute=function(_,k,v) attrs[k]=v end}
+local close={Activated={Connect=function(_,f) closeCallback=f end}}
+local left,stopped,released,destroyed,warnings=0,0,0,0,0
+local function leaveJob() if current=="Job" then left=left+1 end end
+local function leaveMachine() if current=="Machine" then left=left+1 end end
+local function warn() warnings=warnings+1 end
+''' + lower(close_code) + r'''
+view.JobControls={stop=function() stopped=stopped+1 end}
+for _,kind in ipairs({"Map","Map","Inventory","Settings","Job","Machine"}) do
+    current=kind panelData={} panel.Visible=true
+    attrs.WCE_MapOpen=kind=="Map" attrs.WCE_InventoryOpen=true attrs.WCE_HotbarBlocked=true
+    if kind=="Map" then
+        view.MapRoot={Parent=panel,Destroy=function(self) destroyed=destroyed+1 self.Parent=nil end}
+        view.MapCleanup=function() released=released+1 end
+    end
+    closeCallback()
+    assert(current==nil and panelData==nil and not panel.Visible)
+    assert(not attrs.WCE_MapOpen and not attrs.WCE_InventoryOpen and not attrs.WCE_HotbarBlocked)
+    assert(view.MapRoot==nil and view.MapCleanup==nil)
+end
+assert(released==2 and destroyed==2 and stopped==6 and left==2 and warnings==0)
+current="Map" panel.Visible=true
+view.MapRoot={Parent=panel,Destroy=function(self) destroyed=destroyed+1 self.Parent=nil end}
+view.MapCleanup=function() error("simulated cleanup failure") end
+closeCallback()
+assert(not panel.Visible and current==nil and warnings==1 and destroyed==3)
+view.releaseMap()
+assert(warnings==1 and destroyed==3)
+print("PASS: real shared close handler, repeated maps, other menus, cleanup failure, input flags, focus stop")
+''')
+# Execute construction/teardown against simple instance doubles, with a
+# native camera reference that must never acquire any clone descendants.
+load(r'''
+local function signal()
+    return {Connect=function(_,f) return {Disconnect=function(self) self.Disconnected=true end} end}
+end
+local made={}
+local function new(class)
+    local o={ClassName=class,Name=class,DescendantAdded=signal(),DescendantRemoving=signal()}
+    function o:FindFirstChild() return nil end
+    function o:GetChildren() return {} end
+    function o:GetDescendants() return {} end
+    function o:IsA(c) return self.ClassName==c end
+    function o:Destroy()
+        self.Destroyed=true self.Parent=nil
+        for _,d in ipairs(made) do if d.Parent==self then d:Destroy() end end
+    end
+    made[#made+1]=o
+    return o
+end
+local env=setmetatable({
+    game={GetService=function() return {} end},
+    Instance={new=new},
+    Enum={ScreenInsets={None="None"},FieldOfViewMode={Vertical="Vertical"},HumanoidDisplayDistanceType={None="None"}},
+    UDim2={fromScale=function(x,y) return {X=x,Y=y} end},
+    Color3={fromRGB=function() return {} end},
+    Vector3={new=function() return {} end},
+    CFrame={identity={},new=function() return {} end}
+},{__index=_G})
+local M=assert(load(''' + literal(lower(viewmodel)) + r''',nil,"t",env))()
+local playerGui=new("PlayerGui")
+local nativeCamera=new("Camera")
+nativeCamera.FieldOfView=70
+local char=new("Model")
+local realArm=new("Part") realArm.Parent=char realArm.LocalTransparencyModifier=0
+local realTool=new("Part") realTool.Parent=char realTool.LocalTransparencyModifier=0
+local vm=M.new(playerGui)
+for _,rig in ipairs({"R6","R15"}) do
+    vm:step(char,{RigType=rig},nil,nativeCamera,true,true)
+    assert(vm.gui.Parent==playerGui and vm.gui.IgnoreGuiInset and vm.gui.ScreenInsets=="None")
+    assert(vm.frame.Parent==vm.gui and not vm.frame.Interactable and not vm.frame.Active)
+    assert(vm.renderCamera.Parent==vm.frame and vm.renderCamera~=nativeCamera and vm.renderCamera.FieldOfView==70)
+    assert(vm.model.Parent==vm.world and vm.world.ClassName=="WorldModel" and vm.world.Parent==vm.frame)
+    for _,o in ipairs(made) do assert(o.Parent~=nativeCamera) end
+    local gui,model,connections=vm.gui,vm.model,vm.connections
+    vm:hide(realArm,"arm") vm:hide(realTool,"tool")
+    assert(realArm.LocalTransparencyModifier==1 and realTool.LocalTransparencyModifier==1)
+    vm:step(char,{RigType=rig},nil,nativeCamera,false,false)
+    assert(realArm.LocalTransparencyModifier==0 and realTool.LocalTransparencyModifier==0)
+    assert(gui.Destroyed and model.Destroyed and vm.model==nil and vm.gui==nil)
+    for _,c in ipairs(connections) do assert(c.Disconnected) end
+end
+print("PASS: R6/R15 render-only scene construction, no native-camera descendants, transparency restoration and teardown")
+''')
+
+# Mount the actual map with a missing snapshot (the ordinary initial state).
+# Deferred Destroying is deliberately simulated: the owner must restore input
+# synchronously before reopening, including Tools equipped while the map is up.
+mapui=(ROOT/"src/client/FloorMapUI.lua").read_text()
+load(r'''
+table.clear=function(t) for k in pairs(t) do t[k]=nil end end
+local signals={}
+local function sig()
+    local s={}
+    function s:Connect(f)
+        self.Callback=f self.Connected=true
+        return {Disconnect=function() self.Connected=false end}
+    end
+    signals[#signals+1]=s
+    return s
+end
+local function new(class)
+    local o={ClassName=class,Destroying=sig(),AbsoluteSize={X=800,Y=500}}
+    function o:ClearAllChildren() end
+    function o:GetPropertyChangedSignal() return sig() end
+    function o:IsA(c) return self.ClassName==c end
+    return o
+end
+local shared={WaitForChild=function(_,x) return x end,GetAttribute=function() return nil end,
+    GetAttributeChangedSignal=function() return sig() end}
+local services={ReplicatedStorage={WaitForChild=function() return shared end},
+    HttpService={JSONDecode=function() error("not yet replicated") end},RunService={Heartbeat=sig()}}
+local env=setmetatable({game={GetService=function(_,k) return services[k] end},
+    require=function() return {} end,Instance={new=new},Enum={Font={GothamMedium="Medium"}},
+    UDim2={new=function(...) return {...} end,fromScale=function(...) return {...} end},
+    Vector2={new=function(...) return {...} end}},{__index=_G})
+local M=assert(load(''' + literal(lower(mapui)) + r''',nil,"t",env))()
+local content=new("ScrollingFrame") content.AbsoluteWindowSize={Y=400}
+local char=new("Model") char.ChildAdded=sig()
+local normal,manual=new("Tool"),new("Tool")
+normal.Parent=char manual.Parent=char normal.ManualActivationOnly=false manual.ManualActivationOnly=true
+local tools={normal,manual}
+function char:GetChildren() return tools end
+local player={Character=char}
+local root,cleanup=M.mount(content,player)
+assert(normal.ManualActivationOnly and manual.ManualActivationOnly)
+local late=new("Tool") late.Parent=char late.ManualActivationOnly=false
+local delayed=char.ChildAdded.Callback
+delayed(late) assert(late.ManualActivationOnly)
+cleanup()
+assert(not normal.ManualActivationOnly and manual.ManualActivationOnly and not late.ManualActivationOnly)
+assert(not char.ChildAdded.Connected)
+delayed(normal) assert(not normal.ManualActivationOnly)
+tools[#tools+1]=late
+local root2,cleanup2=M.mount(content,player)
+assert(normal.ManualActivationOnly and late.ManualActivationOnly)
+root.Destroying.Callback() -- old map's deferred teardown is harmless
+assert(normal.ManualActivationOnly and late.ManualActivationOnly)
+cleanup2() root2.Destroying.Callback()
+assert(not normal.ManualActivationOnly and manual.ManualActivationOnly and not late.ManualActivationOnly)
+print("PASS: actual map mount/cleanup, late tool equip, deferred signals and reopen restore precise input state")
+''')
 
 lib.lua_close(st)

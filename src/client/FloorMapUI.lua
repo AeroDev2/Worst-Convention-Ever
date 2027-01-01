@@ -1,4 +1,4 @@
--- v1.1.31 | Dynamic, read-only map in the shared convention menu.
+-- v1.1.32 | Dynamic, read-only map in the shared convention menu.
 local RS=game:GetService("ReplicatedStorage")
 local Http=game:GetService("HttpService")
 local Run=game:GetService("RunService")
@@ -25,25 +25,27 @@ function M.mount(content,player)
     -- Native tool activation is suppressed only while this read-only menu
     -- is present. Restore the precise prior value even on close or respawn.
     local tools={}
+    local cleaned=false
     local char=player.Character
     local function protect(o)
-        if o:IsA("Tool") and tools[o]==nil then
+        if not cleaned and o:IsA("Tool") and tools[o]==nil then
             tools[o]=o.ManualActivationOnly
             o.ManualActivationOnly=true
         end
     end
-    local equipConnection
-    if char then
-        for _,o in ipairs(char:GetChildren()) do protect(o) end
-        equipConnection=char.ChildAdded:Connect(protect)
-    end
-    root.Destroying:Connect(function()
-        if equipConnection then equipConnection:Disconnect() end
+    local connections={}
+    local function cleanup()
+        if cleaned then return end
+        cleaned=true
+        for _,c in ipairs(connections) do c:Disconnect() end
         for tool,prior in pairs(tools) do
-            if tool.Parent and tool.ManualActivationOnly then tool.ManualActivationOnly=prior end
+            if tool.Parent then tool.ManualActivationOnly=prior end
         end
-    end)
+        table.clear(tools)
+    end
+    root.Destroying:Connect(cleanup)
     local function fitCanvas()
+        if cleaned then return end
         if map and #map.Rooms>0 then
             local w,d=map.MaxX-map.MinX,map.MaxZ-map.MinZ
             local k=math.min(math.max(1,root.AbsoluteSize.X-4)/w,math.max(1,root.AbsoluteSize.Y-30)/d)
@@ -51,10 +53,12 @@ function M.mount(content,player)
         else canvas.Size=UDim2.new(1,0,1,-28) end
     end
     local function size()
+        if cleaned then return end
         root.Size=UDim2.new(1,-8,0,math.max(120,content.AbsoluteWindowSize.Y-12))
         fitCanvas()
     end
     local function paint()
+        if cleaned then return end
         local raw=shared:GetAttribute("WCE_FloorMap")
         local ok,data=pcall(function() return Http:JSONDecode(raw or "") end)
         canvas:ClearAllChildren() marker=nil map=nil
@@ -94,13 +98,15 @@ function M.mount(content,player)
         marker.ZIndex=5 marker.TextStrokeColor3=Theme.Black marker.TextStrokeTransparency=.1 marker.Visible=false
         size()
     end
-    local c1=shared:GetAttributeChangedSignal("WCE_FloorMap"):Connect(paint)
-    local c2=content:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(size)
+    -- Build the map before taking ownership of the player's tool input.
+    paint()
+    connections[#connections+1]=shared:GetAttributeChangedSignal("WCE_FloorMap"):Connect(paint)
+    connections[#connections+1]=content:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(size)
     local elapsed=0
-    local c4=root:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitCanvas)
-    local c3=Run.Heartbeat:Connect(function(dt)
+    connections[#connections+1]=root:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitCanvas)
+    connections[#connections+1]=Run.Heartbeat:Connect(function(dt)
         elapsed+=dt if elapsed<.10 then return end elapsed=0
-        if not root.Parent or not marker or not map then return end
+        if cleaned or not root.Parent or not marker or not map then return end
         local char=player.Character local hrp=char and char:FindFirstChild("HumanoidRootPart")
         local on=hrp and Rules.onFloor(map,hrp.Position.Y)
         local x,z=0,0
@@ -113,8 +119,10 @@ function M.mount(content,player)
         elseif hrp and not on then footer.Text="You are outside the first floor"
         else footer.Text="You are outside the mapped area" end
     end)
-    root.Destroying:Connect(function() c1:Disconnect() c2:Disconnect() c3:Disconnect() c4:Disconnect() end)
-    paint()
-    return root
+    if char then
+        for _,o in ipairs(char:GetChildren()) do protect(o) end
+        connections[#connections+1]=char.ChildAdded:Connect(protect)
+    end
+    return root,cleanup
 end
 return M

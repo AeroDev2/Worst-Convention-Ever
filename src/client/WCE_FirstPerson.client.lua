@@ -1,4 +1,4 @@
--- WCE v1.1.31 | Native camera/control and stock animation; local arm viewmodel.
+-- WCE v1.1.32 | Native camera/control and stock animation; local arm viewmodel.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local Run=game:GetService("RunService")
@@ -21,7 +21,10 @@ local viewmodel,viewmodelFailed
 local ok,library=pcall(function()
     return require(assert(script.Parent:WaitForChild("FirstPersonViewmodel",5),"FirstPersonViewmodel not synced"))
 end)
-if ok then viewmodel=library.new() else warn("[WCE Viewmodel] "..tostring(library)) end
+if ok then
+    local gui=player:WaitForChild("PlayerGui",10)
+    if gui then viewmodel=library.new(gui) end
+else warn("[WCE Viewmodel] "..tostring(library)) end
 local lastSend=-math.huge
 local lastSentCharacter
 local rigs=setmetatable({},{__mode="k"})

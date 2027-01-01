@@ -105,3 +105,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.20 user-selected playlist](docs/v1.1.20.md) — one song at one speaker per server, eight user-supplied track slots, movable Edit-mode props, existing room acoustics. Supersedes the v1.1.19 music setup.
 
 [v1.1.21 Creator Store soundtrack](docs/v1.1.21.md) — eight licensed APM tracks preconfigured by ID, no audio upload, preserves earlier playlist entries and physical speaker locations.
+
+[v1.1.32 map and first-person hotfix](docs/v1.1.32.md) — shared menu close and cleanup, and physics-isolated first-person rendering.
