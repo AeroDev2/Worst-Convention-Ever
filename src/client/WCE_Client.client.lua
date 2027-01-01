@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.32
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.33
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.32 | config="..tostring(config.Version))
-if config.Version~="v1.1.32" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.33 | config="..tostring(config.Version))
+if config.Version~="v1.1.33" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -514,7 +514,7 @@ local function open(kind,data)
     current=kind panelData=data
     playerGui:SetAttribute("WCE_MapOpen",kind=="Map")
     playerGui:SetAttribute("WCE_InventoryOpen",kind=="Inventory")
-    playerGui:SetAttribute("WCE_HotbarBlocked",kind~="Inventory")
+    playerGui:SetAttribute("WCE_HotbarBlocked",kind~="Inventory" and kind~="PanelRound")
     if kind=="PanelRound" then panel.Visible=false else fitPanel() panel.Visible=true end
     content.CanvasPosition=Vector2.zero
     render()
@@ -1018,6 +1018,22 @@ UIS.InputBegan:Connect(function(input,processed)
     if processed or UIS:GetFocusedTextBox() or input.KeyCode~=Enum.KeyCode.P then return end
     if current=="PanelHost" then closePanel() else requestPanels(false) end
 end)
+do
+    local CAS=game:GetService("ContextActionService")
+    local Gui=game:GetService("GuiService")
+    CAS:BindActionAtPriority("WCE_PanelDirectory",function(_,inputState)
+        if Gui.MenuIsOpen or UIS:GetFocusedTextBox() or activeRound or panel.Visible then return Enum.ContextActionResult.Pass end
+        if inputState==Enum.UserInputState.Begin then
+            requestPanels(false)
+        end
+        return Enum.ContextActionResult.Sink
+    end,false,Enum.ContextActionPriority.High.Value+80,Enum.KeyCode.DPadDown)
+    CAS:BindActionAtPriority("WCE_EntertainmentBack",function(_,inputState)
+        if Gui.MenuIsOpen or UIS:GetFocusedTextBox() or not activeRound or not activeRound.Entertainment then return Enum.ContextActionResult.Pass end
+        if inputState==Enum.UserInputState.Begin then closePanel() end
+        return Enum.ContextActionResult.Sink
+    end,false,Enum.ContextActionPriority.High.Value+80,Enum.KeyCode.ButtonB)
+end
 
 -- Independent bottom strip. Unlike the main inventory/menu frame, it never
 -- captures the cursor, locks the camera or changes zoom. Keyboard responses
@@ -1066,7 +1082,7 @@ do
         local r=activeRound if not r then return end
         local t=workspace:GetServerTimeNow()
         local left=math.max(0,math.ceil((r.PhaseEnd or 0)-t))
-        info.Text=(r.Phase=="Gather" and "Audience gathering" or ("Round "..r.Round.."/"..r.Rounds.." · Mistakes "..r.Failures.."/"..r.MaxFailures))..
+        info.Text=(r.Phase=="Gather" and "Audience gathering" or r.Entertainment and "Entertainment panel" or ("Round "..r.Round.."/"..r.Rounds.." · Mistakes "..r.Failures.."/"..r.MaxFailures))..
             "  |  "..left.."s"..(r.Goal and ("  |  "..(r.Progress or 0).."/"..r.Goal) or "")
         if r.Mode=="Timing" and r.Phase=="Answer" then
             local phase=t>=r.StartAt and ((t-r.StartAt)%r.Period)/r.Period or 0
@@ -1078,8 +1094,11 @@ do
         local r=activeRound card.Visible=r~=nil
         if not r then return end
         title.Text=r.Topic cancel.Text=r.CancelAt and "Confirm?" or "Abandon"
+        cancel.Size=UDim2.fromOffset(93,r.Entertainment and 44 or 22)
+        info.Size=UDim2.new(1,r.Entertainment and -112 or -20,0,18)
+        prompt.Position=UDim2.fromOffset(10,r.Entertainment and 51 or 45)
         view.UpdateChallengeTimer()
-        prompt.Text=r.Phase=="Gather" and "Get ready for the live demonstration. Stay in this room." or
+        prompt.Text=r.Phase=="Gather" and (r.Entertainment and (r.Prompt or "Stay in the room until the event starts.") or "Get ready for the live demonstration. Stay in this room.") or
             r.Phase=="Feedback" and (r.Correct and "Demonstration passed!" or "Demonstration failed. The audience is getting angry.") or
             r.Phase=="Submitted" and "The audience is judging…" or r.Prompt or ""
         local choice=r.Phase=="Answer" and r.Mode=="Choice"
@@ -1092,7 +1111,7 @@ do
             b.Text=timing and "Fold [F]" or choice and r.Choices and r.Choices[i] and (({"J","K","L"})[i].."  "..r.Choices[i]) or ""
         end
         prompt.TextColor3=r.Phase=="Feedback" and (r.Correct and colors.Green or colors.Red) or colors.Ink
-        card.Size=UDim2.new(.96,0,0,timing and 150 or choice and 134 or 86)
+        card.Size=UDim2.new(.96,0,0,timing and 150 or choice and 134 or r.Entertainment and 98 or 86)
     end
 end
 -- Optional spectator reactions are small, nonmodal, and never open the
@@ -1101,7 +1120,7 @@ do
     local card=make("Frame",gui,{Name="WCE_PanelAudience",AnchorPoint=Vector2.new(1,1),
         Position=UDim2.new(1,-12,1,-96),Size=UDim2.new(.62,0,0,61),BackgroundColor3=colors.Bg,
         BackgroundTransparency=.23,Visible=false,ZIndex=18})
-    make("UISizeConstraint",card,{MaxSize=Vector2.new(245,61)}) corner(card,7)
+    make("UISizeConstraint",card,{MaxSize=Vector2.new(275,94)}) corner(card,7)
     local text=make("TextLabel",card,{Position=UDim2.fromOffset(7,2),Size=UDim2.new(1,-14,0,26),
         TextColor3=colors.Ink,TextSize=11,Font=Enum.Font.GothamMedium,TextWrapped=true,BackgroundTransparency=1,ZIndex=19})
     local cheer=make("TextButton",card,{Position=UDim2.new(0,5,0,30),Size=UDim2.new(.5,-7,0,26),
@@ -1113,20 +1132,27 @@ do
         local a=view.Audience
         if a and not a.Reacted and not a.Sent then a.Sent=true remote:FireServer("PanelReact",a.Id,positive) view.RenderAudience() end
     end
-    cheer.Activated:Connect(function() react(true) end) boo.Activated:Connect(function() react(false) end)
+    cheer.Activated:Connect(function()
+        local a=view.Audience
+        if a and a.Exchange then remote:FireServer("PanelExchange",a.Id) else react(true) end
+    end) boo.Activated:Connect(function() react(false) end)
     function view.RenderAudience()
         local a=view.Audience
         card.Visible=a~=nil and not panel.Visible and not activeRound and not view.ContextActionVisible
         if not a then return end
-        text.Text="Attending: "..a.Topic
-        cheer.Visible=not a.Reacted and not a.Sent boo.Visible=cheer.Visible
-        card.Size=UDim2.new(.62,0,0,cheer.Visible and 61 or 31)
+        text.Text=a.EventText and (a.EventText.." · "..math.max(0,math.ceil((a.EndsAt or 0)-workspace:GetServerTimeNow())).."s") or "Attending: "..a.Topic
+        text.Size=UDim2.new(1,-14,0,a.EventText and 56 or 26)
+        cheer.Visible=a.Exchange or not a.Entertainment and not a.Reacted and not a.Sent
+        boo.Visible=cheer.Visible and not a.Exchange
+        cheer.Text=a.Exchange and (a.Offered and "Cancel offer" or "Offer held stock") or "Cheer"
+        cheer.Size=UDim2.new(a.Exchange and 1 or .5,a.Exchange and -10 or -7,0,a.Exchange and 44 or 26)
+        card.Size=UDim2.new(.62,0,0,a.Exchange and 80 or a.EventText and 60 or cheer.Visible and 61 or 31)
     end
     panel:GetPropertyChangedSignal("Visible"):Connect(view.RenderAudience)
 end
 
 render=function()
-    if current~="Job" and current~="Map" and view.JobControls then view.JobControls:stop() end
+    if current~="Job" and current~="Map" and current~="PanelHost" and view.JobControls then view.JobControls:stop() end
     view.releaseMap()
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
@@ -2038,10 +2064,35 @@ render=function()
         if not ok and not view.JobControlsWarned then view.JobControlsWarned=true warn("[WCE Job] Controller navigation: "..tostring(err)) end
     elseif current=="PanelHost" then
         header.Text="Convention panels"
+        local rows={}
+        local function addRow(b,key)
+            rows[#rows+1]={{Button=b,Key=key}}
+            b.Size=UDim2.new(1,0,0,44)
+        end
+        local function addStrip(frame,key)
+            local candidates={}
+            for _,b in ipairs(frame:GetChildren()) do
+                if b:IsA("TextButton") and b.Active then candidates[#candidates+1]=b end
+            end
+            table.sort(candidates,function(a,b) return a.Position.X.Scale<b.Position.X.Scale end)
+            local entries={}
+            for i,b in ipairs(candidates) do entries[#entries+1]={Button=b,Key=key..i} end
+            frame.Size=UDim2.new(1,0,0,44)
+            if #entries>0 then rows[#rows+1]=entries end
+        end
+        local function focus()
+            local ok,err=pcall(function()
+                if not view.JobControls then
+                    view.JobControls=require(assert(script.Parent:FindFirstChild("JobControls"),"JobControls not synced")).new(panel,content,close,closePanel)
+                end
+                view.JobControls:apply(rows,"panel-directory")
+            end)
+            if not ok and not view.PanelControlsWarned then view.PanelControlsWarned=true warn("[WCE Panel] Controller navigation: "..tostring(err)) end
+        end
         local rooms=data.Rooms or {}
         if #rooms==0 then
             label(content,"No panel rooms are configured in this server yet.",46,15,colors.Muted)
-            return
+            focus() return
         end
         local chosen
         for _,r in ipairs(rooms) do if r.Id==view.PanelRoom then chosen=r break end end
@@ -2051,32 +2102,34 @@ render=function()
         end
         label(content,"1. Choose a room",24,14,colors.Accent)
         for _,r in ipairs(rooms) do
-            selectRow(r.Id,r.Name,r.Busy and (r.Here and "Occupied · here" or "Occupied") or
+            local row=selectRow(r.Id,r.Name,r.Busy and (r.Here and "Occupied · here" or "Occupied") or
                 r.Here and "Available · here" or ("Free · "..tostring(r.Distance or "—").." studs"),
                 chosen.Id==r.Id,function() view.PanelRoom=r.Id render() end,r.Busy and colors.Muted or r.Here and colors.Green or nil)
+            addRow(row.Parent,"room:"..r.Id)
         end
         if chosen.Busy then
             label(content,chosen.Topic.."  ·  "..chosen.Host,42,15,colors.Ink)
             label(content,(chosen.Gathering and "Audience gathering" or "In progress").." · "..audienceText(chosen),32,12,colors.Muted)
-            local f=actionArea(66)
+            local f=actionArea(76)
             titleAt(f,chosen.Here and "You attend automatically while inside." or "Enter the selected room to attend automatically.",0,24,colors.Muted)
-            footerStrip(f,26,{
+            addStrip(footerStrip(f,26,{
                 {chosen.Here and "Return to panel" or "Find room",function()
                     if chosen.Here then closePanel() else guideToPanel(chosen) end
                 end,true},
                 {view.PanelGuide and "Clear marker" or "Choose another room",function()
                     if view.PanelGuide then clearPanelGuide() render() else notice("Select an available room above.") end
                 end,true},
-            })
-            return
+            }),"busy")
+            focus() return
         end
         label(content,"2. Choose a topic",24,14,colors.Accent)
         local choices={}
         if not view.PanelMode then view.PanelMode="Certification" end
-        strip(content,{
+        addStrip(strip(content,{
             {"Certification",function() view.PanelMode="Certification" view.PanelTopic=nil render() end,true,view.PanelMode=="Certification"},
-            {"Ordinary panels",function() view.PanelMode="Ordinary" view.PanelTopic=nil render() end,true,view.PanelMode=="Ordinary"},
-        })
+            {"Ordinary",function() view.PanelMode="Ordinary" view.PanelTopic=nil render() end,true,view.PanelMode=="Ordinary"},
+            {"Absurd panels",function() view.PanelMode="Absurd" view.PanelTopic=nil render() end,true,view.PanelMode=="Absurd"},
+        }),"mode")
         if view.PanelMode=="Certification" then
         for _,id in ipairs(certificationIds()) do
             local permit=config.Permits[id]
@@ -2085,7 +2138,9 @@ render=function()
         end
         else
         for index,topic in ipairs(config.Panel.Topics) do
-            table.insert(choices,{Key="topic:"..index,Name=topic.Name,Index=index,Meta="+$"..config.Panel.Reward})
+            if (topic.Entertainment==true)==(view.PanelMode=="Absurd") then
+                table.insert(choices,{Key="topic:"..index,Name=topic.Name,Index=index,Meta="+$"..config.Panel.Reward,Description=topic.Description,Entertainment=topic.Entertainment})
+            end
         end
         end
         local topic
@@ -2093,20 +2148,22 @@ render=function()
         topic=topic or choices[1]
         if topic then view.PanelTopic=topic.Key end
         for _,option in ipairs(choices) do
-            selectRow(option.Key,option.Name,option.Meta,topic and topic.Key==option.Key,
+            local row=selectRow(option.Key,option.Name,option.Meta,topic and topic.Key==option.Key,
                 function() view.PanelTopic=option.Key render() end,option.Permit and colors.Green or nil)
+            addRow(row.Parent,option.Key)
         end
         if view.PanelLastResult then
             label(content,"Last panel: "..view.PanelLastResult.Headline,37,12,view.PanelLastResult.Success and colors.Green or colors.Muted)
         end
-        local f=actionArea(100)
+        if topic and topic.Entertainment then label(content,topic.Description or "",66,13,colors.Ink) end
+        local f=actionArea(topic and topic.Entertainment and 100 or 116)
         local pid=topic and topic.Permit
         local status=pid and state.Permits[pid]
         local needs=pid~=nil and status~="Pending"
         titleAt(f,topic and (pid and topic.TopicName or ("Reward: $"..config.Panel.Reward.." for a successful panel")) or "Select a topic",0,24,colors.Ink)
         titleAt(f,needs and topic.Meta or data.Blocked or (chosen.Here and "Ready. No fee to host." or "Enter "..chosen.Name.." to start."),25,20,(needs or data.Blocked) and colors.Muted or colors.Green)
-        titleAt(f,config.Panel.Rounds.." interactive demonstrations · Equipment loaned when needed",45,17,colors.Muted)
-        footerStrip(f,65,{
+        if not (topic and topic.Entertainment) then titleAt(f,config.Panel.Rounds.." interactive demonstrations · Equipment loaned when needed",45,17,colors.Muted) end
+        addStrip(footerStrip(f,topic and topic.Entertainment and 48 or 65,{
             {needs and (status=="Granted" and "Already certified" or "Apply · $"..config.Permits[pid].Fee) or (chosen.Here and "Start panel" or "Find room"),function()
                 if needs then
                     if topic.CanApply then remote:FireServer("ApplyOnlinePermit",pid) end
@@ -2116,7 +2173,8 @@ render=function()
             {view.PanelGuide and "Clear marker" or "Refresh",function()
                 if view.PanelGuide then clearPanelGuide() render() else remote:FireServer("PanelDirectory",chosen.Id,"Refresh") end
             end,true}
-        })
+        }),"action")
+        focus()
 
     end
 end
@@ -2506,6 +2564,7 @@ remote.OnClientEvent:Connect(function(kind,data)
         view.RenderAudience()
     elseif kind=="PanelEnded" then
         if activeRound and activeRound.Id==data then
+            playerGui:SetAttribute("WCE_PanelId",nil) playerGui:SetAttribute("WCE_PanelRound",nil)
             activeRound=nil roundGeneration+=1 close.Text="×"
             view.RenderChallenge()
             if current=="PanelRound" then closePanel() end

@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.32
+-- Worst Convention Ever | v1.1.33
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.32",
+    Version = "v1.1.33",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -176,6 +176,10 @@ local C = {
             {Name="Advanced Hat Appreciation", Challenge="Fashion"},
             {Name="Competitive Shirt Folding", Challenge="Fold"},
             {Name="How to Wear Pants Incorrectly", Challenge="Fashion"},
+            {Name="Tomfoolery Competition", Challenge="Tomfoolery", Entertainment=true, Description="Cheer, then fight. Attendees can hurt each other inside the room."},
+            {Name="Thingamajig Exchange", Challenge="Exchange", Entertainment=true, Description="NPCs swap usable merchandise. Offer one held stock item to join."},
+            {Name="Door Appreciation", Challenge="Door", Entertainment=true, Description="A normal door. Probably. Stay for the reveal and survive."},
+            {Name="Rage bait 101", Challenge="RageBait", Entertainment=true, Description="Teach the crowd how to start pointless disputes."},
         },
     },
     Items = {

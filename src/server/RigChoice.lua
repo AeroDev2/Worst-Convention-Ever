@@ -29,6 +29,7 @@ end
 function R:allowed(p,automatic)
     local char,hum,root=parts(p)
     if not self.ctx.profiles:get(p) or not char or not hum or not root or hum.Health<=0 or U.isDown(char) then return false end
+    if self.ctx.panels and self.ctx.panels:inDimension(p) then return false,"Return from the dimension first." end
     if not automatic then
         if hum.Sit or hum.SeatPart or hum.FloorMaterial==Enum.Material.Air then
             return false,"Wait until you are back on the floor and out of your seat."

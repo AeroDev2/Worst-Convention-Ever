@@ -29,6 +29,8 @@ Every applicable update must support touch, gamepad and keyboard/mouse. See [the
 
 ## Latest update
 
+[v1.1.33 absurd panels and collateral damage](docs/v1.1.33.md) — four entertainment panels, real merchandise exchanges, temporary survival dimension, learned rage bait, NPC-on-NPC retaliation, and cross-platform panel controls. No Edit-mode installer required.
+
 [v1.1.31 first-floor map and camera-local arms](docs/v1.1.31.md) — zone-derived map, editable top-bar icon, 25% quieter music at identical range, and native-animation viewmodel with shoulder clipping guard. No Edit-mode installer required.
 
 [v1.1.30 café and cool-white UI](docs/v1.1.30.md) — six exact Creator Store models in an editable Cafe-zone workstation, simplified coffee recipes and touch/controller/PC job controls. Run the one-time Edit-mode setup.

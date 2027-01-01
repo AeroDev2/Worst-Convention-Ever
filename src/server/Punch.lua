@@ -33,7 +33,7 @@ function P:active(player,r,tool,char)
     if not root or not root:IsDescendantOf(workspace) or U.isDown(char) or hum.Sit
         or ctx.hotel:anyRoomAt(root.Position) or (ctx.rigs and ctx.rigs.players[player] and ctx.rigs.players[player].Busy) then return end
     -- Never accidentally damage somebody while operating an active minigame.
-    if (ctx.jobs and ctx.jobs.shifts[player]) or (ctx.panels and ctx.panels.hosts[player])
+    if (ctx.jobs and ctx.jobs.shifts[player]) or (ctx.panels and ctx.panels:blocksEquipment(player))
         or (ctx.machines and ctx.machines.attempts[player]) then return end
     return root,hum
 end
@@ -82,6 +82,7 @@ function P:attack(player,r,tool)
             local target=self:findTarget(player,root,char)
             if not target then return end
             local damage=target.Player and self.cfg.PlayerDamage or self.cfg.NPCDamage
+            if target.Player and self.ctx.panels and self.ctx.panels:canPvP(char,target.Model) then damage=self.cfg.NPCDamage end
             local before=target.Hum.Health
             if damage>0 then target.Hum:TakeDamage(damage) end
             -- No forced stagger/velocity/knockdown. A nonlethal hit still
@@ -112,7 +113,7 @@ end
 -- unarmed animation and contact check. Face once per swing, not each frame.
 function P:npcPunch(npc,target,damage,range,guard)
     local char=target.Character
-    local function valid()
+    local function valid(skipLOS)
         if guard and not guard() then return end
         if not npc.Model:IsDescendantOf(workspace) or npc.Hum.Health<=0 or npc.Hum.Sit
             or npc.Root.Anchored or U.isDown(npc.Model) or target.Character~=char
@@ -120,7 +121,7 @@ function P:npcPunch(npc,target,damage,range,guard)
         local root,hum=U.root(target)
         if not root or U.isDown(char) or self.ctx.hotel:anyRoomAt(root.Position)
             or (root.Position-npc.Root.Position).Magnitude>range
-            or not U.isClear(npc.Root.Position,root.Position,{npc.Model,char}) then return end
+            or not skipLOS and not U.isClear(npc.Root.Position,root.Position,{npc.Model,char}) then return end
         return root,hum
     end
     local root=valid()
@@ -131,10 +132,32 @@ function P:npcPunch(npc,target,damage,range,guard)
     self.anim:play(npc.Model,"Punch",function() return valid()~=nil end)
     task.delay(self.cfg.Windup,function()
         local ok,err=pcall(function()
-            local hit,hum=valid()
+            local registry=self.ctx.npcs
+            local hit,hum=valid(registry and registry.actor~=nil)
             if not hit then return end
-            if damage>0 then hum:TakeDamage(damage) end
-            if hum.Health>0 then self:react(char) end
+            local victim=char
+            if registry and registry.actor then
+                -- A bystander stepping into a swing can take the hit instead.
+                local options={{Model=char,Root=hit,Hum=hum}}
+                for model,other in pairs(registry.byModel) do
+                    if model~=npc.Model and model~=char and not other.Fixed and registry:alive(other)
+                        and not U.isDown(model) and not self.ctx.hotel:anyRoomAt(other.Root.Position) then
+                        options[#options+1]={Model=model,Root=other.Root,Hum=other.Hum}
+                    end
+                end
+                local selected=P.selectTarget(npc.Root.Position,npc.Root.CFrame.LookVector,options,
+                    {Range=range,VerticalRange=self.cfg.VerticalRange,MinDot=self.cfg.MinDot},function(t)
+                        return U.isClear(npc.Root.Position,t.Root.Position,{npc.Model,t.Model})
+                    end)
+                if not selected then return end
+                victim,hit,hum=selected.Model,selected.Root,selected.Hum
+            end
+            if self.ctx.gear and self.ctx.gear.damage then
+                self.ctx.gear:damage(victim,hum,damage,nil,npc.Model)
+            else
+                if damage>0 then hum:TakeDamage(damage) end
+                if hum.Health>0 then self:react(victim) end
+            end
             Audio.play(self.ctx,"Punch",hit,2)
         end)
         if not ok then U.warn("NPC punch recovered: "..tostring(err)) end

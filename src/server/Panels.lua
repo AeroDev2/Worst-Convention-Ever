@@ -2,6 +2,7 @@
 local U=require(script.Parent.Util)
 local A=require(script.Parent.AchievementData)
 local Challenge=require(script.Parent.PanelChallenges)
+local Absurd=require(script.Parent.AbsurdPanels)
 local HttpService=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local Panels={}
@@ -20,6 +21,14 @@ local function roomName(stage)
 end
 local function attendance(panel)
     local npc,players=0,0
+    local event=panel.Entertainment
+    if event and event.Phase then
+        for _,r in ipairs(event.Roster) do if r.Model.Parent and r.Hum.Health>0 then npc+=1 end end
+        for p,m in pairs(event.People) do
+            if p.Character==m.Char and U.root(p) then players+=1 end
+        end
+        return npc,players
+    end
     for r in pairs(panel.NPCs) do
         if r.Panel==panel and r.PanelArrived and r.Root and r.Seat and ((r.Root.Position-r.Seat).Magnitude<=5 or r.PracticePanel==panel)
             and (not panel.Stage.Room or U.inside(panel.Stage.Room,r.Root.Position)) then npc+=1 end
@@ -63,10 +72,33 @@ function Panels.new(ctx)
     end)
     return self
 end
+function Panels:blocksEquipment(p)
+    local panel=self.hosts[p]
+    return panel~=nil and panel.Topic.Entertainment~=true
+end
+function Panels:inDimension(p)
+    for _,stage in ipairs(self.stages) do if stage.Active and Absurd.membership(stage.Active,p) then return true end end
+    return false
+end
+function Panels:canPvP(a,b)
+    if a==b then return false end
+    for _,stage in ipairs(self.stages) do
+        local panel=stage.Active
+        if panel and Absurd.combatMembership(panel,a) and Absurd.combatMembership(panel,b) then return true end
+    end
+    return false
+end
+function Panels:offer(p,id)
+    for _,stage in ipairs(self.stages) do
+        local panel=stage.Active
+        if panel and panel.Id==id then Absurd.offer(self,panel,p) return end
+    end
+end
 function Panels:block(p)
     if not self.ctx.profiles:get(p) then return "Your account is still loading." end
     if not U.root(p) or U.isDown(p.Character) then return "Stand up before hosting a panel." end
     if self.hosts[p] then return "You already have a panel in progress." end
+    if self:inDimension(p) then return "Survive the dimension first." end
     if self.ctx.jobs and self.ctx.jobs.shifts[p] then return "End your work shift before hosting." end
     if self.ctx.machines and self.ctx.machines.attempts[p] then return "Finish or cancel the claw attempt first." end
     local wait=math.ceil((self.cooldowns[p] or 0)-os.clock())
@@ -87,7 +119,7 @@ function Panels:directory(p,preferred,refresh)
         local record={Id=i,Name=roomName(stage),Here=here,Busy=active~=nil,Distance=dist,
             Position=stage.Host.Position,RoomCFrame=stage.Room and stage.Room.CFrame,RoomSize=stage.Room and stage.Room.Size,
             Host=active and active.Host.DisplayName,Topic=active and active.Topic.Name,
-            Gathering=active and active.Gathering==true,NPCs=npc,Players=players,
+            Gathering=active and active.Gathering==true,Entertainment=active and active.Topic.Entertainment==true,NPCs=npc,Players=players,
             CanHost=here and not active and not blocked,CanAttend=active~=nil and active.Host~=p
                 and present(p,stage,stage.Audience,self.ctx.config.Panel.AudienceRadius,false)}
         table.insert(rooms,record)
@@ -101,7 +133,9 @@ function Panels:showAudience(panel,p)
     local npc,players=attendance(panel)
     self.ctx:send(p,"PanelAttending",{Kind="PanelAudience",Id=panel.Id,Topic=panel.Topic.Name,Host=panel.Host.DisplayName,
         Room=roomName(panel.Stage),Round=panel.Round,Failures=panel.Failures,Cheer=panel.Cheer,Boo=panel.Boo,
-        Gathering=panel.Gathering==true,NPCs=npc,Players=players,Reacted=panel.Reacted[tostring(p.UserId)]~=nil})
+        Gathering=panel.Gathering==true,NPCs=npc,Players=players,Reacted=panel.Reacted[tostring(p.UserId)]~=nil,
+        Entertainment=panel.Topic.Entertainment==true,Exchange=panel.Topic.Challenge=="Exchange" and panel.Gathering==true,
+        Description=panel.Topic.Description,Offered=panel.Entertainment and panel.Entertainment.Offers[p]~=nil})
 end
 function Panels:attend(p,stageId)
     if not self.ctx.profiles:get(p) or not U.integer(stageId,1,#self.stages) then return end
@@ -137,6 +171,9 @@ function Panels:updateRooms(only,force)
         end
         local active=chosen and chosen.Active
         for _,stage in ipairs(self.stages) do
+            if stage.Active and Absurd.membership(stage.Active,p) then active=stage.Active end
+        end
+        for _,stage in ipairs(self.stages) do
             local panel=stage.Active
             if panel and panel.Attendees[p] and (panel~=active or self.hosts[p] or panel.Host==p) then
                 panel.Attendees[p]=nil self.ctx:send(p,"PanelEnded",panel.Id)
@@ -161,10 +198,14 @@ end
 function Panels:refresh(panel)
     local npc,players=attendance(panel)
     for p in pairs(panel.Attendees) do
-        if present(p,panel.Stage,panel.Stage.Audience,self.ctx.config.Panel.AudienceRadius,false) then
+        if present(p,panel.Stage,panel.Stage.Audience,self.ctx.config.Panel.AudienceRadius,false) or Absurd.membership(panel,p) then
             self.ctx:send(p,"AudienceUpdate",{Id=panel.Id,Round=panel.Round,Failures=panel.Failures,
                 Cheer=panel.Cheer,Boo=panel.Boo,Gathering=panel.Gathering==true,NPCs=npc,Players=players,
-                Reacted=panel.Reacted[tostring(p.UserId)]~=nil})
+                Reacted=panel.Reacted[tostring(p.UserId)]~=nil,
+                Exchange=panel.Topic.Challenge=="Exchange" and panel.Gathering==true,
+                Offered=panel.Entertainment and panel.Entertainment.Offers[p]~=nil,
+                EventText=panel.Entertainment and panel.Entertainment.Text,
+                EndsAt=panel.Entertainment and panel.Entertainment.Ends})
         else panel.Attendees[p]=nil self.ctx:send(p,"PanelEnded",panel.Id) end
     end
     self.ctx:send(panel.Host,"PanelAttendance",{Id=panel.Id,NPCs=npc,Players=players})
@@ -212,6 +253,10 @@ function Panels:start(p,index,permitId,stageId)
     -- No yield before claiming the room. Multiple clients cannot start the
     -- same room or duplicate a permit/reward.
     stage.Active=panel self.hosts[p]=panel self.sessions[p]=nil
+    if topic.Entertainment then
+        local ok,err=pcall(Absurd.prepare,self,panel)
+        if not ok then self:finish(panel,false,"Entertainment setup failed: "..tostring(err),false,true) return end
+    end
     ctx:announce(p.DisplayName.." is hosting "..panel.Topic.Name.." at "..roomName(stage)..".")
     self:invite(panel)
     self:updateRooms()
@@ -219,13 +264,19 @@ function Panels:start(p,index,permitId,stageId)
         local npc,players=attendance(panel)
         ctx:send(p,"PanelGather",{Id=panel.Id,Topic=topic.Name,Room=roomName(stage),EndsAt=panel.StartAt,
             Rounds=c.Panel.Rounds,Steps=c.Panel.Steps,MaxFailures=c.Panel.MaxFailures,Reward=c.Panel.Reward,
-            Permit=permitId and c.Permits[permitId].Name,NPCs=npc,Players=players})
+            Permit=permitId and c.Permits[permitId].Name,NPCs=npc,Players=players,
+            Entertainment=topic.Entertainment==true,Prompt=topic.Description})
     else self:round(panel) end
 end
 function Panels:round(panel)
     if panel.Stage.Active~=panel then return end
     local c=self.ctx.config.Panel
     panel.Gathering=false panel.Round+=1
+    if panel.Entertainment then
+        local ok,err=pcall(Absurd.begin,self,panel)
+        if not ok then self:finish(panel,false,"Entertainment setup failed: "..tostring(err),false,true) end
+        return
+    end
     local ok,info,why=pcall(Challenge.begin,self,panel)
     if not ok or not info then
         self:finish(panel,false,ok and why or "Demonstration setup failed: "..tostring(info),false,true)
@@ -296,17 +347,22 @@ end
 function Panels:finish(panel,success,reason,quiet,setupError)
     if panel.Stage.Active~=panel then return end
     local cancelled=not success and (panel.Gathering==true or setupError==true)
+    if panel.Entertainment then
+        local cleaned,err=pcall(Absurd.clean,self,panel)
+        if not cleaned then U.warn("Entertainment cleanup: "..tostring(err)) end
+    end
     Challenge.clean(self,panel)
     local ctx,c=self.ctx,self.ctx.config
     panel.Stage.Active=nil self.hosts[panel.Host]=nil
     self.cooldowns[panel.Host]=os.clock()+(setupError and 3 or c.Panel.HostCooldown)
     panel.Waiting=false panel.Gathering=false
-    local ok,err=pcall(function() ctx.npcs:endPanel(panel,not success and not cancelled) end)
+    local ok,err=pcall(function() ctx.npcs:endPanel(panel,not panel.Entertainment and not success and not cancelled) end)
     if not ok then U.warn("Panel cleanup recovered: "..tostring(err)) end
     ctx:send(panel.Host,"PanelEnded",panel.Id)
     for p in pairs(panel.Attendees) do
         ctx:send(p,"PanelEnded",panel.Id)
-        ctx:notice(p,success and "The panel ended without incident. Disturbing." or cancelled and "The panel was cancelled." or "The audience has filed a physical complaint.")
+        ctx:notice(p,panel.Entertainment and (reason or "The entertainment panel has ended.") or
+            (success and "The panel ended without incident. Disturbing." or cancelled and "The panel was cancelled." or "The audience has filed a physical complaint."))
     end
     local data=ctx.profiles:get(panel.Host)
     local reward,approved=0,nil
@@ -319,7 +375,7 @@ function Panels:finish(panel,success,reason,quiet,setupError)
     elseif not success and not cancelled and data then A.add(data,"PanelFailure",1) end
     if not quiet then
         local headline=success and ("Successful panel! +$"..reward..(approved and " • Permit approved!" or ""))
-            or cancelled and (reason or "Panel cancelled before the demonstration. No reward.") or "Panel failed. The audience demands a refund in violence."
+            or (panel.Entertainment and reason and (reason.." No host reward.")) or cancelled and (reason or "Panel cancelled before the demonstration. No reward.") or "Panel failed. The audience demands a refund in violence."
         ctx:send(panel.Host,"PanelResult",{Id=panel.Id,Success=success,Cancelled=cancelled,Topic=panel.Topic.Name,Reward=reward,
             Approved=approved,Reason=reason,Headline=headline,Failures=panel.Failures,Round=panel.Round})
     end
@@ -334,13 +390,21 @@ function Panels:tick()
     for _,stage in ipairs(self.stages) do
         local p=stage.Active
         if p then
-            if not present(p.Host,stage,stage.Host,self.ctx.config.Panel.StageRadius,false) or p.Host.Character~=p.Character then
+            if p.Entertainment and not p.Gathering and p.Entertainment.Phase then
+                -- Once the absurd event starts, a host death never strands the
+                -- remaining audience. Only the original character can return.
+                local ok,err=pcall(Absurd.tick,self,p,t,now)
+                if not ok then
+                    U.warn("Entertainment tick: "..tostring(err))
+                    self:finish(p,false,"The convention misplaced the panel. Returning everyone.",false,true)
+                end
+            elseif not present(p.Host,stage,stage.Host,self.ctx.config.Panel.StageRadius,false) or p.Host.Character~=p.Character then
                 self:finish(p,false,"You left the panel room or were incapacitated.")
             elseif p.Gathering and t>=p.StartAt then self:round(p)
             elseif p.Waiting and t>p.Deadline+(self.ctx.config.Panel.AnswerGrace or 0) then self:result(p,false)
             elseif p.Waiting then Challenge.tick(self,p) end
             if stage.Active==p then
-                if now>=p.NextInvite and p.Round<=2 then
+                if now>=p.NextInvite and p.Round<=2 and (not p.Entertainment or p.Gathering) then
                     p.NextInvite=now+(self.ctx.config.Panel.InviteRetry or 5) self:invite(p)
                 end
                 if now>=p.NextRefresh then p.NextRefresh=now+1.5 self:refresh(p) end
@@ -352,6 +416,11 @@ function Panels:remove(p)
     if self.hosts[p] then self:finish(self.hosts[p],false,"The host left the server.",true) end
     self.sessions[p]=nil self.cooldowns[p]=nil
     if self.roomContext then self.roomContext[p]=nil end
-    for _,s in ipairs(self.stages) do if s.Active then s.Active.Attendees[p]=nil end end
+    for _,s in ipairs(self.stages) do
+        if s.Active then
+            s.Active.Attendees[p]=nil
+            if s.Active.Entertainment then s.Active.Entertainment.People[p]=nil s.Active.Entertainment.Offers[p]=nil end
+        end
+    end
 end
 return Panels

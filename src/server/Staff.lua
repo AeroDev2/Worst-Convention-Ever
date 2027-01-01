@@ -108,6 +108,7 @@ function Staff:report(player, reason, duration)
 end
 
 function Staff:violation(player, root)
+    if self.ctx.panels and self.ctx.panels:inDimension(player) then return nil end
     if self.ctx.monetization and self.ctx.monetization:isStaff(player) then return nil end
     if self.ctx.hotel:safe(player,root.Position) then return nil end
     local c,hour = self.ctx.config,self.ctx.hour

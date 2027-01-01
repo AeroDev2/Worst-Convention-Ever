@@ -712,7 +712,7 @@ function Booths:dispatch(records,now)
             if r.Booth then
                 reserved[r.Booth]=r
                 assigned+=1
-            elseif not r.Panel and not r.Rage and not r.Machine and not r.RestingSeat and not r.Hum.SeatPart and now>=r.BuyAt and now>=(r.TryAt or 0)
+            elseif not r.Panel and not r.Rage and not r.Machine and not r.ChaosPanel and not r.PanelDimension and not r.RestingSeat and not r.Hum.SeatPart and now>=r.BuyAt and now>=(r.TryAt or 0)
                 and (not self.ctx.soloCrowd or not self.ctx.soloCrowd.canShop or self.ctx.soloCrowd:canShop(r,now)) then
                 table.insert(available,r)
             end

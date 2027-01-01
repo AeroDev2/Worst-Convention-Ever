@@ -337,7 +337,7 @@ function G:take(p,id,carryOnly)
     if not d or not U.str(id) or not Access.canUse(d,self.ctx.config,id) then return false end
     local item=self.ctx.config.Items[id]
     if not item or not kinds[item.GearKind] or self.ctx.assetReady and not self.ctx.assetReady(item) then self.ctx:notice(p,"This equipment asset is unavailable.") return false end
-    if self.ctx.panels and self.ctx.panels.hosts[p] then return false end
+    if self.ctx.panels and self.ctx.panels:blocksEquipment(p) then return false end
     self:join(p)
     local r=self.players[p]
     if item.GearKind=="Pet" then
@@ -364,7 +364,7 @@ function G:take(p,id,carryOnly)
     return true
 end
 function G:removeSelection(p,id)
-    if not U.str(id) or self.ctx.panels and self.ctx.panels.hosts[p] then return false end
+    if not U.str(id) or self.ctx.panels and self.ctx.panels:blocksEquipment(p) then return false end
     local r=self.players[p]
     local d=self.ctx.profiles:get(p)
     if not r or not d then return false end
@@ -470,6 +470,23 @@ function G:canPlayerHurt(target)
     end
     return false
 end
+function G:canHit(target,player,character,intended,ambient)
+    if not target or target==character or target:GetAttribute("WCE_VisualActor")==true
+        or target:GetAttribute("WCE_Corpse")==true or target:GetAttribute("WCE_NPCRole")=="Tutorial" then return false end
+    local victim=Players:GetPlayerFromCharacter(target)
+    if player then
+        if ambient or player.Character~=character or not self.ctx.profiles:get(player) then return false end
+        if victim then return self.ctx.panels and self.ctx.panels:canPvP(character,target) or false end
+        return self:canPlayerHurt(target)
+    end
+    -- Only registered real NPC attackers, including event actors/staff.
+    local n=self.ctx.npcs
+    if not n or not n:actor(character) then return false end
+    if victim then
+        return not ambient and intended==target and self.ctx.profiles:get(victim)~=nil
+    end
+    return n:actor(target)~=nil
+end
 function G:damage(target,hum,damage,player,character)
     if damage<=0 then return false end
     local before=hum.Health
@@ -479,6 +496,8 @@ function G:damage(target,hum,damage,player,character)
         if self.ctx.punch then self.ctx.punch:react(target) end
         if player and character and player.Character==character and self.ctx.npcs then
             self.ctx.npcs:provoked(target,player,character)
+        elseif not player and character and self.ctx.npcs then
+            self.ctx.npcs:provokedNPC(target,character)
         end
     end
     return true
@@ -494,8 +513,8 @@ function G:fishImpact(model,f,part)
     if f.Touch then f.Touch:Disconnect() f.Touch=nil end
     f.Body.CanTouch=false
     local th,tr=living(target)
-    if not f.Ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position)
-        and (f.Target and target==f.Target or f.Player and self:canPlayerHurt(target)) then
+    if th and not self.ctx.hotel:anyRoomAt(tr.Position)
+        and self:canHit(target,f.Player,f.Character,f.Target,f.Ambient) then
         self:damage(target,th,self.ctx.config.Gear.FishDamage or 2,f.Player,f.Character)
     end
     if f.Body.Parent then Audio.play(self.ctx,"Fish",f.Body,1.5) end
@@ -621,7 +640,7 @@ function G:fireLaser(p,point)
 end
 function G:use(r,npcTarget,ambient,aimPoint)
     if r.Player and self.ctx.jobs and self.ctx.jobs.shifts[r.Player] then return false end
-    if r.Player and self.ctx.panels and self.ctx.panels.hosts[r.Player] then return false end
+    if r.Player and self.ctx.panels and self.ctx.panels:blocksEquipment(r.Player) then return false end
     local e=r.Tool if not e then return false end
     local character=e.Character
     local hum,root=living(character)
@@ -733,8 +752,8 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
     local th,tr=living(target)
-    if not ambient and th and not self.ctx.hotel:anyRoomAt(tr.Position) and
-        (npcTarget and target==npcTarget or r.Player and self:canPlayerHurt(target)) then
+    if th and not self.ctx.hotel:anyRoomAt(tr.Position) and
+        self:canHit(target,r.Player,character,npcTarget,ambient) then
         local c=self.ctx.config.Gear
         local damage=kind=="Gun" and 18 or kind=="Polearm" and 15 or kind=="Sword" and c.SwordDamage or kind=="Laser" and c.LaserDamage or kind=="Fish" and c.FishDamage or 0
         if damage>0 then self:damage(target,th,damage,r.Player,character) end
@@ -885,7 +904,7 @@ function G:tick(t)
         if r.Tool then WeaponAnim.update(r.Tool,U.isDown(npc.Model)) end
         if not npc.Model.Parent or npc.Hum.Health<=0 then self:removeNPC(npc)
         elseif r.Tool and t>=r.Tool.AmbientAt and t>=(self.NextAmbient or 0)
-            and not (npc.Booth or npc.Panel or npc.Rage or npc.Machine or npc.RestingSeat or npc.Hum.SeatPart)
+            and not (npc.Booth or npc.Panel or npc.Rage or npc.Machine or npc.RestingSeat or npc.Hum.SeatPart or npc.ChaosPanel or npc.PanelDimension)
             and npc.Root.AssemblyLinearVelocity.Magnitude<1 and npc.NavState~="Moving" then
             r.Tool.AmbientAt=t+math.random(22,55)
             for _,p in ipairs(Players:GetPlayers()) do

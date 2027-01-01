@@ -36,6 +36,7 @@ function NPCs:register(model,fixed,role)
         Budget=cap,BudgetCap=cap,RechargeAt=os.clock()+self.ctx.config.Booth.RechargeSeconds,
         BuyAt=0,Wardrobe={},Owned={},LastPurchase={},LastBudgetAt=os.clock()}
     self.byModel[model]=r table.insert(self.records,r)
+    if not fixed and not root.Anchored and role~="Tutorial" then model:AddTag("WCE_RageBaitTarget") end
     if self.ctx.identity then self.ctx.identity:markNPC(model,role or "Attendee") end
     Anim.start(r)
     return r
@@ -46,21 +47,24 @@ function NPCs:registerEvent(r)
     if self.byModel[r.Model] then return false end
     r.Event=true r.Owned=r.Owned or {} r.LastPurchase=r.LastPurchase or {}
     self.events[r.Model]=r self.byModel[r.Model]=r
+    if not r.Root.Anchored then r.Model:AddTag("WCE_RageBaitTarget") end
     return true
 end
 function NPCs:unregisterEvent(r)
     if self.events[r.Model]~=r then return end
     self.events[r.Model]=nil
+    r.Model:RemoveTag("WCE_RageBaitTarget")
     if self.byModel[r.Model]==r then self.byModel[r.Model]=nil end
     if self.ctx.gear then self.ctx.gear:removeNPC(r) end
     self:calm(r)
 end
 function NPCs:unregister(r)
-    if r.Panel or r.Rage or r.Booth or r.Machine then return false end
+    if r.Panel or r.Rage or r.Booth or r.Machine or r.PanelDimension or r.ChaosPanel then return false end
     if self.ctx.gear then self.ctx.gear:removeNPC(r) end
     self:restoreSeatState(r)
     self.nav:forget(r) Anim.destroy(r)
     self.byModel[r.Model]=nil
+    r.Model:RemoveTag("WCE_RageBaitTarget")
     for i,x in ipairs(self.records) do if x==r then table.remove(self.records,i) break end end
     return true
 end
@@ -71,14 +75,14 @@ function NPCs:afford(r,id,price,quantity)
     quantity=quantity or 1
     local c=self.ctx.config
     local item=c.Items[id]
-    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and not r.Rage and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and not r.Rage and not r.ChaosPanel and not r.PanelDimension and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
         and ((r.Owned and r.Owned[id]) or 0)+quantity<=100
         and price<=item.SellPrice*c.Booth.NPCPriceMultiplier
         and os.clock()-((r.LastPurchase and r.LastPurchase[id]) or -math.huge)>=T.RepeatPurchaseSeconds
 end
 function NPCs:machineAfford(r,id,price)
     local item=self.ctx.config.Items[id]
-    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and self:alive(r) and not U.isDown(r.Model) and not r.Panel and not r.Rage and r.BuyAt<=os.clock() and r.Budget>=price
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and self:alive(r) and not U.isDown(r.Model) and not r.Panel and not r.Rage and not r.ChaosPanel and not r.PanelDimension and r.BuyAt<=os.clock() and r.Budget>=price
         and self.ctx.config.Items[id]~=nil
         and (r.Owned[id] or 0)<100
 end
@@ -210,7 +214,7 @@ function NPCs:invite(panel)
         end
     end
     for _,r in ipairs(self.records) do
-        if not r.Fixed and not r.Panel and not r.Rage and not r.Booth and not r.Machine and self:alive(r) and not U.isDown(r.Model) then
+        if not r.Fixed and not r.Panel and not r.Rage and not r.Booth and not r.Machine and not r.PanelDimension and not r.ChaosPanel and self:alive(r) and not U.isDown(r.Model) then
             idle+=1
             if not panel.Rejected[r] and (r.Root.Position-panel.Stage.Audience.Position).Magnitude<=(c.InviteRadius or 100)
                 and self.nav:allows(r,panel.Stage.Audience.Position) then table.insert(candidates,r) end
@@ -242,13 +246,16 @@ function NPCs:invite(panel)
 end
 -- Retaliation is private to the injured attendee, not a staff misconduct
 -- report or a crowd-wide alarm. Cancel conflicting commercial/navigation jobs.
-function NPCs:beginRage(r,player,character,now,seconds,reason)
-    local ctx=self.ctx
-    local root=player and U.root(player)
-    if not root or player.Character~=character or not ctx.profiles:get(player)
-        or not self:alive(r) or r.Fixed or r.Root.Anchored
-        or r.Model:GetAttribute("WCE_NPCRole")=="Tutorial"
-        or ctx.hotel:anyRoomAt(root.Position) or ctx.hotel:anyRoomAt(r.Root.Position) then return false end
+-- General combat actors: registered attendees/event characters and staff.
+-- Staff are targets but still do not enforce (or retaliate over) violence.
+function NPCs:actor(model)
+    local r=self.byModel[model]
+    if r then return r end
+    for _,staff in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do
+        if staff.Model==model then return staff end
+    end
+end
+function NPCs:setRage(r,player,character,other,now,seconds,reason)
     local prior=r.Rage
     if not prior or prior.Player~=player or prior.Character~=character then
         if r.Panel then
@@ -260,21 +267,40 @@ function NPCs:beginRage(r,player,character,now,seconds,reason)
         r.Explore=nil r.DenReturn=nil r.Wander=nil
         if r.Event then r.Pursuit=nil r.Goal=nil r.NextGoal=0 end
         if r.Hum.SeatPart then self:leaveSeat(r,now) end
-        r.Rage={Player=player,Character=character,Until=now+seconds,
+        r.Rage={Player=player,Character=character,Other=other,Until=now+seconds,
             AttackAt=math.max(now,prior and prior.AttackAt or now),Reason=reason}
         r.Model:SetAttribute("WCE_Aggro",true)
         r.Model:SetAttribute("WCE_CrowdGoal","Angry attendee")
-        if ctx.punch then ctx.punch.anim:prepare(r.Model) end
+        if self.ctx.punch then self.ctx.punch.anim:prepare(r.Model) end
         return true
     end
-    -- A further real hit extends the grudge without resetting attack timing.
     prior.Until=math.max(prior.Until,now+seconds)
     return true
+end
+function NPCs:canRage(r,root)
+    return root and self:alive(r) and not r.Fixed and not r.Root.Anchored
+        and r.Model:GetAttribute("WCE_NPCRole")~="Tutorial"
+        and not self.ctx.hotel:anyRoomAt(root.Position) and not self.ctx.hotel:anyRoomAt(r.Root.Position)
+end
+function NPCs:beginRage(r,player,character,now,seconds,reason)
+    local root=player and U.root(player)
+    if not root or player.Character~=character or not self.ctx.profiles:get(player) or not self:canRage(r,root) then return false end
+    return self:setRage(r,player,character,nil,now,seconds,reason)
+end
+function NPCs:beginNPCrage(r,other,now,seconds,reason)
+    if not other or other==r or not self:alive(other) or not self:canRage(r,other.Root)
+        or other.Model:GetAttribute("WCE_NPCRole")=="Tutorial" then return false end
+    return self:setRage(r,nil,other.Model,other,now,seconds,reason)
 end
 function NPCs:provoked(model,player,character)
     local r=self.byModel[model]
     if not r then return false end
     return self:beginRage(r,player,character,os.clock(),self.ctx.config.AttendeeCombat.RetaliationSeconds,"Attacked")
+end
+function NPCs:provokedNPC(model,character)
+    local r=self.byModel[model]
+    if not r or model==character then return false end
+    return self:beginNPCrage(r,self:actor(character),os.clock(),self.ctx.config.AttendeeCombat.RetaliationSeconds,"Attacked")
 end
 function NPCs:calm(r)
     if not r.Rage then return end
@@ -286,9 +312,11 @@ function NPCs:rageStep(r,now)
     local ctx,c=self.ctx,self.ctx.config
     local rage=r.Rage
     if not rage then return false end
-    local target=rage.Player
-    local root,hum=U.root(target)
-    if not root or not ctx.profiles:get(target) or target.Character~=rage.Character or now>=rage.Until
+    local target=rage.Player or (rage.Other and {Character=rage.Other.Model})
+    local root,hum
+    if target then root,hum=U.root(target) end
+    local valid=rage.Player and ctx.profiles:get(rage.Player) or rage.Other and self:actor(rage.Other.Model)==rage.Other and self:alive(rage.Other)
+    if not root or not valid or target.Character~=rage.Character or now>=rage.Until
         or not self.nav:allows(r,root.Position) or ctx.hotel:anyRoomAt(root.Position)
         or ctx.hotel:anyRoomAt(r.Root.Position) then
         self:calm(r) return false
@@ -309,6 +337,7 @@ function NPCs:rageStep(r,now)
                     ctx.punch:npcPunch(r,target,c.Panel.RageDamage,punchRange,function()
                         return r.Rage==rage and os.clock()<rage.Until
                     end)
+                elseif ctx.gear then ctx.gear:damage(target.Character,hum,c.Panel.RageDamage,nil,r.Model)
                 else hum:TakeDamage(c.Panel.RageDamage) end
             end
         end
@@ -402,6 +431,52 @@ function NPCs:seatStep(r,now)
     if now>=r.RestUntil then self:leaveSeat(r,now) return false end
     return true
 end
+local function baitBubble(model,root,rng)
+    local lines={"Your badge is on backwards.","Actually, this isn't a convention.","Your panel had no chairs.","That hat is technically a bowl."}
+    local bubble=Instance.new("BillboardGui")
+    bubble.Name="WCE_RageBait" bubble.Adornee=U.part(model,"Head") or root
+    bubble.Size=UDim2.fromOffset(185,48) bubble.StudsOffset=Vector3.new(0,2,0)
+    bubble.MaxDistance=35 bubble.AlwaysOnTop=false bubble.Parent=model
+    local text=Instance.new("TextLabel") text.Size=UDim2.fromScale(1,1) text.BackgroundTransparency=.2
+    text.BackgroundColor3=Color3.fromRGB(30,0,30) text.TextColor3=Color3.fromRGB(230,230,255)
+    text.TextWrapped=true text.TextSize=14 text.Font=Enum.Font.GothamMedium
+    text.Text=lines[rng:NextInteger(1,#lines)] text.Parent=bubble
+    game:GetService("Debris"):AddItem(bubble,3)
+end
+-- A player who completed the lesson gets the same nuisance ability for
+-- this server visit. The server validates the actual nearby NPC and cooldown.
+function NPCs:playerBait(player,model)
+    if not player:GetAttribute("WCE_RageBaitTrained") or not self.ctx.profiles:get(player)
+        or (player:GetAttribute("WCE_RageBaitReadyAt") or 0)>os.clock()
+        or self.ctx.panels and (self.ctx.panels:inDimension(player) or self.ctx.panels:blocksEquipment(player)) then return false end
+    local r=self.byModel[model]
+    local root=U.root(player)
+    if not root or U.isDown(player.Character) or not r or r.Rage or r.Panel or r.ChaosPanel
+        or not self:canRage(r,root) or (root.Position-r.Root.Position).Magnitude>12
+        or not U.isClear(root.Position,r.Root.Position,{player.Character,r.Model}) then return false end
+    if self:beginRage(r,player,player.Character,os.clock(),self.ctx.config.AttendeeCombat.RetaliationSeconds,"Rage baited") then
+        player:SetAttribute("WCE_RageBaitReadyAt",os.clock()+10)
+        baitBubble(player.Character,root,self.rng)
+        return true
+    end
+    return false
+end
+function NPCs:bait(r,now)
+    if not r.RageBaitAt or now<r.RageBaitAt or r.Rage or r.Panel or r.ChaosPanel or r.PanelDimension or r.Fixed or r.Booth or r.Machine then return end
+    r.RageBaitAt=now+self.rng:NextNumber(12,30)
+    local candidates={}
+    for _,other in ipairs(self.records) do
+        if other~=r and not other.Fixed and not other.Rage and not other.Panel and not other.ChaosPanel and not other.PanelDimension
+            and self:alive(other) and not U.isDown(other.Model)
+            and (other.Root.Position-r.Root.Position).Magnitude<=12
+            and U.isClear(r.Root.Position,other.Root.Position,{r.Model,other.Model}) then candidates[#candidates+1]=other end
+    end
+    if #candidates==0 then return end
+    local victim=candidates[self.rng:NextInteger(1,#candidates)]
+    if self:beginNPCrage(victim,r,now,self.ctx.config.AttendeeCombat.RetaliationSeconds,"Rage baited") then
+        baitBubble(r.Model,r.Root,self.rng)
+    end
+end
 function NPCs:step(r,now,think)
     local ctx,c=self.ctx,self.ctx.config
     if not self:alive(r) then
@@ -438,7 +513,10 @@ function NPCs:step(r,now,think)
         end
         r.PanelReactionUntil=nil
     end
+    if r.PanelDimension then return end -- realm owns locomotion, not convention nav
     if r.Rage and self:rageStep(r,now) then return end
+    if r.ChaosPanel then return end -- entertainment session owns this short activity
+    if think then self:bait(r,now) end
     local speed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCWalkSpeed) or c.Panel.NPCWalkSpeed
     if r.Hum.WalkSpeed~=speed then r.Hum.WalkSpeed=speed end
     if r.Panel then

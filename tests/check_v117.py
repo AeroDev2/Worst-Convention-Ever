@@ -694,6 +694,39 @@ n:calm(r)
 assert(gear:damage(model,model.Hum,3,p,old) and not r.Rage) -- projectile from previous character
 local blocked={Health=100,TakeDamage=function()end}
 assert(not gear:damage(model,blocked,3,p,p.Character) and not r.Rage)
+b.Fixed=false
+assert(gear:damage(model,model.Hum,4,nil,bystander) and r.Rage.Other==b and r.Rage.Character==bystander and not b.Rage)
+local deadline=r.Rage.Until
+assert(gear:damage(model,model.Hum,1,nil,bystander) and r.Rage.Until==deadline and not b.Rage)
+ctx.npcUse=function(_,target) assert(target.Character==bystander) return true end
+ctx.gear={prepareCombat=function()end,attackRange=function()return 28 end}
+now=now+1
+assert(n:rageStep(r,now))
+b.Hum.Health=0
+assert(not n:rageStep(r,now) and not r.Rage)
+b.Hum.Health=100
+local oldServices=game.GetService
+game.GetService=function(self,key)if key=="Debris" then return {AddItem=function()end} end return oldServices(self,key) end
+Instance={new=function()return {}end}
+UDim2={fromOffset=function()return {}end,fromScale=function()return {}end}
+Color3={fromRGB=function()return {}end}
+Enum={Font={GothamMedium="Gotham"}}
+U.part=function(m)return m.Root end
+n.rng={NextNumber=function(_,a,b)return a end,NextInteger=function(_,a,b)return a end}
+r.RageBaitAt=now-1
+n:bait(r,now)
+assert(b.Rage and b.Rage.Other==r and not r.Rage and r.RageBaitAt>now)
+n:calm(b)
+p.Attrs={}
+function p:GetAttribute(k)return self.Attrs[k]end
+function p:SetAttribute(k,v)self.Attrs[k]=v end
+assert(not n:playerBait(p,bystander))
+p:SetAttribute("WCE_RageBaitTrained",true)
+assert(n:playerBait(p,bystander) and b.Rage.Player==p)
+n:calm(b)
+assert(not n:playerBait(p,bystander) and not b.Rage)
+print("PASS: trained player and NPC bait provoke only the target, validate learned permission and enforce cooldown")
+print("PASS: actual NPC damage triggers victim-only grudge, reciprocal damage on contact and disengagement on attacker death")
 r.Owned={a=1,z=1,soda=2} r.LastPurchase={a=8,z=4,soda=12}
 local equipped={}
 function gear:ready(npc,id)return true end
@@ -819,13 +852,14 @@ game={GetService=function(_,name)return name=="Players" and players or {}end}
 script={Parent={Util="util",EventAudio="audio"}}
 require=function(n)return n=="util" and U or {}end
 local P='''+module("CombatProjectiles")+r'''
+local G='''+module("MerchGear")+r'''
 local registry={}
 for _,m in ipairs({target,near,far,safe})do registry[m]={Model=m,Root=m.Root,Hum=m.Hum}end
 local frost,hits=0,0
-local ctx={profiles={get=function()return {}end},npcs={byModel=registry},staff={staff={}},
+local ctx={profiles={get=function()return {}end},npcs={byModel=registry,actor=function(_,m)return registry[m] end},staff={staff={}},
     hotel={anyRoomAt=function(_,p)return p==safe.Root.Position end},
     ragdolls={knockdown=function(_,m,t)assert(m==target and (t==2 or t==1)) frost=frost+1 end}}
-local p=setmetatable({ctx=ctx,gear={damage=function(_,m,h,d,source,character)assert(source==player and character==caster) h.Health=h.Health-d hits=hits+1 return true end},
+local p=setmetatable({ctx=ctx,gear=setmetatable({ctx=ctx,damage=function(_,m,h,d,source,character)assert(source==player and character==caster or source==nil and character==far) h.Health=h.Health-d hits=hits+1 return true end},G),
     records={},count=0,cfg={MaxActive=8}},P)
 function p:burst()end
 local grove=0
@@ -876,6 +910,22 @@ p.records[lost]=true p.count=1 p:tick(.1,9)
 assert(p.count==0 and bursts==1)
 local pos,vel=P.advance(v(0,0,0),v(10,10,0),20,.5)
 assert(pos.X==5 and pos.Y==2.5 and vel.Y==0)
+local npc={Kind="Laser",Spec=P.spec("Laser",{LaserSpeed=85,LaserRange=45},8),Character=far,Target=target,Velocity=v(10,0,0)}
+local old=near.Hum.Health
+p:hit(npc,near,near.Root.Position)
+assert(near.Hum.Health==old-8)
+npc.Ambient=true
+p:hit(npc,near,near.Root.Position)
+assert(near.Hum.Health==old-16)
+assert(not p.gear:canHit(caster,nil,far,target,false))
+assert(p.gear:canHit(caster,nil,far,caster,false))
+assert(not p.gear:canHit(caster,nil,far,caster,true))
+assert(not p.gear:canHit(other,player,caster,nil,false))
+ctx.panels={canPvP=function(_,a,b)return a==caster and b==other end}
+assert(p.gear:canHit(other,player,caster,nil,false))
+assert(not p.gear:canHit(other,player,caster,nil,true))
+ctx.panels=nil
+print("PASS: NPC-targeted and indiscriminate projectiles hit real bystanders; practice and unrelated player hits remain isolated")
 local ranged={LaserSpeed=230,LaserRange=425,MagicRange=425}
 for _,name in ipairs({"Laser","Woodland","Ice","Wind"}) do
     local spec=P.spec(name,ranged,8)
@@ -2808,6 +2858,133 @@ assert(normal.ManualActivationOnly and late.ManualActivationOnly)
 cleanup2() root2.Destroying.Callback()
 assert(not normal.ManualActivationOnly and manual.ManualActivationOnly and not late.ManualActivationOnly)
 print("PASS: actual map mount/cleanup, late tool equip, deferred signals and reopen restore precise input state")
+''')
+
+load(r'''
+-- Exercise the actual entertainment state machine without Roblox rendering.
+local t=0
+local function v(x,y,z)
+    return setmetatable({X=x,Y=y,Z=z},{
+        __index=function(a,k)
+            if k=="Magnitude" then return math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) end
+            if k=="Unit" then local n=math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) return v(a.X/n,a.Y/n,a.Z/n) end
+        end,
+        __add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end,
+        __sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end,
+        __mul=function(a,b)return v(a.X*b,a.Y*b,a.Z*b)end})
+end
+Vector3={new=v}
+local function cf(a,b,c)
+    local pos=type(a)=="table" and a or v(a or 0,b or 0,c or 0)
+    local obj={Position=pos}
+    return setmetatable(obj,{__index=function(a,k)
+        if k=="Rotation" then return cf(v(0,0,0)) end
+        if k=="ToObjectSpace" then return function(a,b)return cf(b.Position-a.Position)end end
+    end,__mul=function(a,b)return cf(a.Position+b.Position)end,__add=function(a,b)return cf(a.Position+b)end})
+end
+CFrame={new=cf,lookAt=function(a,b)return cf(a)end,Angles=function()return cf()end}
+Color3={fromRGB=function(...)return {...}end,fromHSV=function(...)return {...}end}
+Enum={Material={SmoothPlastic="plastic",Wood="wood",Metal="metal",Neon="neon"},ModelStreamingMode={Persistent="persistent"}}
+table.find=function(a,b)for i,x in ipairs(a)do if x==b then return i end end end
+workspace={GetServerTimeNow=function()return t end}
+local function new(class)
+    local a={ClassName=class,Triggered={Connect=function()end}}
+    function a:IsA(c)return c==class end
+    function a:Destroy()self.Parent=nil self.Destroyed=true end
+    function a:PivotTo(c)self.CFrame=c end
+    return setmetatable(a,{__index=function(a,k)if k=="Position" and a.CFrame then return a.CFrame.Position end end})
+end
+Instance={new=new}
+local owners={}
+local players={GetPlayerFromCharacter=function(_,m)return owners[m]end}
+game={GetService=function(_,n)return n=="Players" and players or {FindFirstChild=function()end}end}
+local function model(x)
+    local m={Parent=workspace}
+    local root={Parent=m,CFrame=cf(x,1,0),Position=v(x,1,0)}
+    local h={Health=100}
+    function h:TakeDamage(d)self.Health=self.Health-d end
+    function h:MoveTo(pos)self.Goal=pos end
+    m.Root=root m.Hum=h
+    function m:GetPivot()return root.CFrame end
+    function m:PivotTo(c)root.CFrame=c root.Position=c.Position end
+    function m:FindFirstChildOfClass()return h end
+    return m
+end
+local U={root=function(p)if p and p.Character and p.Character.Hum.Health>0 then return p.Character.Root,p.Character.Hum end end,
+    inside=function(_,pos)return math.abs(pos.Z)<100 end,isDown=function()return false end,isClear=function()return true end,
+    warn=function(msg)error(msg)end}
+script={Parent={Util="util"}}
+require=function()return U end
+local A='''+module("AbsurdPanels")+r'''
+local a,b,c={sword=2},{fish=1},{}
+assert(A.rotate({{Stock=a,Id="sword"},{Stock=b,Id="fish"},{Stock=c}},100))
+assert(a.sword==1 and not a.fish and b.sword==1 and not b.fish and c.fish==1)
+a,b={sword=1,fish=100},{fish=1}
+assert(not A.rotate({{Stock=a,Id="sword"},{Stock=b,Id="fish"}},100))
+assert(a.sword==1 and a.fish==100 and b.fish==1 and not b.sword)
+local host,guest={Character=model(0)},{Character=model(1)}
+for _,p in ipairs({host,guest}) do function p:SetAttribute(k,v)self[k]=v end end
+owners[host.Character]=host owners[guest.Character]=guest
+local profiles={[host]={Inventory={sword=1}},[guest]={Inventory={fish=2}}}
+local ctx={runtime={},profiles={get=function(_,p)return profiles[p]end},
+    config={MaxItemCount=100,Items={sword={Name="Sword",GearKind="Sword"},fish={Name="Fish",GearKind="Fish"}}},
+    notice=function()end,send=function()end,state=function()end}
+local fights,uses,reacts={},0,{}
+ctx.npcs={stop=function()end,nav={forget=function()end},reactPanel=function(_,panel,pos)reacts[#reacts+1]=pos end,
+    beginNPCrage=function(_,r,other)r.Rage={Other=other} fights[#fights+1]=r end,
+    beginRage=function(_,r,p)r.Rage={Player=p} fights[#fights+1]=r end}
+ctx.gear={npcs={},players={},ready=function()return true end,playerActive=function(_,g)return g.Tool end,
+    clear=function(_,g)g.Tool=nil end,npcEquip=function(self,r,id)self.npcs[r]={Tool={Id=id}}end,
+    take=function(self,p,id)self.received=id end,use=function()uses=uses+1 end}
+local self={ctx=ctx,hosts={},rng={NextInteger=function(_,a,b)return a end,NextNumber=function(_,a,b)return a or .4 end}}
+function self:finish(p,success,reason)p.Finished=success A.clean(self,p)end
+local function start(kind)
+    t=0
+    local stage={Id=1,Room={},Host={CFrame=cf(0,3,0),Position=v(0,3,0)},Audience={Position=v(0,0,5)}}
+    local p={Id="abc",Topic={Name=kind,Challenge=kind},Host=host,Character=host.Character,Stage=stage,AudienceRadius=35,
+        NPCs={},Attendees={[guest]=true},Gathering=true}
+    stage.Active=p self.hosts[host]=p
+    local rows={}
+    for i=1,2 do local m=model(4+i) local r={Model=m,Root=m.Root,Hum=m.Hum,Panel=p,PanelArrived=true,PanelSeat=i,Owned={}}
+        p.NPCs[r]=true rows[i]=r end
+    A.prepare(self,p)
+    return p,rows
+end
+local function begin(p)p.Gathering=false A.begin(self,p)end
+local function advance(p,when)t=when A.tick(self,p,t,t)end
+local p,r=start("Tomfoolery")
+begin(p) assert(p.Entertainment.Phase=="Cheer" and reacts[#reacts] and #fights==0)
+advance(p,2.5) assert(p.Entertainment.Phase=="Fight" and #fights==2)
+assert(A.combatMembership(p,host.Character) and A.combatMembership(p,guest.Character))
+assert(not A.combatMembership(p,model(8)))
+advance(p,57.5) assert(p.Finished and not r[1].ChaosPanel)
+p,r=start("Exchange")
+r[1].Owned.sword=1 r[2].Owned.fish=1
+ctx.gear.players[guest]={Tool={Id="fish"}}
+A.offer(self,p,guest) assert(p.Entertainment.Offers[guest])
+A.offer(self,p,guest) assert(not p.Entertainment.Offers[guest])
+A.offer(self,p,guest)
+begin(p) advance(p,2.5)
+assert(profiles[guest].Inventory.fish==1 and profiles[guest].Inventory.sword==1 and ctx.gear.received=="sword")
+assert(not r[1].Owned.sword and r[1].Owned.fish==1)
+advance(p,3.2) assert(uses>0)
+advance(p,28) assert(p.Finished and not p.Entertainment.Prompt)
+p,r=start("RageBait") begin(p)
+assert(not r[1].RageBaitAt)
+advance(p,5) assert(r[1].RageBaitAt>5 and r[2].RageBaitAt>5 and not r[1].Rage and p.Finished and host.WCE_RageBaitTrained and guest.WCE_RageBaitTrained)
+p,r=start("Door") begin(p)
+assert(p.Entertainment.Phase=="Boo" and reacts[#reacts]==false and p.Entertainment.Door)
+advance(p,3.5) assert(p.Entertainment.Phase=="Suction" and p.Entertainment.Realm.Parent==ctx.runtime)
+local original=host.Character.Root.Position
+advance(p,6) assert(p.Entertainment.Phase=="Realm" and A.membership(p,guest))
+assert(host.Character.Root.Position.Z>4000 and r[1].PanelDimension==p)
+local deadChar=guest.Character deadChar.Hum.Health=0
+guest.Character=model(18) owners[guest.Character]=guest
+advance(p,36)
+assert(p.Finished and not p.Entertainment.Realm and not r[1].PanelDimension)
+assert(host.Character.Root.Position.X==original.X and host.Character.Root.Position.Z==original.Z)
+assert(guest.Character.Root.Position.X==18 and guest.Character.Root.Position.Z==0)
+print("PASS: four real entertainment state machines, opt-in/cancel and conservation/cap, phase and PvP scope, original-character portal return")
 ''')
 
 lib.lua_close(st)

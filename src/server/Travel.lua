@@ -84,7 +84,7 @@ function T:go(p,id)
     local root,hum=U.root(p)
     if not root or U.isDown(p.Character) or hum.Sit then return false end
     if os.clock()-(self.last[p] or -math.huge)<(ctx.config.TravelCooldown or 8) then ctx:notice(p,"Fast travel is cooling down.") return false end
-    if (ctx.panels and ctx.panels.hosts[p]) or (ctx.jobs and ctx.jobs.shifts[p]) or (ctx.machines and ctx.machines.attempts[p]) or (ctx.rigs and ctx.rigs.players[p] and ctx.rigs.players[p].Busy) then
+    if (ctx.panels and (ctx.panels.hosts[p] or ctx.panels:inDimension(p))) or (ctx.jobs and ctx.jobs.shifts[p]) or (ctx.machines and ctx.machines.attempts[p]) or (ctx.rigs and ctx.rigs.players[p] and ctx.rigs.players[p].Busy) then
         ctx:notice(p,"Finish your current activity first.") return false
     end
     local target

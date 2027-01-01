@@ -55,15 +55,25 @@ function A:throw(e,item,root,aim,target,player,ambient)
             -- A short-lived VFX only: do not ignite map assets or damage geometry.
             task.delay(1,function() if fire.Parent then fire.Enabled=false end end)
         end
-        if ambient or smoke or self.ctx.hotel:anyRoomAt(pos) then return end
-        local candidates={}
-        if target then candidates[1]=target elseif player and self.ctx.npcs then
-            for model in pairs(self.ctx.npcs.byModel) do candidates[#candidates+1]=model end
+        if (ambient and player) or smoke or self.ctx.hotel:anyRoomAt(pos) then return end
+        local candidates,seen={},{}
+        local function add(model)
+            if model and not seen[model] then seen[model]=true candidates[#candidates+1]=model end
+        end
+        add(target)
+        if self.ctx.npcs then
+            for model in pairs(self.ctx.npcs.byModel) do add(model) end
+        end
+        for _,r in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do add(r.Model) end
+        if player and self.ctx.panels then
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p.Character and self.ctx.panels:canPvP(e.Character,p.Character) then add(p.Character) end
+            end
         end
         for _,m2 in ipairs(candidates) do
             local hr=U.part(m2,"HumanoidRootPart") local hum=alive(m2)
             if hum and hr and (hr.Position-pos).Magnitude<=7 and not self.ctx.hotel:anyRoomAt(hr.Position)
-                and (target or player and player.Character==e.Character and self.gear:canPlayerHurt(m2))
+                and self.gear:canHit(m2,player,e.Character,target,ambient)
                 and not U.firstBlocker(pos,hr.Position,{m2,e.Character,emitter}) then
                 self.gear:damage(m2,hum,item.Effect=="Incendiary" and 12 or 16,player,e.Character)
             end
@@ -144,7 +154,6 @@ function A:use(r,e,item,hum,root,target,ambient,aim)
     elseif kind=="Grenade" then
         local tr=target and U.part(target,"HumanoidRootPart")
         if target and (not tr or (tr.Position-root.Position).Magnitude>24) then return false end
-        if ambient then return false end -- no accidental population-wide combat escalation
         if not self:throw(e,item,root,tr and tr.Position or aim,target,r.Player,ambient) then return false end
         e.Next=os.clock()+2.5 return true,true
     end

@@ -372,6 +372,10 @@
           "$path": "src/server/MerchActions.lua",
           "$ignoreUnknownInstances": true
         },
+        "AbsurdPanels": {
+          "$path": "src/server/AbsurdPanels.lua",
+          "$ignoreUnknownInstances": true
+        },
         "PanelChallenges": {
           "$path": "src/server/PanelChallenges.lua",
           "$ignoreUnknownInstances": true
@@ -436,6 +440,10 @@
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "$ignoreUnknownInstances": true,
+        "WCE_RageBait": {
+          "$path": "src/client/WCE_RageBait.client.lua",
+          "$ignoreUnknownInstances": true
+        },
         "WCE_Client": {
           "$path": "src/client/WCE_Client.client.lua",
           "$ignoreUnknownInstances": true

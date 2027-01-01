@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.32
+-- Worst Convention Ever | bootstrap v1.1.33
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.32 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.32" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.33 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.33" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -498,6 +498,8 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="PanelUse" then ctx.panels:use(player,a,b,d)
     elseif action=="PanelAnswer" then ctx.panels:answer(player,a,b,d)
     elseif action=="PanelReact" then ctx.panels:react(player,a,b)
+    elseif action=="PanelExchange" then ctx.panels:offer(player,a)
+    elseif action=="RageBait" then ctx.npcs:playerBait(player,a)
     elseif action=="HotelGuest" then ctx.hotel:guest(player,a,b)
     elseif action=="RoomManage" then local r=ctx.hotel:control(player) if r then ctx.hotel:showControl(player,r) end
     elseif action=="OpenDecor" then ctx.furniture:open(player)

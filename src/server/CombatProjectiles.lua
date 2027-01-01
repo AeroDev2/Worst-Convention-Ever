@@ -70,15 +70,7 @@ function P:eligible(rec,target)
         or target:GetAttribute("WCE_Corpse")==true or target:GetAttribute("WCE_NPCRole")=="Tutorial" then return end
     local hum,root=living(target)
     if not hum or self.ctx.hotel:anyRoomAt(root.Position) then return end
-    if rec.Player then
-        if Players:GetPlayerFromCharacter(target) or rec.Player.Character~=rec.Character or not self.ctx.profiles:get(rec.Player) then return end
-        -- A player may hit attendees and event actors, not the leaderboard or decorative rig.
-        if not (self.ctx.npcs and self.ctx.npcs.byModel[target]) then
-            local staff=false
-            for _,r in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do if r.Model==target then staff=true break end end
-            if not staff then return end
-        end
-    elseif rec.Target~=target then return end
+    if not self.gear:canHit(target,rec.Player,rec.Character,rec.Target,rec.Ambient) then return end
     return hum,root
 end
 function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
@@ -167,17 +159,24 @@ function P:tickGroves(now)
 end
 function P:hit(rec,target,pos)
     self:burst(rec,pos)
-    if rec.Ambient then return end
+    if rec.Ambient and rec.Player then return end -- harmless certification shot
     local cfg=rec.Spec
     if cfg.Grove then self:grove(rec,pos) end
     local candidates={}
     if target then candidates[target]=true end
     if cfg.Radius then
-        if rec.Player then
-            for m,r in pairs(self.ctx.npcs.byModel) do
-                if (r.Root.Position-pos).Magnitude<=cfg.Radius then candidates[m]=true end
+        for m,r in pairs(self.ctx.npcs.byModel) do
+            if (r.Root.Position-pos).Magnitude<=cfg.Radius then candidates[m]=true end
+        end
+        for _,r in ipairs(self.ctx.staff and self.ctx.staff.staff or {}) do
+            if (r.Root.Position-pos).Magnitude<=cfg.Radius then candidates[r.Model]=true end
+        end
+        if rec.Target then candidates[rec.Target]=true end
+        if rec.Player and self.ctx.panels then
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p.Character and self.ctx.panels:canPvP(rec.Character,p.Character) then candidates[p.Character]=true end
             end
-        elseif rec.Target then candidates[rec.Target]=true end
+        end
     end
     for m in pairs(candidates) do
         local h,root=self:eligible(rec,m)

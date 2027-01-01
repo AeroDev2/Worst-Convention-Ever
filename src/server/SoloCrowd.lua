@@ -204,7 +204,7 @@ function S:updateCirculation(records,t)
             local going=r.Booth and self:isDen(r.Booth.Part.Position) or r.Wander and self:isDen(r.Wander.Position) or r.DenReturn
             r.CountedDen=not r.Explore and (inside or going==true) or false
             if r.CountedDen then projected+=1 end
-            local idle=not r.Explore and not r.Booth and not r.Panel and not r.Rage and not r.Machine
+            local idle=not r.Explore and not r.Booth and not r.Panel and not r.Rage and not r.Machine and not r.ChaosPanel and not r.PanelDimension
             if inside and idle then table.insert(idleInside,r)
             elseif not inside and idle and not going and t>=(r.RoamUntil or 0)
                 and t>=(r.WanderRetryAt or 0) then table.insert(availableOutside,r) end
