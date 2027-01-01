@@ -1,4 +1,4 @@
--- v1.1.29 | ReplicatedFirst: do not require ordinary replicated modules here.
+-- v1.1.30 | ReplicatedFirst: do not require ordinary replicated modules here.
 -- Milestones are observed, never time-simulated. This GUI is initial-join only.
 local Players=game:GetService("Players")
 local First=game:GetService("ReplicatedFirst")
@@ -24,7 +24,7 @@ local player=Players.LocalPlayer
 while not player do task.wait() player=Players.LocalPlayer end
 local playerGui=player:WaitForChild("PlayerGui")
 gui.Parent=playerGui -- the dark cover is available at the first possible UI frame
-print(string.format("[WCE Startup] Opaque loading cover v1.1.29 mounted after %.2fs.",os.clock()-started))
+print(string.format("[WCE Startup] Opaque loading cover v1.1.30 mounted after %.2fs.",os.clock()-started))
 
 -- Build the remaining lightweight text and progress bar after mounting.
 local content=Instance.new("Frame")
@@ -39,7 +39,7 @@ local function label(name,text,y,height,size,color,font)
     t.Font=font t.TextWrapped=true t.TextXAlignment=Enum.TextXAlignment.Left t.Parent=content
     return t
 end
-local ink=Color3.fromRGB(255,255,220)
+local ink=Color3.fromRGB(230,230,255)
 local muted=Color3.fromRGB(169,167,179)
 local accent=Color3.fromRGB(255,201,105)
 label("Title","Worst Convention\nEver",0,88,34,ink,Enum.Font.GothamBold)
@@ -63,7 +63,7 @@ Run.RenderStepped:Wait()
 Run.RenderStepped:Wait()
 if gui.Parent~=playerGui then return end
 First:RemoveDefaultLoadingScreen()
-print("[WCE Startup] Loading screen v1.1.29 visible.")
+print("[WCE Startup] Loading screen v1.1.30 visible.")
 
 local function progress(loaded,boot,join,hud,synced,character)
     -- 5: screen created. 20: initial replication. 20: four server phases.

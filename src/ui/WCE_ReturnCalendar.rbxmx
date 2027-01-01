@@ -266,9 +266,9 @@
               <string name="Text">$15</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -412,9 +412,9 @@
               <string name="Text">$20</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -558,9 +558,9 @@
               <string name="Text">$25</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -704,9 +704,9 @@
               <string name="Text">$30</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -850,9 +850,9 @@
               <string name="Text">$35</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -996,9 +996,9 @@
               <string name="Text">$45</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -1142,9 +1142,9 @@
               <string name="Text">$70</string>
               <float name="TextSize">23</float>
               <Color3 name="TextColor3">
-                <R>1.0</R>
-                <G>1.0</G>
-                <B>0.8627450980392157</B>
+                <R>0.90196078431372551</R>
+                <G>0.90196078431372551</G>
+                <B>1</B>
               </Color3>
               <Color3 name="TextStrokeColor3">
                 <R>0.11764705882352941</R>
@@ -1212,9 +1212,9 @@
           <string name="Text">Today’s reward</string>
           <float name="TextSize">14</float>
           <Color3 name="TextColor3">
-            <R>1.0</R>
-            <G>1.0</G>
-            <B>0.8627450980392157</B>
+            <R>0.90196078431372551</R>
+            <G>0.90196078431372551</G>
+            <B>1</B>
           </Color3>
           <Color3 name="TextStrokeColor3">
             <R>0.11764705882352941</R>
@@ -1378,9 +1378,9 @@
           <string name="Text">Active time</string>
           <float name="TextSize">13</float>
           <Color3 name="TextColor3">
-            <R>1.0</R>
-            <G>1.0</G>
-            <B>0.8627450980392157</B>
+            <R>0.90196078431372551</R>
+            <G>0.90196078431372551</G>
+            <B>1</B>
           </Color3>
           <Color3 name="TextStrokeColor3">
             <R>0.11764705882352941</R>

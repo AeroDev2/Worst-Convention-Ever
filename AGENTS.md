@@ -17,7 +17,7 @@ support too. Apply the audit and verification matrix in
 - Author persistent UI in StarterGui (mapped .rbxmx or existing Edit-mode
   template); keep dynamic contents and bindings in scripts. Preserve builder
   edits, the permanently visible wallet, occupied square item slots, and the
-  WCE cream (255,255,220) / plum-black (30,0,30) theme. Never reset existing
+  WCE cool white (230,230,255) / plum-black (30,0,30) theme. Never reset existing
   authored visual choices merely to support another device.
 - Size/position UI against actual safe-area and available viewport dimensions.
   Avoid Roblox core controls, thumbstick, jump and other touch actions, notches,
@@ -43,3 +43,9 @@ Do not make unrelated mass GUI rewrites, overwrite the physical Studio map, or
 alter the player's authored UI merely because it appears in this audit. The
 document's proposed navigation consolidation/control map is a design proposal
 until implemented and tested. Retain the existing Rojo ownership boundaries.
+
+## Economy direction
+
+Do not add logistics complexity to the dealers den by default. Keep existing
+features working; if later user feedback calls for simplification, review
+stocking/listing/permit friction first instead of removing gameplay arbitrarily.

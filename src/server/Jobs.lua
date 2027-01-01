@@ -62,6 +62,8 @@ function Jobs.validMenu(menu,cfg)
 end
 function Jobs.new(ctx,menus)
     local self=setmetatable({ctx=ctx,menus=menus,cfg=ctx.config.Jobs,stations={},shifts={}},Jobs)
+    local zoneFolder=workspace:FindFirstChild("Zones")
+    local cafeZone=zoneFolder and U.part(zoneFolder,"Cafe")
     -- Optional authored counter/customer rigs are purely visual. No rig scripts are run by this module.
     for _,site in ipairs(U.children(ctx.map.JobSites)) do
         local menu=menus[site:GetAttribute("JobType")]
@@ -80,6 +82,12 @@ function Jobs.new(ctx,menus)
                     and not seen[part.Name] then
                     used+=1 seen[part.Name]=true
                     local station={Part=part,Menu=menu,Name=name,Site=site}
+                    if site:GetAttribute("WCE_CafeSite")==true then
+                        station.ManagedCafe=true station.CafeZone=cafeZone
+                        if not cafeZone then U.warn("Managed café requires Workspace.Zones.Cafe; shifts unavailable until restored.") end
+                        local ok,module=pcall(function() return require(script.Parent.CafeVisuals) end)
+                        if ok then station.CafeVisuals=module else U.warn("Optional café presentation unavailable: "..tostring(module)) end
+                    end
                     table.insert(self.stations,station)
                     local rig=rigs and rigs:FindFirstChild(part.Name)
                     if rig and rig:IsA("Model") then station.Rig=rig end
@@ -92,12 +100,15 @@ function Jobs.new(ctx,menus)
                         gui.Face=Enum.NormalId.Front gui.AlwaysOnTop=false gui.MaxDistance=18
                         gui.SizingMode=Enum.SurfaceGuiSizingMode.FixedSize gui.CanvasSize=Vector2.new(240,120)
                         local label=Instance.new("TextLabel")
-                        label.Size=UDim2.fromScale(1,1) label.BackgroundColor3=Color3.fromRGB(229,220,197)
-                        label.TextColor3=Color3.fromRGB(47,43,34) label.TextScaled=true
+                        label.Size=UDim2.fromScale(1,1) label.BackgroundColor3=Color3.fromRGB(230,230,255)
+                        label.TextColor3=Color3.fromRGB(30,0,30) label.TextScaled=true
                         label.Font=Enum.Font.GothamMedium label.TextWrapped=true label.Parent=gui
                         gui.Parent=sign station.Label=label
                     end
                     station.Prompt=Counter.prompt(part,"Work / resume",name,function(p) self:join(p,station) end,self.cfg.PromptDistance)
+                    -- Native proximity prompt provides click/tap and gamepad X.
+                    station.Prompt.KeyboardKeyCode=Enum.KeyCode.F
+                    station.Prompt.GamepadKeyCode=Enum.KeyCode.ButtonX
                     part:SetAttribute("WCEJobState","Vacant")
                     part:SetAttribute("WCEWorkerUserId",nil)
                     part:SetAttribute("WCEJobOrder",nil)
@@ -119,13 +130,32 @@ end
 function Jobs:open(station)
     return U.hourIn(self.ctx.hour,station.Menu.Open,station.Menu.Close)
 end
+function Jobs:inCafe(p,station)
+    if not station.ManagedCafe then return true end
+    local root=U.root(p)
+    return root~=nil and U.inside(station.CafeZone,root.Position)
+end
+function Jobs:present(station,payload)
+    local visual=station.CafeVisuals
+    if not visual then return end
+    local ok,err=pcall(function()
+        if payload then visual.update(station,payload) else visual.clear(station) end
+    end)
+    if not ok then
+        U.warn("Cafe presentation: "..tostring(err))
+        pcall(visual.clear,station)
+        station.CafeVisuals=nil -- cosmetic failures must not interrupt orders
+    end
+end
 function Jobs:available(s)
     local p=s.Player
     return p.Parent~=nil and p.Character==s.Character and self.ctx.profiles:get(p)~=nil
-        and not self.ctx.panels.hosts[p] and U.root(p)~=nil and Counter.canUse(p,s.Station.Part,self.cfg.StationRadius)
+        and not self.ctx.panels.hosts[p] and U.root(p)~=nil and self:inCafe(p,s.Station)
+        and Counter.canUse(p,s.Station.Part,self.cfg.StationRadius)
 end
 function Jobs:join(p,station)
     if not self.ctx.profiles:get(p) or not Counter.canUse(p,station.Part,self.cfg.PromptDistance+2) then return end
+    if not self:inCafe(p,station) then self.ctx:notice(p,"Enter the café to start a shift.") return end
     if self.ctx.panels.hosts[p] then self.ctx:notice(p,"Finish hosting your panel first.") return end
     if self.ctx.machines and self.ctx.machines.attempts[p] then self.ctx:notice(p,"Finish or cancel your claw attempt first.") return end
     local old=self.shifts[p]
@@ -139,6 +169,8 @@ function Jobs:join(p,station)
     local s={Id=id(),Player=p,Character=p.Character,Station=station,Revision=0,
         LastAction=t-self.cfg.ActionInterval,LastActivity=t,NextAt=t+FIRST_ORDER_DELAY,Earned=0,Served=0,Streak=0,Status="First order arriving…"}
     self.shifts[p]=s station.Worker=s
+    local _,hum=U.root(p)
+    if hum then hum:UnequipTools() end
     station.Part:SetAttribute("WCEWorkerUserId",p.UserId)
     self:sign(station,"Waiting for an order")
     self:publish(s,true)
@@ -146,7 +178,8 @@ end
 function Jobs:publish(s,opening)
     local o=s.Order
     local payload={Kind="Job",Shift=s.Id,Name=s.Station.Name,Earned=s.Earned,Served=s.Served,
-        Status=s.Status,Revision=s.Revision,NextAt=s.NextAt,Streak=s.Streak or 0,Automatic=true}
+        Status=s.Status,Revision=s.Revision,NextAt=s.NextAt,Streak=s.Streak or 0,Automatic=true,
+        Cafe=s.Station.Site:GetAttribute("JobType")=="coffee"}
     if o then
         local r=o.Recipe
         local ticket={}
@@ -168,6 +201,7 @@ function Jobs:publish(s,opening)
         if step then
             payload.Mode=step.Kind payload.Prompt=step.Prompt
             payload.Options=step.Options
+            payload.Equipment=step.Equipment payload.EquipmentLabel=step.EquipmentLabel
             if step.Kind=="Count" then
                 local added={}
                 for _,k in ipairs(step.Options) do
@@ -179,6 +213,7 @@ function Jobs:publish(s,opening)
             end
         else
             payload.Mode="Serve" payload.ReadyAt=o.ReadyAt
+            if payload.Cafe then payload.Equipment="CoffeeCup" payload.EquipmentLabel="Serving counter" end
         end
     end
     local part=s.Station.Part
@@ -186,11 +221,13 @@ function Jobs:publish(s,opening)
     part:SetAttribute("WCEJobOrder",payload.Item)
     part:SetAttribute("WCEJobStep",payload.Step)
     self.ctx:send(s.Player,opening and "JobOpen" or "JobUpdate",payload)
+    self:present(s.Station,payload)
 end
 function Jobs:leave(s,reason)
     if self.shifts[s.Player]~=s then return end
     self.shifts[s.Player]=nil
     s.Station.Worker=nil s.Order=nil
+    self:present(s.Station,nil)
     local part=s.Station.Part
     if part.Parent then
         part:SetAttribute("WCEWorkerUserId",nil)

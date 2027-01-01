@@ -3,7 +3,7 @@
 local H={}
 local bg=Color3.fromRGB(29,27,39)
 local surface=Color3.fromRGB(44,41,56)
-local ink=Color3.fromRGB(255,255,220)
+local ink=Color3.fromRGB(230,230,255)
 local muted=Color3.fromRGB(188,184,199)
 local accent=Color3.fromRGB(251,191,65)
 local green=Color3.fromRGB(106,225,145)

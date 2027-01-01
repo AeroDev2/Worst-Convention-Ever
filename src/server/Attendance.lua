@@ -69,7 +69,7 @@ function B.new(ctx)
                 title.TextScaled=true title.Font=Enum.Font.GothamBold title.Text=kind=="Local" and "ATTENDEES HERE" or (kind=="Global" and "ALL-TIME ATTENDANCE" or "THIS WEEK • UTC")
                 title.Parent=frame
                 local label=Instance.new("TextLabel") label.Size=UDim2.new(1,-16,0.81,-8) label.Position=UDim2.new(0,8,0.18,0)
-                label.BackgroundTransparency=1 label.TextColor3=Color3.fromRGB(255,255,220)
+                label.BackgroundTransparency=1 label.TextColor3=Color3.fromRGB(230,230,255)
                 label.TextScaled=true label.TextWrapped=false label.TextXAlignment=Enum.TextXAlignment.Left
                 label.TextYAlignment=Enum.TextYAlignment.Top label.Font=Enum.Font.GothamMedium
                 label.Text="Waiting for attendees…" label.Parent=frame

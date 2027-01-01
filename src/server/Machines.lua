@@ -192,7 +192,7 @@ function Machines:visual(site)
         gui.Name="WCE_MachineSign" m.SignGui=gui
         local label=Instance.new("TextLabel") label.Size=UDim2.fromScale(1,1)
         label.BackgroundTransparency=0.1 label.BackgroundColor3=Color3.fromRGB(26,26,35)
-        label.TextColor3=Color3.fromRGB(255,255,220) label.TextScaled=true label.TextWrapped=true
+        label.TextColor3=Color3.fromRGB(230,230,255) label.TextScaled=true label.TextWrapped=true
         label.Font=Enum.Font.GothamBold label.RichText=false label.Parent=gui m.Sign=label
     end
     m.Sign.Text=self:brand(m,r).."\n"..(D.stock(r)>0 and tostring(D.stock(r)).." in stock" or "SOLD OUT")

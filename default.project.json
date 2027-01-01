@@ -411,6 +411,14 @@
         "Invites": {
           "$path": "src/server/Invites.lua",
           "$ignoreUnknownInstances": true
+        },
+        "CafeSetup": {
+          "$path": "src/server/CafeSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "CafeVisuals": {
+          "$path": "src/server/CafeVisuals.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -474,6 +482,10 @@
         },
         "WCE_Invite": {
           "$path": "src/client/WCE_Invite.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "JobControls": {
+          "$path": "src/client/JobControls.lua",
           "$ignoreUnknownInstances": true
         }
       }

@@ -197,7 +197,7 @@ local title=Instance.new("TextLabel") title.Name="Song" title.BackgroundTranspar
 title.AnchorPoint=Vector2.new(0,1) title.Position=UDim2.new(0,14,1,game:GetService("UserInputService").TouchEnabled and -120 or -18)
 title.Size=UDim2.new(.6,-14,0,44) title.Text="" title.TextWrapped=true
 title.TextXAlignment=Enum.TextXAlignment.Left title.TextYAlignment=Enum.TextYAlignment.Bottom
-title.TextColor3=Color3.fromRGB(255,255,220) title.Font=Enum.Font.GothamMedium title.TextSize=13
+title.TextColor3=Color3.fromRGB(230,230,255) title.Font=Enum.Font.GothamMedium title.TextSize=13
 title.Visible=false title.Parent=titleGui
 local max=Instance.new("UISizeConstraint") max.MaxSize=Vector2.new(360,44) max.Parent=title
 local stroke=Instance.new("UIStroke") stroke.Color=Color3.fromRGB(30,0,30)

@@ -2217,8 +2217,8 @@ load(r'''
 Color3={fromRGB=function(r,g,b)return {R=r/255,G=g/255,B=b/255}end}
 local T=assert(load('''+literal(lower((ROOT/"src/shared/UITheme.lua").read_text()))+r'''))()
 local function same(c,r,g,b)return c.R==r/255 and c.G==g/255 and c.B==b/255 end
-assert(same(T.White,255,255,220) and same(T.Black,30,0,30))
-for _,v in ipairs({{245,241,237},{255,255,200},{255,255,255},{235,233,243}}) do
+assert(same(T.White,230,230,255) and same(T.Black,30,0,30))
+for _,v in ipairs({{245,241,237},{255,255,200},{255,255,220},{255,255,255},{235,233,243},{230,230,255}}) do
     assert(T.ink(Color3.fromRGB(table.unpack(v)))==T.White)
 end
 assert(T.ink(Color3.fromRGB(0,0,0))==T.Black)
@@ -2367,4 +2367,169 @@ assert "CanSendGameInviteAsync" in client and "PromptGameInvite" in client and "
 assert "FireServer" not in client and "GameInvitePromptClosed" in client
 assert "Enum.ScreenInsets.CoreUISafeInsets" in client
 print("PASS: authored top-right envelope, safe-area adaptation and native invitation prompt with no client reward remote")
+# v1.1.30: complete café orders through the actual existing Jobs state machine.
+load(r'''
+local t=0
+local serial=0
+local zone={}
+workspace={GetServerTimeNow=function()return t end,FindFirstChild=function(_,k)
+    if k=="Zones" then return {FindFirstChild=function(_,name)if name=="Cafe" then return zone end end} end
+end}
+game={GetService=function(_,name)
+    assert(name=="HttpService")
+    return {GenerateGUID=function()serial=serial+1 return "id"..serial end}
+end}
+task={spawn=function()end}
+Enum={KeyCode={F="F",ButtonX="X"}}
+local root={Position={}}
+local hum={UnequipTools=function(self)self.unequipped=true end}
+local U={
+    str=function(v)return type(v)=="string" and #v>0 and #v<=80 end,
+    integer=function(v,a,b)return type(v)=="number" and v%1==0 and v>=a and v<=b end,
+    children=function(x)return x or {} end,
+    part=function(o,k)return o and o:FindFirstChild(k) end,
+    root=function(p)if p.Character and p.Alive then return p.Root,hum end end,
+    inside=function(z,pos)return z==zone and pos.Inside end,
+    hourIn=function(h,a,b)return a==b or h>=a and h<b end,
+    warn=function()end,
+}
+local Counter={canUse=function(p,part,r)return p.Near and p.Alive end,
+    prompt=function(part,action,name,cb,r)return {Callback=cb} end}
+local A={add=function(profile,key,n)profile[key]=(profile[key] or 0)+n end}
+local presentations,clears=0,0
+local Visual={update=function(station,payload)presentations=presentations+1 end,clear=function()clears=clears+1 end}
+script={Parent={Util="Util",CounterAccess="Counter",AchievementData="A",CafeVisuals="Visual"}}
+require=function(k)return ({Util=U,Counter=Counter,A=A,Visual=Visual})[k] end
+local Jobs='''+module("Jobs")+r'''
+local menus=assert(load('''+literal(lower((ROOT/"src/shared/JobMenus.lua").read_text()))+r'''))()
+local cfg={StationRadius=10,PromptDistance=8,TickSeconds=.25,IdleSeconds=65,ActionInterval=.65,TimingGrace=.30,
+    MaxMistakes=3,OrderCooldown=4,FailedCooldown=5,MaxStations=24,MaxStationsPerSite=8}
+for _,menu in pairs(menus) do assert(Jobs.validMenu(menu,cfg),menu.Name) end
+local equipment={}
+for _,recipe in ipairs(menus.coffee.Recipes) do
+    for _,step in ipairs(recipe.Steps) do equipment[step.Equipment]=true end
+end
+for _,key in ipairs({"EspressoMachine","CoffeeMachine","CoffeePackaging","CoffeeCup","IceCooler","FlavorSyrup"}) do
+    assert(equipment[key],"No recipe uses "..key)
+end
+local attributes={}
+local part={Name="Barista1",Parent=true,IsA=function(_,k)return k=="BasePart" end,
+    SetAttribute=function(_,k,v)attributes[k]=v end}
+local work={IsA=function(_,k)return k=="Folder" end,GetChildren=function()return {part} end}
+local site={Name="WCE Cafe",IsA=function(_,k)return k=="Model" end,GetAttribute=function(_,k)
+    return ({JobType="coffee",WCE_CafeSite=true,DisplayName="Convention Coffee"})[k] end,
+    FindFirstChild=function(_,k)if k=="Workstations" then return work end end}
+local p={UserId=1,Parent=true,Character={},Root={Position={Inside=false}},Near=true,Alive=true}
+local q={UserId=2,Parent=true,Character={},Root={Position={Inside=true}},Near=true,Alive=true}
+local data={[p]={Money=400},[q]={Money=400}}
+local payload,lastKind,notices,states=nil,nil,0,0
+local ctx={config={Jobs=cfg,MaxMoney=100000},map={JobSites={site}},hour=12,
+    profiles={get=function(_,p)return data[p] end},panels={hosts={}},machines={attempts={}},
+    notice=function()notices=notices+1 end,send=function(_,player,kind,pkt)payload=pkt lastKind=kind end,
+    state=function()states=states+1 end,attendance={touch=function()end}}
+local jobs=Jobs.new(ctx,menus)
+assert(#jobs.stations==1)
+local station=jobs.stations[1]
+assert(station.Prompt.KeyboardKeyCode=="F" and station.Prompt.GamepadKeyCode=="X")
+jobs:join(p,station) assert(not jobs.shifts[p] and notices==1)
+p.Root.Position.Inside=true
+jobs:join(p,station) local s=assert(jobs.shifts[p])
+assert(hum.unequipped and attributes.WCEWorkerUserId==1 and lastKind=="JobOpen" and payload.Cafe)
+jobs:join(q,station) assert(not jobs.shifts[q] and station.Worker==s)
+jobs:join(p,station) assert(jobs.shifts[p]==s and lastKind=="JobOpen")
+local rand=math.random math.random=function()return 2 end -- actual iced recipe
+t=2 jobs:tick() math.random=rand
+assert(s.Order and s.Order.Recipe.Name=="Administrative Iced Coffee" and payload.Equipment=="CoffeeCup")
+local function act(action,order,revision,dt)
+    t=t+(dt or .8)
+    jobs:act(p,{Shift=s.Id,Order=order or s.Order.Id,Revision=revision or s.Revision,Action=action})
+end
+local stale=s.Revision
+act("Small cup") assert(s.Order.Mistakes==1 and s.Order.Step==1)
+act("Iced cup",nil,stale) assert(s.Order.Step==1)
+act("Iced cup") assert(s.Order.Step==2 and payload.Equipment=="CoffeePackaging")
+act("Cold brew") assert(s.Order.Step==3 and payload.Equipment=="CoffeeMachine" and payload.Timing)
+act("Stop brewing",nil,nil,.8) assert(s.Order.Mistakes==2 and s.Order.Step==3)
+act("Stop brewing",nil,nil,3.1) assert(s.Order.Step==4 and payload.Equipment=="IceCooler")
+act("Ice") assert(s.Order.Step==5 and payload.Equipment=="FlavorSyrup")
+act("Caramel") assert(payload.Mode=="Serve")
+local order=s.Order.Id local rev=s.Revision
+act("Serve") assert(s.Order and data[p].Money==400) -- minimum service time
+t=math.max(t+1,s.Order.ReadyAt+.1)
+jobs:act(p,{Shift=s.Id,Order=order,Revision=rev,Action="Serve"})
+assert(not s.Order and data[p].Money==424 and data[p].JobOrder==1 and s.Served==1 and states==1)
+jobs:act(p,{Shift=s.Id,Order=order,Revision=rev,Action="Serve"})
+assert(data[p].Money==424 and states==1)
+t=s.NextAt+.1 jobs:tick() assert(s.Order and s.Revision>rev and payload.Streak==1)
+p.Root.Position.Inside=false jobs:tick()
+assert(not jobs.shifts[p] and not station.Worker and not attributes.WCEWorkerUserId and clears>=1 and presentations>5)
+jobs:join(q,station) assert(jobs.shifts[q] and station.Worker.Player==q)
+jobs:remove(q) assert(not station.Worker and not jobs.shifts[q])
+assert(data[q].Money==400)
+print("PASS: actual cafe recipes and all six appliance stages, zone and station exclusivity, stale revisions, timing miss, minimum prep, single payout, automatic orders and cleanup")
+''')
+# Exercise actual controller-focus module with lightweight UI/service doubles.
+load(r'''
+local function event()
+    local e={callbacks={}}
+    function e:Connect(f)table.insert(self.callbacks,f)end
+    function e:fire()for _,f in ipairs(self.callbacks)do f()end end
+    return e
+end
+local function watch(o)
+    o.events={}
+    function o:GetPropertyChangedSignal(k)self.events[k]=self.events[k] or event() return self.events[k] end
+    return o
+end
+local uis=watch({PreferredInput="Gamepad",GetFocusedTextBox=function()return nil end})
+local gui=watch({MenuIsOpen=false})
+local cas={}
+function cas:BindActionAtPriority(name,fn,touch,priority,key)self.fn=fn self.key=key end
+function cas:UnbindAction(name)self.fn=nil end
+game={GetService=function(_,s)return ({UserInputService=uis,GuiService=gui,ContextActionService=cas})[s] end}
+Enum={PreferredInput={Gamepad="Gamepad"},KeyCode={ButtonB="B"},UserInputState={Begin="Begin"},
+    ContextActionPriority={High={Value=3000}},ContextActionResult={Pass="Pass",Sink="Sink"}}
+task={defer=function(f)f() end}
+local panel=watch({Visible=true})
+local function button()
+    return {Parent=true,Visible=true,IsDescendantOf=function()return false end}
+end
+local close,a,b,c=button(),button(),button(),button()
+local JS=assert(load('''+literal(lower((ROOT/"src/client/JobControls.lua").read_text()))+r'''))()
+local cancels=0
+local jc=JS.new(panel,{},close,function()cancels=cancels+1 panel.Visible=false panel.events.Visible:fire() end)
+jc:apply({{{Button=a,Key="a"},{Button=b,Key="b"}},{{Button=c,Key="c"}}},"order:1")
+assert(gui.SelectedObject==a and a.NextSelectionRight==b and b.NextSelectionDown==c and c.NextSelectionUp==a)
+assert(close.NextSelectionDown==a and cas.key=="B")
+gui.SelectedObject=b gui.events.SelectedObject:fire()
+local a2,b2=button(),button()
+jc:apply({{{Button=a2,Key="a"},{Button=b2,Key="b"}}},"order:1")
+assert(gui.SelectedObject==b2)
+jc:apply({{{Button=a2,Key="a"},{Button=b2,Key="b"}}},"order:2")
+assert(gui.SelectedObject==a2)
+uis.PreferredInput="Touch" uis.events.PreferredInput:fire() assert(gui.SelectedObject==nil)
+uis.PreferredInput="Gamepad" uis.events.PreferredInput:fire() assert(gui.SelectedObject==a2)
+gui.MenuIsOpen=true assert(cas.fn(nil,"Begin")=="Pass" and cancels==0)
+gui.MenuIsOpen=false local fn=cas.fn
+assert(fn(nil,"Begin")=="Sink" and cancels==1 and cas.fn==nil and gui.SelectedObject==nil)
+print("PASS: actual job controller focus graph, same-stage restoration, input switching, native-menu bypass, B cancellation and cleanup")
+''')
+# Exact source IDs, no runtime imports, and authored palette contracts.
+setup=(ROOT/"src/server/CafeSetup.lua").read_text()
+visuals=(ROOT/"src/server/CafeVisuals.lua").read_text()
+for key,id_ in {"EspressoMachine":10769615315,"CoffeePackaging":140718443490728,
+                "CoffeeMachine":382833140,"CoffeeCup":1471275477,
+                "IceCooler":12557567139,"FlavorSyrup":10769547572}.items():
+    assert f'Key="{key}",Id={id_}' in setup
+assert "Run:IsStudio() and not Run:IsRunning()" in setup
+assert "function C.copyVisual(root)" in setup and "child:Destroy()" in setup
+assert "Existing editable layout retained" in setup and "place(existing,assets)" in setup
+assert "GetPartBoundsInBox" in setup and 'FindFirstChild("Cafe")' in setup
+assert "GetObjects" not in visuals and "LoadAsset" not in visuals
+assert "CafeSetup).install" not in (ROOT/"src/server/Main.server.lua").read_text()
+for f in (ROOT/"src/ui").glob("*.rbxmx"):
+    colors=[tuple(round(float(t.find(k).text)*255) for k in "RGB") for t in ET.parse(f).iter("Color3")]
+    assert (230,230,255) in colors and (255,255,220) not in colors
+print("PASS: exact six cafe asset IDs, Edit-only importer, geometry-only copies, idempotent placement contract, and all authored GUI whites")
+
 lib.lua_close(st)

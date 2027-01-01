@@ -5,7 +5,6 @@
 -- The server selects a recipe, owns progress, enforces timing and pays wages.
 local cups={"Small cup","Large cup","Iced cup"}
 local coffee={"Espresso","Decaf","Cold brew"}
-local milk={"Whole milk","Oat milk","No milk"}
 local flavors={"Vanilla","Caramel","No syrup","Chocolate"}
 local grill={"Burger patty","Hot dog","Veggie patty"}
 local buns={"Burger bun","Hot dog bun","Lettuce wrap"}
@@ -21,15 +20,27 @@ end
 local function count(prompt,needs,options)
     return {Kind="Count",Prompt=prompt,Needs=needs,Options=options}
 end
-local function drink(name,cup,base,dairy,flavor,pay)
-    return {Name=name,Pay=pay,Steps={
-        pick("Choose the cup",cup,cups),
-        pick("Select the coffee",base,coffee),
-        timing("Brew the drink","Stop brewing",3.4,5.1),
-        pick("Add milk (or skip)",dairy,milk),
-        pick("Add flavor (or skip)",flavor,flavors),
-        timing("Finish the drink","Stop pouring",2.6,4.2),
-    }}
+-- One compact workbench, recipe ticket always visible. No procurement or
+-- inventory cost for employees; the café supplies the ingredients.
+local function at(step,key,label)
+    step.Equipment=key step.EquipmentLabel=label
+    return step
+end
+local function drink(name,cup,base,flavor,pay)
+    local espresso=base=="Espresso"
+    local steps={
+        at(pick("Choose the cup",cup,cups),"CoffeeCup","Cup station"),
+        at(pick("Select the coffee",base,coffee),"CoffeePackaging","Coffee supplies"),
+        at(timing("Brew: stop inside the highlighted window","Stop brewing",2.8,5.4),
+            espresso and "EspressoMachine" or "CoffeeMachine",espresso and "Espresso machine" or "Coffee machine"),
+    }
+    if cup=="Iced cup" then
+        table.insert(steps,at(pick("Add the requested ice","Ice",{"Ice","No ice"}),"IceCooler","Ice cooler"))
+    end
+    table.insert(steps,at(pick("Add flavor (or skip)",flavor,flavors),"FlavorSyrup","Flavor syrups"))
+    -- The machine handles milk as part of the selected recipe. Avoid an extra
+    -- inventory/logistics step for the employee.
+    return {Name=name,Pay=pay,Steps=steps}
 end
 local function meal(name,protein,bun,needs,pay)
     return {Name=name,Pay=pay,Steps={
@@ -49,13 +60,13 @@ local function taco(name,wrap,needs,pay)
     }}
 end
 return {
-    coffee={Name="Convention Coffee",Open=0,Close=0,MinOrderSeconds=16,OrderSeconds=38,Tip=6,
+    coffee={Name="Convention Coffee",Open=0,Close=0,MinOrderSeconds=12,OrderSeconds=38,Tip=6,
         Recipes={
-            drink("The Obligatory Latte","Large cup","Espresso","Whole milk","Vanilla",19),
-            drink("Administrative Iced Coffee","Iced cup","Cold brew","Oat milk","Caramel",22),
-            drink("Depressingly Decaf","Small cup","Decaf","No milk","No syrup",18),
-            drink("Unreasonably Large Mocha","Large cup","Espresso","Oat milk","Chocolate",24),
-            drink("Coffee With No Further Instructions","Small cup","Espresso","Whole milk","No syrup",19),
+            drink("The Obligatory Latte","Large cup","Espresso","Vanilla",19),
+            drink("Administrative Iced Coffee","Iced cup","Cold brew","Caramel",22),
+            drink("Depressingly Decaf","Small cup","Decaf","No syrup",18),
+            drink("Unreasonably Large Mocha","Large cup","Espresso","Chocolate",24),
+            drink("Coffee With No Further Instructions","Small cup","Espresso","No syrup",19),
         }},
     grill={Name="Questionable Grill",Open=0,Close=0,MinOrderSeconds=18,OrderSeconds=42,Tip=6,
         Recipes={

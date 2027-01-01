@@ -120,7 +120,7 @@ function I:refresh(model)
         gui.Adornee=head gui.AlwaysOnTop=false gui.LightInfluence=0
         gui.Size=UDim2.fromOffset(180,24)
         gui:SetAttribute("WCE_Kind",kind)
-        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),title,Color3.fromRGB(255,255,220),15)
+        label(gui,"Type",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),title,Color3.fromRGB(230,230,255),15)
         gui.Parent=model
     end
     gui.MaxDistance=player and self.cfg.PlayerDistance or self.cfg.NPCDistance

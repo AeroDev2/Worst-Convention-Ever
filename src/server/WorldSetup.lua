@@ -14,6 +14,38 @@ function W.hud()
     print("[WCE HUD] Editable layout: "..gui:GetFullName())
     return gui
 end
+-- Exact café props and a saved job workstation, never installed during Play.
+function W.cafe(counter)
+    assertEdit()
+    return require(script.Parent.CafeSetup).install(counter)
+end
+function W.cafeOnSelected()
+    assertEdit()
+    local selected=game:GetService("Selection"):Get()
+    assert(#selected==1 and selected[1]:IsA("BasePart"),"Select the café countertop BasePart")
+    return W.cafe(selected[1])
+end
+function W.useSelectedCafeAsset(key)
+    assertEdit()
+    return require(script.Parent.CafeSetup).adopt(key)
+end
+function W.uiPalette()
+    assertEdit()
+    local theme=require(game:GetService("ReplicatedStorage").WCE.UITheme)
+    local starter=game:GetService("StarterGui")
+    -- Only our ScreenGuis, never a builder's unrelated GUI or world art.
+    for _,name in ipairs({"WorstConventionEver","WCE_Topbar","WCE_InventoryDock","WCE_ReturnCalendar","WCE_Invite"}) do
+        local gui=starter:FindFirstChild(name)
+        if gui and gui:IsA("ScreenGui") then theme.normalize(gui) end
+    end
+    local map=workspace:FindFirstChild("WCEMap")
+    if map then
+        for _,obj in ipairs(map:GetDescendants()) do
+            if obj:IsA("SurfaceGui") or obj:IsA("BillboardGui") then theme.normalize(obj) end
+        end
+    end
+    print("[WCE UI] Saved WCE GUI ink updated to RGB 230,230,255; styling preserved.")
+end
 function W.ceilingLights(root,source)
     assertEdit()
     return require(script.Parent.CeilingLights).replace(Config.CeilingLights,root,source)

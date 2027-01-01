@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.29
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.30
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.29 | config="..tostring(config.Version))
-if config.Version~="v1.1.29" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.30 | config="..tostring(config.Version))
+if config.Version~="v1.1.30" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -59,7 +59,7 @@ do
     else
         warn("[WCE UI] Palette unavailable; using signature fallback colors.")
         colors={Bg=Color3.fromRGB(29,27,39),Surface=Color3.fromRGB(44,41,56),
-            Accent=Color3.fromRGB(251,191,65),White=Color3.fromRGB(255,255,220),Black=Color3.fromRGB(30,0,30),
+            Accent=Color3.fromRGB(251,191,65),White=Color3.fromRGB(230,230,255),Black=Color3.fromRGB(30,0,30),
             Muted=Color3.fromRGB(188,184,199),Green=Color3.fromRGB(106,225,145),Red=Color3.fromRGB(255,126,124),
             normalize=function() end,normalizeObject=function() end}
     end
@@ -462,6 +462,11 @@ local function fitPanel()
         panel.AnchorPoint=Vector2.new(.5,.5) panel.Position=UDim2.fromScale(.5,.58)
         panel.Size=UDim2.fromScale(.94,.80) panelLimit.MaxSize=Vector2.new(820,515)
         panel.BackgroundTransparency=.02
+    elseif current=="Job" then
+        panel.AnchorPoint=Vector2.new(.5,.5) panel.Position=UDim2.fromScale(.5,.5)
+        panel.Size=UDim2.fromScale(.94,.94)
+        panelLimit.MaxSize=gui.AbsoluteSize.Y>=700 and Vector2.new(650,620) or Vector2.new(510,520)
+        panel.BackgroundTransparency=0
     elseif current=="Booth" then
         if gui.AbsoluteSize.X>=730 then
             panel.AnchorPoint=Vector2.new(1,.5) panel.Position=UDim2.new(1,-12,.53,0)
@@ -1102,6 +1107,7 @@ do
 end
 
 render=function()
+    if current~="Job" and view.JobControls then view.JobControls:stop() end
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
     for _,child in ipairs(actions:GetChildren()) do child:Destroy() end
@@ -1109,12 +1115,12 @@ render=function()
     local top=inventory and 30 or 48
     local panelPad=panel:FindFirstChildWhichIsA("UIPadding")
     if panelPad then
-        panelPad.PaddingTop=UDim.new(0,inventory and 5 or 12)
-        panelPad.PaddingBottom=UDim.new(0,inventory and 5 or 12)
+        panelPad.PaddingTop=UDim.new(0,(inventory or current=="Job") and 5 or 12)
+        panelPad.PaddingBottom=UDim.new(0,(inventory or current=="Job") and 5 or 12)
     end
-    header.Size=UDim2.new(1,-44,0,inventory and 25 or 40)
-    header.TextSize=inventory and 18 or 21
-    close.Size=UDim2.fromOffset(inventory and 29 or 42,inventory and 25 or 40)
+    header.Size=UDim2.new(1,-50,0,inventory and 25 or current=="Job" and 32 or 40)
+    header.TextSize=(inventory or current=="Job") and 18 or 21
+    close.Size=UDim2.fromOffset(inventory and 29 or current=="Job" and 48 or 42,inventory and 25 or current=="Job" and 44 or 40)
     close.TextSize=inventory and 19 or 25
     content.Position=UDim2.fromOffset(0,top)
     content.Size=UDim2.new(1,0,1,-top)
@@ -1905,6 +1911,14 @@ render=function()
     elseif current=="Job" then
         header.Text=data.Name
         jobTimer=nil jobFill=nil jobGate=nil jobTimingLabel=nil
+        local rows={}
+        -- Large-display focus navigation must also be readable from a TV.
+        -- Small phones retain larger tap targets instead of a shrunk desktop UI.
+        local factor=gui.AbsoluteSize.Y>=700 and 1.2 or 1
+        if factor>1 then header.TextSize=22 end
+        local function jobLabel(txt,h,size,color)
+            return label(content,txt,math.ceil(h*factor),math.ceil(size*factor),color)
+        end
         local function send(action)
             if current~="Job" or panelData~=data then return end
             local t=workspace:GetServerTimeNow()
@@ -1914,56 +1928,78 @@ render=function()
             jobLastSent=os.clock()
             remote:FireServer("JobAction",{Shift=data.Shift,Order=data.Order,Revision=data.Revision,Action=action})
         end
-        label(content,"Served "..data.Served.."  •  Shift earnings $"..data.Earned..((data.Streak or 0)>1 and ("  •  Streak "..data.Streak) or ""),30,16,colors.Green)
+        local function action(txt,key,callback)
+            local b=button(content,txt,callback)
+            b.Size=UDim2.new(1,0,0,math.ceil(48*factor)) b.TextSize=math.ceil(15*factor)
+            rows[#rows+1]={{Button=b,Key=key}}
+            return b
+        end
         if not data.Order then
-            label(content,data.Status,60,18,colors.Ink)
-            label(content,data.Automatic and "Orders arrive automatically. Accuracy and consecutive completed orders increase your pay. Stay near this station." or "Complete orders for cash. Stay at this station.",65,15,colors.Muted)
+            jobLabel(data.Status,46,17,colors.Ink)
+            jobLabel("Orders arrive automatically. Stay near the workstation.",42,14,colors.Muted)
             jobGate=button(content,data.Automatic and "Next customer arriving…" or "Take next order",function() send("Next order") end)
-            button(content,"End shift",closePanel)
+            if not data.Automatic then rows[#rows+1]={{Button=jobGate,Key="next"}}
+            else jobGate.Selectable=false end
+            action("End shift","end",closePanel)
         else
+            -- Actions/ticket precede the pay summary, even on a short phone.
+            -- Timing controls are immediately reachable without scrolling.
             if data.Mode=="Timing" then
-                label(content,data.Prompt,32,17,colors.Accent)
-                jobTimingLabel=label(content,"Wait for the green zone…",30,15,colors.Muted)
+                jobLabel(data.EquipmentLabel or data.Prompt,25,16,colors.Accent)
+                jobTimingLabel=jobLabel("Wait for the green zone…",26,15,colors.Muted)
                 local timing=data.Timing
                 local scale=timing.Max+0.3
-                local meter=make("Frame",content,{Size=UDim2.new(1,0,0,36),BackgroundColor3=colors.Surface,ClipsDescendants=true})
+                local meter=make("Frame",content,{Size=UDim2.new(1,0,0,26),BackgroundColor3=colors.Surface,ClipsDescendants=true})
                 corner(meter,5)
                 make("Frame",meter,{Position=UDim2.fromScale(timing.Min/scale,0),Size=UDim2.fromScale((timing.Max-timing.Min)/scale,1),
                     BackgroundColor3=colors.Green,BorderSizePixel=0})
                 jobFill=make("Frame",meter,{AnchorPoint=Vector2.new(0.5,0),Position=UDim2.fromScale(0,0),Size=UDim2.new(0,5,1,0),
                     BackgroundColor3=colors.Ink,BorderSizePixel=0,ZIndex=2})
-                button(content,timing.Action,function() send(timing.Action) end)
-            end
-            label(content,data.Item,36,19,colors.Accent)
-            label(content,data.Ticket,60,15)
-            jobTimer=label(content,"",28,15,colors.Accent)
-            label(content,"Step "..data.Step.."/"..data.TotalSteps.."  •  $"..data.Pay.." + $"..(data.Tip+(data.StreakBonus or 0)).." bonus  •  Mistakes "..data.Mistakes.."/"..data.MaxMistakes,42,15)
-            label(content,data.Status,32,14,data.Mistakes>0 and colors.Accent or colors.Muted)
-            if data.Mode=="Timing" then
-                -- Timing controls are at the top of the panel, including on smaller displays.
-            elseif data.Mode=="Serve" then
-                label(content,"Order prepared. Serve when the customer is ready.",55,17,colors.Green)
-                jobGate=button(content,"Serve order",function() send("Serve") end)
+                action(timing.Action,"timing",function() send(timing.Action) end)
+                jobLabel(data.Item,28,16,colors.Accent)
+                jobLabel(data.Ticket,46,14)
             else
-                label(content,data.Prompt,42,17)
-                if data.Mode=="Count" then
-                    local lines={}
-                    for _,option in ipairs(data.Options) do
-                        if data.Needs[option] then
-                            table.insert(lines,option.." "..(data.Added[option] or 0).."/"..data.Needs[option])
+                jobLabel(data.Item,26,16,colors.Accent)
+                jobLabel(data.Ticket,48,14)
+                jobLabel(data.EquipmentLabel and data.EquipmentLabel.."  •  "..(data.Prompt or "Serve") or data.Prompt or "Serve order",30,15,colors.Ink)
+                if data.Mode=="Serve" then
+                    jobGate=action("Serve order","serve",function() send("Serve") end)
+                else
+                    if data.Mode=="Count" then
+                        local lines={}
+                        for _,option in ipairs(data.Options) do
+                            if data.Needs[option] then
+                                table.insert(lines,option.." "..(data.Added[option] or 0).."/"..data.Needs[option])
+                            end
                         end
+                        jobLabel(table.concat(lines,"   •   "),math.max(32,math.ceil(#lines/2)*22),14,colors.Green)
                     end
-                    label(content,table.concat(lines,"   •   "),math.max(50,math.ceil(#lines/2)*25),15,colors.Green)
-                end
-                local choices=make("Frame",content,{Size=UDim2.new(1,0,0,math.ceil(#data.Options/2)*48),BackgroundTransparency=1})
-                make("UIGridLayout",choices,{CellSize=UDim2.new(0.5,-4,0,42),CellPadding=UDim2.fromOffset(7,6),
-                    FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder})
-                for i,option in ipairs(data.Options) do
-                    local b=button(choices,option,function() send(option) end)
-                    b.LayoutOrder=i
+                    local columns=#data.Options<=3 and #data.Options or 2
+                    local choices=make("Frame",content,{Size=UDim2.new(1,0,0,math.ceil(#data.Options/columns)*(math.ceil(48*factor)+6)-6),BackgroundTransparency=1})
+                    make("UIGridLayout",choices,{CellSize=UDim2.new(1/columns,-5,0,math.ceil(48*factor)),CellPadding=UDim2.fromOffset(6,6),
+                        FillDirectionMaxCells=columns,SortOrder=Enum.SortOrder.LayoutOrder})
+                    for i,option in ipairs(data.Options) do
+                        local b=button(choices,option,function() send(option) end)
+                        b.LayoutOrder=i b.TextSize=math.ceil(15*factor)
+                        local row=math.ceil(i/columns)
+                        rows[row]=rows[row] or {}
+                        table.insert(rows[row],{Button=b,Key=option})
+                    end
                 end
             end
+            jobTimer=jobLabel("",24,14,colors.Accent)
+            jobLabel("Step "..data.Step.."/"..data.TotalSteps.."  •  $"..data.Pay.." + $"..(data.Tip+(data.StreakBonus or 0)).." bonus  •  Mistakes "..data.Mistakes.."/"..data.MaxMistakes,34,14)
+            jobLabel(data.Status,32,14,data.Mistakes>0 and colors.Accent or colors.Muted)
         end
+        jobLabel("Served "..data.Served.."  •  Shift earnings $"..data.Earned..((data.Streak or 0)>1 and ("  •  Streak "..data.Streak) or ""),28,14,colors.Green)
+        local ok,err=pcall(function()
+            if not view.JobControls then
+                local module=assert(script.Parent:FindFirstChild("JobControls"),"JobControls not synced")
+                view.JobControls=require(module).new(panel,content,close,closePanel)
+            end
+            view.JobControls:apply(rows,data.Shift..":"..tostring(data.Order)..":"..tostring(data.Step))
+        end)
+        if not ok and not view.JobControlsWarned then view.JobControlsWarned=true warn("[WCE Job] Controller navigation: "..tostring(err)) end
     elseif current=="PanelHost" then
         header.Text="Convention panels"
         local rooms=data.Rooms or {}
@@ -2476,7 +2512,7 @@ RunService.RenderStepped:Connect(function()
         local elapsed=t-timing.Start
         jobFill.Position=UDim2.fromScale(math.clamp(elapsed/(timing.Max+0.3),0,1),0)
         if jobTimingLabel and jobTimingLabel.Parent then
-            local text=elapsed<timing.Min and "Wait for the green zone…" or (elapsed<=timing.Max and "NOW! Tap the button." or "Too late!")
+            local text=elapsed<timing.Min and "Wait for the green zone…" or (elapsed<=timing.Max and ("NOW! "..timing.Action) or "Too late!")
             if jobTimingLabel.Text~=text then jobTimingLabel.Text=text end
             jobTimingLabel.TextColor3=elapsed>=timing.Min and elapsed<=timing.Max and colors.Green or colors.Muted
         end

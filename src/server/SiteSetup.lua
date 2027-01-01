@@ -151,7 +151,7 @@ local function serviceSign(part)
     b.Size=UDim2.fromOffset(145,36) b.StudsOffset=V(0,2.8,0) b.AlwaysOnTop=false b.MaxDistance=40
     local label=Instance.new("TextLabel") label.Name="Label" label.Size=UDim2.fromScale(1,1)
     label.BackgroundColor3=Color3.fromRGB(29,27,39) label.BackgroundTransparency=.18
-    label.TextColor3=Color3.fromRGB(255,255,220) label.Font=Enum.Font.GothamMedium label.TextSize=14
+    label.TextColor3=Color3.fromRGB(230,230,255) label.Font=Enum.Font.GothamMedium label.TextSize=14
     label.Text=part:GetAttribute("WCE_Wholesale")==true and "Wholesale" or "Permit office"
     label.Parent=b b.Parent=part
     U.warn("No validated official art at "..part.Name.."; service sign and prompt retained. Run the edit-mode official import.")

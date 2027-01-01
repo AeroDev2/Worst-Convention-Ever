@@ -134,7 +134,7 @@ function Chaos:stopSpray(p)
     end
 end
 function Chaos:spray(p,aimPoint)
-    if aimPoint==false then self:stopSpray(p) return end
+    if aimPoint==false or self.ctx.jobs and self.ctx.jobs.shifts[p] then self:stopSpray(p) return end
     if not finiteVector(aimPoint) then return end
     local tool=self.tools[p]
     local root=U.root(p)

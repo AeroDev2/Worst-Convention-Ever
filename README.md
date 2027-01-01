@@ -29,6 +29,8 @@ Every applicable update must support touch, gamepad and keyboard/mouse. See [the
 
 ## Latest update
 
+[v1.1.30 café and cool-white UI](docs/v1.1.30.md) — six exact Creator Store models in an editable Cafe-zone workstation, simplified coffee recipes and touch/controller/PC job controls. Run the one-time Edit-mode setup.
+
 [v1.1.29 friend invitations](docs/v1.1.29.md) — editable top-right envelope, native Roblox invite dialog, active-play qualification, persistent one-time invite rewards and offline delivery.
 
 [v1.1.28 return rewards and signature UI](docs/v1.1.28.md) — forgiving streak calendar, shared cream/plum UI palette, larger broad-side item previews, hover names and an actual hotbar drag preview.

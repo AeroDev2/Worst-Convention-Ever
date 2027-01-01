@@ -102,8 +102,8 @@ remove any existing feature as part of consolidation.
   44–52 logical UI pixels for phone hit regions, 14–16px minimum primary labels
   at compact reference size, generous TV text and a visible focus ring. Test on
   actual displays rather than assuming these numbers guarantee accessibility.
-- Provide text/shape feedback as well as color, audio and hover. Keep cream
-  (255,255,220), plum-black (30,0,30), current accent colors, and square item
+- Provide text/shape feedback as well as color, audio and hover. Keep cool white
+  (230,230,255), plum-black (30,0,30), current accent colors, and square item
   previews. Respect reduced motion and effect settings where practical.
 
 ## Proposed shared input model

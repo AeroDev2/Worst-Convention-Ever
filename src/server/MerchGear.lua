@@ -605,6 +605,7 @@ function G:fishTick(now)
     end
 end
 function G:fireLaser(p,point)
+    if self.ctx.jobs and self.ctx.jobs.shifts[p] then return false end
     local r=self.players[p]
     local e=r and self:playerActive(r)
     if r then r.Tool=e end
@@ -619,6 +620,7 @@ function G:fireLaser(p,point)
     return self:use(r,nil,false,point)
 end
 function G:use(r,npcTarget,ambient,aimPoint)
+    if r.Player and self.ctx.jobs and self.ctx.jobs.shifts[r.Player] then return false end
     if r.Player and self.ctx.panels and self.ctx.panels.hosts[r.Player] then return false end
     local e=r.Tool if not e then return false end
     local character=e.Character
