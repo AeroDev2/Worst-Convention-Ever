@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.34
+-- Worst Convention Ever | bootstrap v1.1.35.1
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.34 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.34" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.35.1 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.35.1" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -79,7 +79,7 @@ local platformOK,platforms=pcall(function()
     return require(script.Parent.PlatformSetup).prepareAll(base,Config.Elevator,true)
 end)
 if not platformOK then U.warn("Platform setup recovered: "..tostring(platforms)) end
-local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,
+local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,hourAbsolute=Config.InitialHour,
     readyPlayers={},joinTickets={},stateWarnings={},
     runtime=ensure(workspace,"WCE_Runtime","Folder"),simplePlatforms=platformOK and platforms or {}}
 function ctx:send(player, kind, payload)
@@ -266,6 +266,46 @@ shared:SetAttribute("WCE_BootStage",3)
 
 -- Server-only extension point. Other server scripts may award cash, grant items or report misconduct.
 local api = ensure(ServerStorage,"WCE_API","Folder")
+-- No event engine is required from the bootstrap, no event geometry is
+-- registered here, and no work is added to the account snapshot.
+function ctx:loadConventionEvents()
+    if self.conventionEvents then return self.conventionEvents end
+    if not Config.ConventionEvents.Enabled or self.ConventionLoading then return nil,"Event engine disabled or loading" end
+    self.ConventionLoading=true
+    local ok,result=pcall(function() return require(script.Parent.ConventionEvents).new(self) end)
+    self.ConventionLoading=false
+    if not ok then U.warn("Convention events unavailable: "..tostring(result)) return nil,tostring(result) end
+    self.conventionEvents=result
+    return result
+end
+function ctx:sendConventionCalendar(player)
+    if self.conventionEvents then self.conventionEvents:calendar(player) return end
+    local rules=require(script.Parent.ConventionEventRules)
+    self:send(player,"ConventionCalendar",rules.calendar(Config.ConventionEvents,self.hourAbsolute,false))
+end
+function ctx:scheduleConventionEvents()
+    if not Config.ConventionEvents.Enabled or not Config.ConventionEvents.AutoRun or self.ConventionScheduled then return end
+    self.ConventionScheduled=true
+    task.delay(math.max(30,Config.ConventionEvents.StartupDelay or 30),function()
+        if self.profiles.closing then return end
+        local event,why=self:loadConventionEvents()
+        if event and event:hasReadyPlayer() then event:start(true)
+        else self.ConventionScheduled=false if why then U.warn(why) end end
+    end)
+end
+if game:GetService("RunService"):IsStudio() then
+    local eventTest=ensure(api,"ConventionEvent","BindableFunction")
+    eventTest.OnInvoke=function(id)
+        if id=="Cancel" then
+            if ctx.conventionEvents then return ctx.conventionEvents:cancel() end
+            return false,"No event is running"
+        end
+        if id~="DanceBattle" and id~="MedievalBattle" then return false,"Unknown event" end
+        local event,why=ctx:loadConventionEvents()
+        if event then return event:force(id) end
+        return false,why
+    end
+end
 local economy = ensure(api,"Economy","BindableFunction")
 economy.OnInvoke = function(operation,player,value,amount)
     if typeof(player)~="Instance" or not player:IsA("Player") then return false end
@@ -445,6 +485,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
             player:SetAttribute("WCE_AccountConfirmed",true)
             player:SetAttribute("WCE_JoinDetail","Account confirmed")
             print("[WCE Startup] Account handshake confirmed for "..player.UserId)
+            ctx:scheduleConventionEvents()
         end
         return
     end
@@ -460,6 +501,19 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         return
     end
     if not ctx.readyPlayers[player] or not ctx.profiles:get(player) then ctx:notice(player,"Your account is still loading.") return end
+    if action=="ConventionCalendar" or action=="ConventionJoin" or action=="ConventionLeave" then
+        if action=="ConventionCalendar" then ctx:sendConventionCalendar(player)
+        elseif ctx.conventionEvents then
+            if action=="ConventionJoin" and U.str(a) then ctx.conventionEvents:join(player,a)
+            elseif action=="ConventionLeave" and U.str(a) then ctx.conventionEvents:leave(player,a) end
+        end
+        return
+    end
+    if ctx.conventionEvents and ctx.conventionEvents:busy(player) and (action=="FastTravel" or action=="RigToggle" or action=="StartPanel" or action=="JobAction" or action=="MachineAction" or action=="ElevatorRequest" or action=="QuickWear" or action=="AvatarWear" or action=="GearToggle" or action=="GearEquip" or action=="GearAdd" or action=="GearRemove") then
+        ctx:notice(player,"Finish or leave the convention event first.")
+        if action=="RigToggle" then ctx:send(player,"RigStatus",{Busy=false}) end
+        return
+    end
     if U.isDown(player.Character) then
         -- Always permit explicit cleanup/cancel on a downed player; never allow
         -- another paid or item transaction while the character is incapacitated.
@@ -595,6 +649,7 @@ local function playerAdded(player)
     ctx:notice(player,"Welcome to a convention of unspecified purpose.")
 end
 Players.PlayerRemoving:Connect(function(player)
+    if ctx.conventionEvents then pcall(ctx.conventionEvents.leave,ctx.conventionEvents,player,nil,true) end
     ctx.readyPlayers[player]=nil ctx.joinTickets[player]=nil
     ctx.profiles:cancelLoad(player)
     -- A malformed asset or one failing teardown must not stop other cleanup
@@ -623,7 +678,8 @@ game:BindToClose(function() ctx.profiles:shutdown() end)
 task.spawn(function()
     local start=os.clock()
     while true do
-        ctx.hour=(Config.InitialHour+(os.clock()-start)*24/(Config.DayMinutes*60))%24
+        ctx.hourAbsolute=Config.InitialHour+(os.clock()-start)*24/(Config.DayMinutes*60)
+        ctx.hour=ctx.hourAbsolute%24
         Lighting.ClockTime=ctx.hour
         ctx:broadcast("Clock",ctx.hour)
         task.wait(1)

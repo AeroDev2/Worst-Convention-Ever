@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.34
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.35.1
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.34 | config="..tostring(config.Version))
-if config.Version~="v1.1.34" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.35.1 | config="..tostring(config.Version))
+if config.Version~="v1.1.35.1" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -441,6 +441,7 @@ local function closePanel()
     leaveJob() leaveMachine()
     current=nil panelData=nil panel.Visible=false
     playerGui:SetAttribute("WCE_MapOpen",false)
+    playerGui:SetAttribute("WCE_ConventionCalendarOpen",false)
     playerGui:SetAttribute("WCE_InventoryOpen",false)
     playerGui:SetAttribute("WCE_HotbarBlocked",false)
     view.releaseMap()
@@ -513,6 +514,7 @@ local function open(kind,data)
     if current=="Inventory" and kind~="Inventory" and playerGui:GetAttribute("WCE_InventoryOpen") then playerGui:SetAttribute("WCE_InventoryOpen",false) end
     current=kind panelData=data
     playerGui:SetAttribute("WCE_MapOpen",kind=="Map")
+    playerGui:SetAttribute("WCE_ConventionCalendarOpen",kind=="ConventionCalendar")
     playerGui:SetAttribute("WCE_InventoryOpen",kind=="Inventory")
     playerGui:SetAttribute("WCE_HotbarBlocked",kind~="Inventory" and kind~="PanelRound")
     if kind=="PanelRound" then panel.Visible=false else fitPanel() panel.Visible=true end
@@ -1152,7 +1154,7 @@ do
 end
 
 render=function()
-    if current~="Job" and current~="Map" and current~="PanelHost" and view.JobControls then view.JobControls:stop() end
+    if current~="Job" and current~="Map" and current~="ConventionCalendar" and current~="PanelHost" and view.JobControls then view.JobControls:stop() end
     view.releaseMap()
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
@@ -1257,7 +1259,47 @@ render=function()
     end
     clear()
     local data=panelData or {}
-    if current=="Map" then
+    if current=="ConventionCalendar" then
+        header.Text="Convention calendar"
+        local calendar=view.ConventionCalendar
+        view.CalendarTimer=nil
+        local rows={}
+        local function action(title,key,callback)
+            local b=button(content,title,callback) rows[#rows+1]={{Button=b,Key=key}}
+        end
+        if calendar then
+            local active=calendar.Active
+            if active then
+                label(content,active.Name.."  •  "..active.Location,44,17,colors.Accent)
+                if active.Phase=="Signup" then
+                    view.CalendarTimer=label(content,"Registration open · "..active.Remaining.."s · "..active.Queue.."/"..active.Capacity.." players",40,14,colors.Ink)
+                    if active.Queued then action("Leave registration","leave",function() remote:FireServer("ConventionLeave",active.Id) end)
+                    elseif active.Queue<active.Capacity then action("Join in main area","join",function() remote:FireServer("ConventionJoin",active.Id) end) end
+                else
+                    label(content,active.Phase:sub(1,5)=="Dance" and ("Round "..active.Round.."/5") or active.Phase=="Prep" and "Choosing weapons" or "Battle in progress",34,15,colors.Ink)
+                    if active.Joined then action("Leave event","leave",function() remote:FireServer("ConventionLeave",active.Id) end) end
+                end
+            end
+            if calendar.SiteIssue then label(content,calendar.SiteIssue,48,13,colors.Muted) end
+            label(content,calendar.Enabled and "Schedule · convention time" or "Events disabled",32,15,colors.Muted)
+            if calendar.Enabled and not calendar.Automatic then
+                label(content,"Automatic hosting paused for testing.",36,13,colors.Muted)
+            end
+            if calendar.Enabled then
+                for _,slot in ipairs(calendar.Rows or {}) do
+                    label(content,string.format("%02d:00    %s",slot.Hour,slot.Name).."\nMain area"..((slot.DayOffset or 0)>0 and " · tomorrow" or ""),60,15,colors.Ink)
+                end
+            end
+        else label(content,"Loading schedule…",42,15,colors.Muted) end
+        action("Refresh","refresh",function() remote:FireServer("ConventionCalendar") end)
+        local ok,err=pcall(function()
+            if not view.JobControls then
+                view.JobControls=require(assert(script.Parent:FindFirstChild("JobControls"),"JobControls not synced")).new(panel,content,close,closePanel)
+            end
+            view.JobControls:apply(rows,"convention-calendar")
+        end)
+        if not ok then warn("[WCE Calendar] Controller navigation: "..tostring(err)) end
+    elseif current=="Map" then
         header.Text="Convention map · First floor"
         local ok,err=pcall(function()
             view.MapRoot,view.MapCleanup=require(assert(script.Parent:FindFirstChild("FloorMapUI"),"FloorMapUI not synced")).mount(content,player)
@@ -2089,6 +2131,11 @@ render=function()
             end)
             if not ok and not view.PanelControlsWarned then view.PanelControlsWarned=true warn("[WCE Panel] Controller navigation: "..tostring(err)) end
         end
+        addRow(button(content,"Convention calendar",function()
+            view.ConventionCalendar=nil
+            open("ConventionCalendar",{})
+            remote:FireServer("ConventionCalendar")
+        end),"calendar")
         local rooms=data.Rooms or {}
         if #rooms==0 then
             label(content,"No panel rooms are configured in this server yet.",46,15,colors.Muted)
@@ -2184,10 +2231,10 @@ travelButton.Activated:Connect(function()
 end)
 do
     local function toggleMenu(kind,source)
-        if kind~="Inventory" and kind~="Settings" and kind~="Trade" and kind~="RobuxShop" and kind~="Map" then return end
+        if kind~="Inventory" and kind~="Settings" and kind~="Trade" and kind~="RobuxShop" and kind~="Map" and kind~="ConventionCalendar" then return end
         if kind~="Settings" and kind~="Map" and not loaded then notice("Your account is loading.") return end
         if activeRound then notice("Finish your demonstration first.") return end
-        if kind=="Map" and (current=="Job" or current=="Machine" or placement) then
+        if (kind=="Map" or kind=="ConventionCalendar") and (current=="Job" or current=="Machine" or placement) then
             notice("Finish or close your current activity first.") return
         end
         local ok,err=pcall(function()
@@ -2201,6 +2248,7 @@ do
             else
                 open(kind,{})
                 if kind=="RobuxShop" then remote:FireServer("Monetization","Open") end
+                if kind=="ConventionCalendar" then remote:FireServer("ConventionCalendar") end
             end
         end)
         if not ok then
@@ -2212,9 +2260,18 @@ do
             print("[WCE Menu] "..kind..(panel.Visible and current==kind and " opened" or " closed").." via "..source)
         end
     end
-    player.CharacterRemoving:Connect(function() if current=="Map" then closePanel() end end)
+    player.CharacterRemoving:Connect(function() if current=="Map" or current=="ConventionCalendar" then closePanel() end end)
     inventoryButton.Activated:Connect(function() toggleMenu("Inventory","hub") end)
     playerGui:SetAttribute("WCE_TopbarInventory",false)
+    do
+        local cas=game:GetService("ContextActionService")
+        cas:BindActionAtPriority("WCE_ConventionCalendarToggle",function(_,inputState)
+            if UIS:GetFocusedTextBox() or game:GetService("GuiService").MenuIsOpen
+                or playerGui:GetAttribute("WCE_MenuOpen") and current~="ConventionCalendar" then return Enum.ContextActionResult.Pass end
+            if inputState==Enum.UserInputState.Begin then toggleMenu("ConventionCalendar","shortcut") end
+            return Enum.ContextActionResult.Sink
+        end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.C,Enum.KeyCode.DPadRight)
+    end
     task.defer(function()
         local ok,binder=pcall(function()
             local module=script.Parent:WaitForChild("MenuControls",5)
@@ -2431,8 +2488,55 @@ local function applyAccount(data)
     if not ok then warn("[WCE HUD] Account display effect recovered: "..tostring(err)) end
     return true
 end
+function view.renderConventionStatus()
+    local data=view.ConventionStatus
+    local card=view.EventCard
+    if type(data)~="table" then
+        if card then card:Destroy() view.EventCard=nil end
+        return
+    end
+    if not card or not card.Parent then
+        card=make("Frame",gui,{Name="ConventionEventStatus",AnchorPoint=Vector2.new(.5,0),
+            Position=UDim2.new(.5,0,0,45),Size=UDim2.new(.72,0,0,56),BackgroundColor3=colors.Bg,
+            BackgroundTransparency=.13,BorderSizePixel=0,Active=false})
+        make("UISizeConstraint",card,{MaxSize=Vector2.new(360,56)})
+        corner(card)
+        local title=label(card,"",24,15,colors.Accent) title.Name="Title" title.TextXAlignment=Enum.TextXAlignment.Center
+        local detail=label(card,"",32,13,colors.Ink) detail.Name="Detail" detail.Position=UDim2.fromOffset(0,24)
+        detail.TextXAlignment=Enum.TextXAlignment.Center
+        view.EventCard=card
+    end
+    card.Title.Text=data.Title card.Detail.Text=data.Detail
+end
+function view.calendarSignature(calendar)
+    if not calendar then return "" end
+    local active=calendar.Active
+    local keys={tostring(calendar.Enabled),tostring(calendar.Automatic),calendar.SiteIssue or ""}
+    if active then
+        for _,key in ipairs({"Id","Phase","Queue","Capacity","Queued","Joined","Round"}) do
+            keys[#keys+1]=tostring(active[key])
+        end
+    end
+    for _,slot in ipairs(calendar.Rows or {}) do keys[#keys+1]=slot.Key..":"..slot.DayOffset end
+    return table.concat(keys,"|")
+end
+player.CharacterRemoving:Connect(function() view.ConventionStatus=false view.renderConventionStatus() end)
 remote.OnClientEvent:Connect(function(kind,data)
-    if kind=="PanelRoomContext" then
+    if kind=="ConventionCalendar" then
+        local changed=view.calendarSignature(view.ConventionCalendar)~=view.calendarSignature(data)
+        view.ConventionCalendar=data
+        if current=="ConventionCalendar" then
+            if changed then
+                local pos=content.CanvasPosition
+                render() content.CanvasPosition=pos
+            elseif view.CalendarTimer and view.CalendarTimer.Parent and data.Active then
+                local active=data.Active
+                view.CalendarTimer.Text="Registration open · "..active.Remaining.."s · "..active.Queue.."/"..active.Capacity.." players"
+            end
+        end
+    elseif kind=="ConventionStatus" then
+        view.ConventionStatus=data view.renderConventionStatus()
+    elseif kind=="PanelRoomContext" then
         view.RoomContext=data.Id and data or nil
     elseif kind=="PanelAttending" then
         local first=not view.Audience or view.Audience.Id~=data.Id

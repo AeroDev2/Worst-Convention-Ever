@@ -3119,4 +3119,179 @@ assert 'r.Tools[e.Id]==e' in gear and 'Access.canUse(data,self.ctx.config,e.Id)'
 assert 'self.ctx.panelAudience.ensure' in (ROOT/'src/server/Panels.lua').read_text()
 assert 'r.PanelExtra' in (ROOT/'src/server/SoloCrowd.lua').read_text()
 print("PASS: owner contact integration, real Tool escrow/authorization, and reserved attendance population")
+# v1.1.35: real event scoring, phase progression and isolation rules.
+load(r'''
+local R='''+module("ConventionEventRules")+r'''
+local schedule={{Id="DanceBattle",Hour=10},{Id="MedievalBattle",Hour=14},{Id="DanceBattle",Hour=18}}
+local rows=R.upcoming(schedule,18.1,4)
+assert(#rows==4 and rows[1].At==34 and rows[2].At==38 and rows[3].At==42 and rows[4].At==58)
+assert(rows[1].Key~=rows[4].Key)
+local a={Armed=false,Index=1,Team=1,Score=0,Correct=0,Speed=0}
+local b={Armed=true,Index=2,Team=2,Score=0,Correct=0,Speed=0}
+assert(not R.score(a,2,2,0) and a.Score==0)
+a.Armed=true
+assert(R.score(a,2,2,.9) and a.Score==2 and not R.score(a,2,2,1))
+assert(R.score(b,1,2,.3) and b.Score==-1)
+assert(R.winner({a,b},function()return true end)==a)
+a.Answered=false b.Answered=false
+assert(R.score(a,1,1,.5) and R.score(b,1,1,.1))
+assert(R.contact(nil,nil,"Signup")==nil and R.contact(a,nil,"Battle")==false)
+assert(R.contact(a,b,"Prep")==false and R.contact(a,b,"Battle")==true)
+b.Team=1 assert(R.contact(a,b,"Battle")==false) b.Team=2
+b.Out=true assert(R.contact(a,b,"Battle")==false)
+assert(R.battleResult({a,b},function(x)return not x.Out end)==1)
+assert(R.battleResult({a,b},function()return false end)==0)
+assert(R.battleResult({a,b},function()return true end)==nil)
+print("PASS: convention event schedule across midnight, cue arming/debounce, scoring, winner and team combat rules")
+''')
+local_event=(ROOT/"src/server/ConventionEvents.lua").read_text()
+load(r'''
+local function v(x,y,z) return setmetatable({X=x,Y=y,Z=z},{__sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end}) end
+Vector3={new=v} Color3={fromRGB=function() return {} end}
+Enum={Material={SmoothPlastic=1,Neon=2}}
+game={GetService=function()return{}end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+local R='''+module("ConventionEventRules")+r'''
+require=function(k) if k=="ConventionEventRules" then return R else return {} end end
+local E=assert(load('''+literal(lower(local_event))+r'''))()
+local function row(i)
+    local a={Index=i,Root={Position=v(0,3,0)},Model={},Hum={Health=100},Spot={Floor=v(0,0,0),Pads={}},Team=i}
+    for j=1,4 do a.Spot.Pads[j]={Part={},Text={},Floor=v(3*j,0,0)} end
+    return a
+end
+local one,two=row(1),row(2)
+local idCF={VectorToObjectSpace=function(_,d)return d end}
+local e={Id="test",Kind="DanceBattle",Rows={one,two},Site={CF=idCF},Round=0}
+local n,finished=0,false
+local s=setmetatable({active=e,cfg={DanceReset=1,DanceCueSeconds=2,DanceCues=5,DanceCash=20,DancePrize="prize"},rng={NextInteger=function(_,a)return a end,NextNumber=function(_,a)return a end}},E)
+function s:present(r) return r and not r.Out end
+function s:announce() end function s:status() end
+function s:award(r,cash,prize) assert(r==one and cash==20 and prize=="prize") n=n+1 end
+function s:finish() finished=true end
+s:startRound(e,0)
+local t=0
+for round=1,5 do
+    for cue=1,5 do
+        assert(e.Phase=="DanceReset" and e.Round==round)
+        one.Root.Position=v(0,3,0) two.Root.Position=v(0,3,0)
+        t=e.Ends s:dance(e,t)
+        assert(e.Phase=="DanceCue")
+        one.Root.Position=v(3,3,0) two.Root.Position=v(6,3,0)
+        s:dance(e,t+.2) s:dance(e,t+.3)
+        assert(one.Score==2*cue and two.Score==-cue)
+        t=e.Ends s:dance(e,t)
+    end
+    assert(e.Phase=="DanceResult" and n==round)
+    t=e.Ends s:dance(e,t)
+end
+assert(finished and n==5)
+s.byModel={[one.Model]=one,[two.Model]=two} s.active={Phase="Battle"}
+assert(s:policy(one.Model,two.Model)==true and s:policy({},two.Model)==false)
+s.active.Phase="Prep" assert(s:policy(one.Model,two.Model)==false and not s:allowPunch(one.Model))
+print("PASS: five real dance rounds, 25 server-measured cues, one award per round, and participant isolation")
+''')
+
+# Revision: calendar is data-only and construction does not launch a worker.
+main=(ROOT/'src/server/Main.server.lua').read_text()
+config=(ROOT/'src/shared/Config.lua').read_text()
+client=(ROOT/'src/client/WCE_Client.client.lua').read_text()
+assert 'AutoRun=false' in config and 'MaxParticipants=4' in config
+assert main.count('require(script.Parent.ConventionEvents)')==1
+assert 'function ctx:loadConventionEvents()' in main
+assert '{"conventionEvents","ConventionEvents"}' not in main
+assert 'protectedJoinStep("convention calendar"' not in main
+assert 'ctx:scheduleConventionEvents()' in main
+assert 'WCE_EventStatus' not in (ROOT/'default.project.json').read_text()
+assert 'addRow(button(content,"Convention calendar"' in client
+assert 'Enum.KeyCode.C,Enum.KeyCode.DPadRight' in client
+assert 'if changed then' in client and 'view.CalendarTimer.Text' in client
+load(r'''
+local R='''+module("ConventionEventRules")+r'''
+local cfg={Schedule={{Id="DanceBattle",Hour=10},{Id="MedievalBattle",Hour=14},{Id="DanceBattle",Hour=18}},Enabled=true}
+local calendar=R.calendar(cfg,23.5,false)
+assert(calendar.Enabled and not calendar.Automatic and calendar.Rows[1].DayOffset==1)
+assert(calendar.Rows[1].Name=="Dance battle" and calendar.Hour==23.5)
+local c,b=R.siteLimits({MaxParticipants=4,MaxSiteSamples=144})
+assert(c==4 and b==144)
+c,b=R.siteLimits({MaxParticipants=1000,MaxSiteSamples=100000})
+assert(c==6 and b==192)
+Vector3={new=function()end} Color3={fromRGB=function()return {}end}
+local player={}
+local roster={player}
+game={GetService=function()return {GetPlayers=function()return roster end}end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)if k=="ConventionEventRules" then return R elseif k=="Util" then return {warn=function()end} else return {} end end
+Random={new=function()return {}end}
+local worker,spawns=nil,0
+task={spawn=function(f)spawns=spawns+1 worker=f end,wait=function()end}
+local E=assert(load('''+literal(lower(local_event))+r'''))()
+local ctx={config={ConventionEvents=cfg},hour=9,joinTickets={},readyPlayers={},profiles={get=function()return {}end}}
+local e=E.new(ctx)
+assert(spawns==0 and not e.active and not e.Automatic)
+local opened=0
+function e:open(slot,now,forced) opened=opened+1 assert(forced and slot.Id=="DanceBattle") self.active={} return true end
+assert(not e:force("DanceBattle") and opened==0)
+ctx.joinTickets[player]={Confirmed=true} ctx.readyPlayers[player]=true
+assert(e:force("DanceBattle") and opened==1 and spawns==1 and not e.Automatic)
+assert(not e:force("DanceBattle") and spawns==1)
+e:start(false) assert(spawns==1)
+function e:tick() self.active=nil end
+worker() assert(not e.Running and not e.active)
+assert(spawns==1 and opened==1)
+function e:open() error("simulated geometry failure") end
+function e:finish()self.active=nil end
+local ok,err=e:force("DanceBattle")
+assert(not ok and tostring(err):find("simulated geometry failure") and not e.Opening and not e.active and spawns==1)
+function e:open()self.active={}return true end
+assert(e:force("DanceBattle") and spawns==2)
+assert(e:cancel() and e.active and e.CancelRequested==e.active)
+worker() assert(not e.active and not e.Running and not e.CancelRequested)
+-- The constructor and ordinary calendar path are independent of geometry.
+print("PASS: idle event constructor, confirmed-player requirement, one manual worker, no idle scheduler, calendar and geometry limits")
+''')
+print("PASS: stable bootstrap isolation, calendar access and unchanged authored GUI mapping")
+# Actual site finder: refuse an arbitrary workspace scan and respect sampled-geometry budget.
+load(r'''
+local R='''+module("ConventionEventRules")+r'''
+local mt={}
+local function v(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end
+mt.__add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
+Vector3={new=v}
+local cfmt={}
+local function cf(x,y,z)
+    return setmetatable({Position=v(x,y,z),UpVector=v(0,1,0),Rotation={}},cfmt)
+end
+cfmt.__mul=function(a,b)return a end
+cfmt.__index={PointToWorldSpace=function(self,val)return self.Position+val end}
+CFrame={new=function(x,y,z)if type(x)=="table" then return cf(x.X,x.Y,x.Z)end return cf(x,y,z)end}
+OverlapParams={new=function()return {}end} RaycastParams={new=function()return {}end}
+Enum={RaycastFilterType={Exclude=1}}
+local zone={Name="Main area",Anchored=true,CanCollide=false,Position=v(0,5,0),Size=v(80,10,80),CFrame=cf(0,5,0)}
+function zone:IsA(k)return k=="BasePart"end
+function zone:GetAttribute()return nil end
+local folder={GetChildren=function()return {zone}end}
+local raycasts,checks,yields,blocked=0,0,0,false
+workspace={Zones=folder,FindFirstChild=function(self,k)return self[k]end,
+    GetChildren=function()error("unexpected workspace scan")end,
+    Raycast=function(_,origin)raycasts=raycasts+1 return {Normal=v(0,1,0),Position=v(origin.X,0,origin.Z)} end,
+    GetPartBoundsInBox=function()checks=checks+1 return blocked and checks%35==0 and {true} or {} end}
+task={wait=function()yields=yields+1 end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)
+    if k=="ConventionEventRules" then return R end
+    if k=="CrowdGround" then return {exclusions=function()return {}end}end
+    return {part=function()end}
+end
+local S='''+module("ConventionEventSites")+r'''
+local ctx={profiles={},config={ConventionEvents={MaxParticipants=4,MaxSiteSamples=144}},
+    hotel={anyRoomAt=function()return nil end},soloCrowd={ground={Reference=0,nav={Policy={floorAllowed=function()return true end,zoneAt=function()end}}}}}
+local site,why=S.find(ctx,"DanceBattle")
+assert(site,why)
+assert(#site.Spots==4 and #site.Spots[1].Pads==4 and raycasts==37 and checks==37 and yields==4)
+raycasts,checks,yields,blocked=0,0,0,true
+ctx.config.ConventionEvents.MaxSiteSamples=36
+local bad,reason=S.find(ctx,"DanceBattle")
+assert(not bad and reason and raycasts<=36 and checks<=36)
+print("PASS: real site finder on mocked clear/blocked floor, four-station cap, cached query parameters, yielded hard sampling budget")
+''')
 lib.lua_close(st)

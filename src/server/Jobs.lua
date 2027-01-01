@@ -154,6 +154,7 @@ function Jobs:available(s)
         and Counter.canUse(p,s.Station.Part,self.cfg.StationRadius)
 end
 function Jobs:join(p,station)
+    if self.ctx.conventionEvents and self.ctx.conventionEvents:busy(p) then self.ctx:notice(p,"Finish or leave the event first.") return end
     if not self.ctx.profiles:get(p) or not Counter.canUse(p,station.Part,self.cfg.PromptDistance+2) then return end
     if not self:inCafe(p,station) then self.ctx:notice(p,"Enter the café to start a shift.") return end
     if self.ctx.panels.hosts[p] then self.ctx:notice(p,"Finish hosting your panel first.") return end

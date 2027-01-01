@@ -99,7 +99,7 @@ function S:refresh()
             if self:retire(marker,r) then
                 if wasAlive then mobile-=1 end
             else generated+=1 end
-        elseif mobile>desired and not U.isDown(r.Model) and self:retire(marker,r) then mobile-=1
+        elseif mobile>desired and os.clock()>=(r.EventWinnerUntil or 0) and not U.isDown(r.Model) and self:retire(marker,r) then mobile-=1
         else generated+=1 end
     end
     if desired==0 or mobile>=desired or generated>=self.cfg.SoloMaxGenerated then return end

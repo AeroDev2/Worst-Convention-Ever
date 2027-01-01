@@ -288,7 +288,7 @@ function NPCs:setRage(r,player,character,other,now,seconds,reason)
     return true
 end
 function NPCs:canRage(r,root)
-    return root and self:alive(r) and not r.Fixed and not r.Root.Anchored
+    return root and self:alive(r) and not r.ConventionParticipant and not r.Fixed and not r.Root.Anchored
         and r.Model:GetAttribute("WCE_NPCRole")~="Tutorial"
         and not self.ctx.hotel:anyRoomAt(root.Position) and not self.ctx.hotel:anyRoomAt(r.Root.Position)
 end
