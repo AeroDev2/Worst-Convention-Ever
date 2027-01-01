@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.34
+-- Worst Convention Ever | v1.1.35
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.34",
+    Version = "v1.1.35",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -31,6 +31,13 @@ local C = {
         RecoverSeconds=2.5,SettleSeconds=0.5,SettleSpeed=10,MaxPlayerCorpses=8,PlayerCorpseSeconds=7,
         NPCCorpseFreezeSeconds=0}, -- no fall damage or respawn delay added
 
+    ConventionEvents = {
+        Enabled=true, SignupSeconds=35, JoinRadius=48,
+        DanceReset=1.4, DanceCueSeconds=2.5, DanceCues=5,
+        DanceCash=20, DancePrize="souvenir_keychain",
+        BattlePrep=20, BattleSeconds=130, BattleCash=90, BattlePrize="tiny_trophy",
+        Schedule={{Id="DanceBattle",Hour=10},{Id="MedievalBattle",Hour=14},{Id="DanceBattle",Hour=18}},
+    },
     DayMinutes = 24,
     InitialHour = 9,
     CurfewStart = 23,

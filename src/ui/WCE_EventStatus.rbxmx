@@ -1,0 +1,32 @@
+<roblox version="4">
+  <Item class="ScreenGui" referent="RBXCEStatus1">
+    <Properties><string name="Name">WCE_EventStatus</string><bool name="ResetOnSpawn">false</bool><int name="DisplayOrder">12</int><token name="ScreenInsets">2</token><bool name="ClipToDeviceSafeArea">true</bool></Properties>
+    <Item class="Frame" referent="RBXCEStatus2">
+      <Properties>
+        <string name="Name">Card</string><bool name="Visible">false</bool><bool name="Active">false</bool><int name="BorderSizePixel">0</int>
+        <Vector2 name="AnchorPoint"><X>0.5</X><Y>0</Y></Vector2>
+        <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>8</YO></UDim2>
+        <UDim2 name="Size"><XS>0.75</XS><XO>0</XO><YS>0</YS><YO>62</YO></UDim2>
+        <Color3 name="BackgroundColor3"><R>0.1176470588235294</R><G>0</G><B>0.1176470588235294</B></Color3><float name="BackgroundTransparency">0.18</float>
+      </Properties>
+      <Item class="UISizeConstraint" referent="RBXCEStatus3"><Properties><Vector2 name="MaxSize"><X>365</X><Y>62</Y></Vector2></Properties></Item>
+      <Item class="UICorner" referent="RBXCEStatus4"><Properties><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item>
+      <Item class="TextLabel" referent="RBXCEStatus5">
+        <Properties><string name="Name">Title</string><float name="BackgroundTransparency">1</float>
+          <UDim2 name="Position"><XS>0</XS><XO>7</XO><YS>0</YS><YO>3</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-14</XO><YS>0</YS><YO>23</YO></UDim2>
+          <string name="Text">Convention event</string><bool name="TextWrapped">true</bool><float name="TextSize">16</float>
+          <Color3 name="TextColor3"><R>0.9019607843137255</R><G>0.9019607843137255</G><B>1</B></Color3>
+          <token name="Font">18</token>
+        </Properties>
+      </Item>
+      <Item class="TextLabel" referent="RBXCEStatus6">
+        <Properties><string name="Name">Detail</string><float name="BackgroundTransparency">1</float>
+          <UDim2 name="Position"><XS>0</XS><XO>7</XO><YS>0</YS><YO>25</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-14</XO><YS>0</YS><YO>34</YO></UDim2>
+          <string name="Text"></string><bool name="TextWrapped">true</bool><float name="TextSize">14</float>
+          <Color3 name="TextColor3"><R>0.9019607843137255</R><G>0.9019607843137255</G><B>1</B></Color3>
+          <token name="Font">17</token>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

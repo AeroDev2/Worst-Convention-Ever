@@ -102,7 +102,7 @@ function G:removeNPC(npc)
     local r=self.npcs[npc] if not r then return end
     self.npcs[npc]=nil
     if r.Death then r.Death:Disconnect() r.Death=nil end
-    if npc.Hum.Health<=0 and r.Tool and (r.Tool.Model.Parent==npc.Model or r.Tool.NativeKnight) and self.drops then
+    if not npc.ConventionParticipant and npc.Hum.Health<=0 and r.Tool and (r.Tool.Model.Parent==npc.Model or r.Tool.NativeKnight) and self.drops then
         local ok,err=pcall(self.drops.spawn,self.drops,npc,r.Tool)
         if not ok then U.warn("NPC equipment drop: "..tostring(err)) end
     end
@@ -110,7 +110,44 @@ function G:removeNPC(npc)
 end
 -- Only explicitly selected personal equipment gets a hotbar Tool.
 -- Consumable tools refer to live stock; durable Tools are non-transferable views.
+function G:clearEventWeapon(p)
+    local r=self.players[p] local e=r and r.EventTool
+    if not e then return end
+    r.EventTool=nil
+    if r.Tool==e then r.Tool=nil end
+    if e.Conn then e.Conn:Disconnect() end
+    WeaponAnim.clear(e)
+    if e.Model then e.Model:Destroy() end
+end
+function G:giveEventWeapon(p,id,char)
+    local r=self.players[p] local item=self.ctx.config.Items[id]
+    local event=self.ctx.conventionEvents
+    local member=event and event.byPlayer[p]
+    local hum=char and char:FindFirstChildOfClass("Humanoid")
+    if not r or not member or member.Model~=char or not event.active or event.active.Phase~="Prep"
+        or not event.active.Choices[id] or not item or not hum or hum.Health<=0 or p.Character~=char
+        or (item.GearKind~="Sword" and item.GearKind~="Polearm") then return false end
+    local tool=Art.tool(item.Template)
+    if not tool then return false end
+    self:clearEventWeapon(p)
+    tool.Name=item.Name tool.CanBeDropped=false
+    tool:SetAttribute("WCE_ItemId",id) tool:SetAttribute("WCE_EventLoan",true)
+    tool:SetAttribute("WCE_WeaponKind",item.GearKind)
+    local e={Model=tool,Id=id,Character=char,Next=0,EventLoan=true}
+    r.EventTool=e
+    e.Conn=tool.Activated:Connect(function()
+        if p.Character~=char or tool.Parent~=char or r.EventTool~=e then return end
+        if not e.Loaded then e.Loaded=true WeaponAnim.load(self.ctx,e,item,hum) end
+        r.Tool=e self:use(r)
+    end)
+    local backpack=p:FindFirstChildOfClass("Backpack")
+    if not backpack then self:clearEventWeapon(p) return false end
+    tool.Parent=backpack
+    hum:EquipTool(tool)
+    return true
+end
 function G:clearPlayer(r)
+    self:clearEventWeapon(r.Player)
     for id,e in pairs(r.Tools or {}) do
         if e.Conn then e.Conn:Disconnect() end
         WeaponAnim.clear(e)
@@ -121,6 +158,7 @@ function G:clearPlayer(r)
     if self.actions then self.actions:coil(r,nil) end
 end
 function G:playerActive(r)
+    if r.EventTool and r.EventTool.Model.Parent==r.Player.Character then return r.EventTool end
     for _,e in pairs(r.Tools or {}) do
         if e.Model.Parent==r.Player.Character then return e end
     end
@@ -527,6 +565,9 @@ end
 function G:canHit(target,player,character,intended,ambient)
     if not target or target==character or target:GetAttribute("WCE_VisualActor")==true
         or target:GetAttribute("WCE_Corpse")==true or target:GetAttribute("WCE_NPCRole")=="Tutorial" then return false end
+    local event=self.ctx.conventionEvents
+    local verdict=event and event:policy(character,target)
+    if verdict~=nil then return verdict end
     local victim=Players:GetPlayerFromCharacter(target)
     if player then
         if ambient or player.Character~=character or not self.ctx.profiles:get(player) then return false end
@@ -543,12 +584,16 @@ function G:canHit(target,player,character,intended,ambient)
 end
 function G:damage(target,hum,damage,player,character)
     if damage<=0 or self.ctx.specialNPCs and self.ctx.specialNPCs:record(target) then return false end
+    local event=self.ctx.conventionEvents
+    local verdict=event and event:policy(character,target)
+    if verdict==false then return false end
     local before=hum.Health
     hum:TakeDamage(damage)
     if hum.Health>=before then return false end
     if self.ctx.specialNPCs then self.ctx.specialNPCs:observeFight(target,character) end
     if hum.Health>0 then
         if self.ctx.punch then self.ctx.punch:react(target) end
+        if verdict==true then return true end
         if player and character and player.Character==character and self.ctx.npcs then
             self.ctx.npcs:provoked(target,player,character)
         elseif not player and character and self.ctx.npcs then
@@ -701,9 +746,13 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local hum,root=living(character)
     if not hum or e.Model.Parent~=character or os.clock()<e.Next then return false end
     local item=self.ctx.config.Items[e.Id] local kind=item.GearKind
+    local event=self.ctx.conventionEvents
+    if event and not event:allowUse(character,e) then return false end
     local inventory=r.Player and self.ctx.profiles:get(r.Player)
     local owned=r.Player and inventory and inventory.Inventory or r.NPC and r.NPC.Owned
-    if not owned or (r.Player and (not r.Selected[e.Id] or r.Tools[e.Id]~=e or not Access.canUse(inventory,self.ctx.config,e.Id)))
+    if e.EventLoan then
+        if not event or not event:validLoan(r.Player,e,character) then return false end
+    elseif not owned or (r.Player and (not r.Selected[e.Id] or r.Tools[e.Id]~=e or not Access.canUse(inventory,self.ctx.config,e.Id)))
         or (r.NPC and (owned[e.Id] or 0)<1) then self:clear(r,"Tool") return false end
     if kind=="Potion" or kind=="Coil" or kind=="Toy" or kind=="Grenade" then
         local used,consumed=self.actions:use(r,e,item,hum,root,npcTarget,ambient,aimPoint)
@@ -817,7 +866,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
     local special=self.ctx.specialNPCs
-    if special and (kind=="Sword" or kind=="Polearm") and target and special:meleeContact(target,r.Player,character,e) then return true end
+    if special and not e.EventLoan and not (r.NPC and r.NPC.ConventionParticipant) and (kind=="Sword" or kind=="Polearm") and target and special:meleeContact(target,r.Player,character,e) then return true end
     if special and r.Player and not ambient and not dodged and weapons[kind] then special:observeWeapon(r.Player,character) end
     local th,tr=living(target)
     if th and not self.ctx.hotel:anyRoomAt(tr.Position) and
@@ -971,7 +1020,7 @@ function G:tick(t)
         if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
         if r.Tool then WeaponAnim.update(r.Tool,U.isDown(npc.Model)) end
         if not npc.Model.Parent or npc.Hum.Health<=0 then self:removeNPC(npc)
-        elseif r.Tool and t>=r.Tool.AmbientAt and t>=(self.NextAmbient or 0)
+        elseif not npc.ConventionParticipant and r.Tool and t>=r.Tool.AmbientAt and t>=(self.NextAmbient or 0)
             and not (npc.Booth or npc.Panel or npc.Rage or npc.Machine or npc.RestingSeat or npc.Hum.SeatPart or npc.ChaosPanel or npc.PanelDimension)
             and npc.Root.AssemblyLinearVelocity.Magnitude<1 and npc.NavState~="Moving" then
             r.Tool.AmbientAt=t+math.random(22,55)

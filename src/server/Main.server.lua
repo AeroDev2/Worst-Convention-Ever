@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.34
+-- Worst Convention Ever | bootstrap v1.1.35
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.34 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.34" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.35 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.35" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -66,10 +66,10 @@ local base = ensure(workspace,"WCEMap","Folder")
 local map = {}
 for _, name in ipairs({"ReceptionDesks","HotelRooms","MoneySpawns","HatSpawns","DealerBuyers","DealerZones",
     "FireTargets","FloodZones","Staff","StaffPatrols","ExtinguisherStations","MisconductTriggers",
-    "MerchandiseSpawns","PermitDesks","DealerStands","NPCShoppers","PanelAttendees","PanelStages","MerchandiseShops","JobSites","Machines","MachineSpots","WelcomeDesks","WelcomeBuyers","TimeBoards","MiniEvents","SoloNPCSpawns","SoloWalkPoints","StaffAreas","Elevators"}) do
+    "MerchandiseSpawns","PermitDesks","DealerStands","NPCShoppers","PanelAttendees","PanelStages","MerchandiseShops","JobSites","Machines","MachineSpots","WelcomeDesks","WelcomeBuyers","TimeBoards","MiniEvents","SoloNPCSpawns","SoloWalkPoints","StaffAreas","Elevators","ConventionEventSites"}) do
     map[name] = ensure(base,name,"Folder")
     -- Runtime opportunity setup reports its own availability after geometry checks.
-    local auto={MoneySpawns=true,FireTargets=true,FloodZones=true,ExtinguisherStations=true,MiniEvents=true,Staff=true,StaffPatrols=true,Elevators=true}
+    local auto={MoneySpawns=true,FireTargets=true,FloodZones=true,ExtinguisherStations=true,MiniEvents=true,Staff=true,StaffPatrols=true,Elevators=true,ConventionEventSites=true}
     if #map[name]:GetChildren() == 0 and not auto[name] then U.warn("No assets yet in WCEMap/" .. name) end
 end
 
@@ -79,7 +79,7 @@ local platformOK,platforms=pcall(function()
     return require(script.Parent.PlatformSetup).prepareAll(base,Config.Elevator,true)
 end)
 if not platformOK then U.warn("Platform setup recovered: "..tostring(platforms)) end
-local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,
+local ctx = {config=Config, map=map, profiles=Profiles.new(Config), hour=Config.InitialHour,hourAbsolute=Config.InitialHour,
     readyPlayers={},joinTickets={},stateWarnings={},
     runtime=ensure(workspace,"WCE_Runtime","Folder"),simplePlatforms=platformOK and platforms or {}}
 function ctx:send(player, kind, payload)
@@ -246,7 +246,7 @@ local travelOK,travel=pcall(function() return require(script.Parent.Travel).new(
 if travelOK then ctx.travel=travel else U.warn("Fast travel unavailable: "..tostring(travel)) end
 local punchOK,punch=pcall(function() return require(script.Parent.Punch).new(ctx) end)
 if punchOK then ctx.punch=punch else U.warn("Optional fist combat unavailable: "..tostring(punch)) end
-for _,entry in ipairs({{"panelAudience","PanelAudience"},{"specialNPCs","SpecialNPCs"}}) do
+for _,entry in ipairs({{"panelAudience","PanelAudience"},{"specialNPCs","SpecialNPCs"},{"conventionEvents","ConventionEvents"}}) do
     local ok,result=pcall(function() return require(script.Parent[entry[2]]).new(ctx) end)
     if ok then ctx[entry[1]]=result else U.warn(entry[2].." unavailable: "..tostring(result)) end
 end
@@ -266,6 +266,13 @@ shared:SetAttribute("WCE_BootStage",3)
 
 -- Server-only extension point. Other server scripts may award cash, grant items or report misconduct.
 local api = ensure(ServerStorage,"WCE_API","Folder")
+if game:GetService("RunService"):IsStudio() then
+    local eventTest=ensure(api,"ConventionEvent","BindableFunction")
+    eventTest.OnInvoke=function(id)
+        if ctx.conventionEvents then return ctx.conventionEvents:force(id) end
+        return false,"Convention events unavailable"
+    end
+end
 local economy = ensure(api,"Economy","BindableFunction")
 economy.OnInvoke = function(operation,player,value,amount)
     if typeof(player)~="Instance" or not player:IsA("Player") then return false end
@@ -431,6 +438,7 @@ local function sendSnapshot(player)
     protectedJoinStep("tutorial sync",function() ctx.welcome:send(player) end)
     protectedJoinStep("attendance sync",function() ctx.attendance:send(player) end)
     protectedJoinStep("monetization sync",function() ctx.monetization:show(player) end)
+    protectedJoinStep("convention calendar",function() if ctx.conventionEvents then ctx.conventionEvents:calendar(player) end end)
     ticket.Syncing=false
     return true
 end
@@ -460,6 +468,19 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         return
     end
     if not ctx.readyPlayers[player] or not ctx.profiles:get(player) then ctx:notice(player,"Your account is still loading.") return end
+    if action=="ConventionCalendar" or action=="ConventionJoin" or action=="ConventionLeave" then
+        if ctx.conventionEvents then
+            if action=="ConventionCalendar" then ctx.conventionEvents:calendar(player)
+            elseif action=="ConventionJoin" and U.str(a) then ctx.conventionEvents:join(player,a)
+            elseif action=="ConventionLeave" and U.str(a) then ctx.conventionEvents:leave(player,a) end
+        end
+        return
+    end
+    if ctx.conventionEvents and ctx.conventionEvents:busy(player) and (action=="FastTravel" or action=="RigToggle" or action=="StartPanel" or action=="JobAction" or action=="MachineAction" or action=="ElevatorRequest" or action=="QuickWear" or action=="AvatarWear" or action=="GearToggle" or action=="GearEquip" or action=="GearAdd" or action=="GearRemove") then
+        ctx:notice(player,"Finish or leave the convention event first.")
+        if action=="RigToggle" then ctx:send(player,"RigStatus",{Busy=false}) end
+        return
+    end
     if U.isDown(player.Character) then
         -- Always permit explicit cleanup/cancel on a downed player; never allow
         -- another paid or item transaction while the character is incapacitated.
@@ -595,6 +616,7 @@ local function playerAdded(player)
     ctx:notice(player,"Welcome to a convention of unspecified purpose.")
 end
 Players.PlayerRemoving:Connect(function(player)
+    if ctx.conventionEvents then pcall(ctx.conventionEvents.leave,ctx.conventionEvents,player,nil,true) end
     ctx.readyPlayers[player]=nil ctx.joinTickets[player]=nil
     ctx.profiles:cancelLoad(player)
     -- A malformed asset or one failing teardown must not stop other cleanup
@@ -623,7 +645,8 @@ game:BindToClose(function() ctx.profiles:shutdown() end)
 task.spawn(function()
     local start=os.clock()
     while true do
-        ctx.hour=(Config.InitialHour+(os.clock()-start)*24/(Config.DayMinutes*60))%24
+        ctx.hourAbsolute=Config.InitialHour+(os.clock()-start)*24/(Config.DayMinutes*60)
+        ctx.hour=ctx.hourAbsolute%24
         Lighting.ClockTime=ctx.hour
         ctx:broadcast("Clock",ctx.hour)
         task.wait(1)
