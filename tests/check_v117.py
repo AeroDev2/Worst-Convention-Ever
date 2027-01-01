@@ -2114,12 +2114,11 @@ local gs=obj("GuiService","GuiService")
 gs.TopbarInset={Min={X=0,Y=0},Max={X=300,Y=40}}
 local uis={GetFocusedTextBox=function(self)return self.focus end}
 local cas={}
-Enum={ContextActionPriority={High={Value=3000}},KeyCode={I="I",M="M",DPadUp="DPadUp",C="C",DPadRight="DPadRight"},ContextActionResult={Pass="pass",Sink="sink"},UserInputState={Begin="begin"}}
+Enum={ContextActionPriority={High={Value=3000}},KeyCode={I="I",M="M",DPadUp="DPadUp"},ContextActionResult={Pass="pass",Sink="sink"},UserInputState={Begin="begin"}}
 function cas:BindActionAtPriority(action,fn,touch,priority,key,secondary)
     assert(priority>3000 and not touch)
     if action=="WCE_InventoryToggle" then assert(key=="I") self.fn=fn
-    elseif action=="WCE_MapToggle" then assert(key=="M" and secondary=="DPadUp") self.map=fn
-    else assert(action=="WCE_ConventionCalendarToggle" and key=="C" and secondary=="DPadRight") self.calendar=fn end
+    else assert(action=="WCE_MapToggle" and key=="M" and secondary=="DPadUp") self.map=fn end
 end
 local M=assert(load('''+literal(lower(menu))+r'''))()
 local events={}
@@ -2181,15 +2180,7 @@ gs.TopbarInset.Max.X=60 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
 assert(mapBtn.Visible and not bs.Settings.Visible and not bs.Trade.Visible and not bs.RobuxShop.Visible and p:GetAttribute("WCE_MapIcon"))
 gs.TopbarInset.Max.X=300 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
 assert(mapBtn.Visible and bs.RobuxShop.Visible)
-p:SetAttribute("WCE_MenuOpen",false) p:SetAttribute("WCE_MapOpen",false)
-local cal=obj("ConventionCalendar","TextButton") row:add(cal) p.DescendantAdded:Fire(cal) flush()
-assert(cal.Visible and p:GetAttribute("WCE_CalendarIcon"))
-assert(cas.calendar(nil,"begin")=="sink" and events[#events]=="ConventionCalendar:shortcut")
-cal.Activated:Fire() assert(events[#events]=="ConventionCalendar:topbar")
-gs.TopbarInset.Max.X=60 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
-assert(cal.Visible and not mapBtn.Visible and not p:GetAttribute("WCE_MapIcon"))
-gs.TopbarInset.Max.X=300 gs:GetPropertyChangedSignal("TopbarInset"):Fire() assert(mapBtn.Visible and bs.RobuxShop.Visible)
-print("PASS: direct menu callbacks, I/M/C and D-pad shortcuts, calendar/map priority, modal guards, safe-area utilities, late/replacement controls and narrow fallback")
+print("PASS: direct menu callbacks, I/M/D-pad shortcuts, map priority, modal guards, safe-area utilities, late/replacement controls and narrow fallback")
 ''')
 # v1.1.27: clock transitions and acoustic reach without modifying stored audio.
 load(r'''
@@ -3128,75 +3119,4 @@ assert 'r.Tools[e.Id]==e' in gear and 'Access.canUse(data,self.ctx.config,e.Id)'
 assert 'self.ctx.panelAudience.ensure' in (ROOT/'src/server/Panels.lua').read_text()
 assert 'r.PanelExtra' in (ROOT/'src/server/SoloCrowd.lua').read_text()
 print("PASS: owner contact integration, real Tool escrow/authorization, and reserved attendance population")
-# v1.1.35: real event scoring, phase progression and isolation rules.
-load(r'''
-local R='''+module("ConventionEventRules")+r'''
-local schedule={{Id="DanceBattle",Hour=10},{Id="MedievalBattle",Hour=14},{Id="DanceBattle",Hour=18}}
-local rows=R.upcoming(schedule,18.1,4)
-assert(#rows==4 and rows[1].At==34 and rows[2].At==38 and rows[3].At==42 and rows[4].At==58)
-assert(rows[1].Key~=rows[4].Key)
-local a={Armed=false,Index=1,Team=1,Score=0,Correct=0,Speed=0}
-local b={Armed=true,Index=2,Team=2,Score=0,Correct=0,Speed=0}
-assert(not R.score(a,2,2,0) and a.Score==0)
-a.Armed=true
-assert(R.score(a,2,2,.9) and a.Score==2 and not R.score(a,2,2,1))
-assert(R.score(b,1,2,.3) and b.Score==-1)
-assert(R.winner({a,b},function()return true end)==a)
-a.Answered=false b.Answered=false
-assert(R.score(a,1,1,.5) and R.score(b,1,1,.1))
-assert(R.contact(nil,nil,"Signup")==nil and R.contact(a,nil,"Battle")==false)
-assert(R.contact(a,b,"Prep")==false and R.contact(a,b,"Battle")==true)
-b.Team=1 assert(R.contact(a,b,"Battle")==false) b.Team=2
-b.Out=true assert(R.contact(a,b,"Battle")==false)
-assert(R.battleResult({a,b},function(x)return not x.Out end)==1)
-assert(R.battleResult({a,b},function()return false end)==0)
-assert(R.battleResult({a,b},function()return true end)==nil)
-print("PASS: convention event schedule across midnight, cue arming/debounce, scoring, winner and team combat rules")
-''')
-local_event=(ROOT/"src/server/ConventionEvents.lua").read_text()
-load(r'''
-local function v(x,y,z) return setmetatable({X=x,Y=y,Z=z},{__sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end}) end
-Vector3={new=v} Color3={fromRGB=function() return {} end}
-Enum={Material={SmoothPlastic=1,Neon=2}}
-game={GetService=function()return{}end}
-script={Parent=setmetatable({},{__index=function(_,k)return k end})}
-local R='''+module("ConventionEventRules")+r'''
-require=function(k) if k=="ConventionEventRules" then return R else return {} end end
-local E=assert(load('''+literal(lower(local_event))+r'''))()
-local function row(i)
-    local a={Index=i,Root={Position=v(0,3,0)},Model={},Hum={Health=100},Spot={Floor=v(0,0,0),Pads={}},Team=i}
-    for j=1,4 do a.Spot.Pads[j]={Part={},Text={},Floor=v(3*j,0,0)} end
-    return a
-end
-local one,two=row(1),row(2)
-local idCF={VectorToObjectSpace=function(_,d)return d end}
-local e={Id="test",Kind="DanceBattle",Rows={one,two},Site={CF=idCF},Round=0}
-local n,finished=0,false
-local s=setmetatable({active=e,cfg={DanceReset=1,DanceCueSeconds=2,DanceCues=5,DanceCash=20,DancePrize="prize"},rng={NextInteger=function(_,a)return a end,NextNumber=function(_,a)return a end}},E)
-function s:present(r) return r and not r.Out end
-function s:announce() end function s:status() end
-function s:award(r,cash,prize) assert(r==one and cash==20 and prize=="prize") n=n+1 end
-function s:finish() finished=true end
-s:startRound(e,0)
-local t=0
-for round=1,5 do
-    for cue=1,5 do
-        assert(e.Phase=="DanceReset" and e.Round==round)
-        one.Root.Position=v(0,3,0) two.Root.Position=v(0,3,0)
-        t=e.Ends s:dance(e,t)
-        assert(e.Phase=="DanceCue")
-        one.Root.Position=v(3,3,0) two.Root.Position=v(6,3,0)
-        s:dance(e,t+.2) s:dance(e,t+.3)
-        assert(one.Score==2*cue and two.Score==-cue)
-        t=e.Ends s:dance(e,t)
-    end
-    assert(e.Phase=="DanceResult" and n==round)
-    t=e.Ends s:dance(e,t)
-end
-assert(finished and n==5)
-s.byModel={[one.Model]=one,[two.Model]=two} s.active={Phase="Battle"}
-assert(s:policy(one.Model,two.Model)==true and s:policy({},two.Model)==false)
-s.active.Phase="Prep" assert(s:policy(one.Model,two.Model)==false and not s:allowPunch(one.Model))
-print("PASS: five real dance rounds, 25 server-measured cues, one award per round, and participant isolation")
-''')
 lib.lua_close(st)

@@ -22,8 +22,6 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         if key=="WCE_Topbar" then
             local map=row:FindFirstChild("Map")
             if map and map:IsA("GuiButton") then buttons.Map=map end
-            local calendar=row:FindFirstChild("ConventionCalendar")
-            if calendar and calendar:IsA("GuiButton") then buttons.ConventionCalendar=calendar end
         end
         return row,buttons
     end
@@ -39,27 +37,12 @@ function M.bind(parent,guiService,uis,cas,onMenu)
             top.Buttons.Trade.Visible=w>=80+extra
             top.Buttons.RobuxShop.Visible=w>=120+extra
             parent:SetAttribute("WCE_MapIcon",top.Gui.Enabled and top.Row.Visible and top.Buttons.Map~=nil and top.Buttons.Map.Visible)
-            local cal=top.Buttons.ConventionCalendar
-            if cal then
-                -- Preserve every utility on wide displays; prioritize the
-                -- event calendar and map on narrow ones. Remaining actions
-                -- retain the existing hub/inventory fallback.
-                local order=w>=200 and {"Map","Settings","Trade","RobuxShop","ConventionCalendar"}
-                    or {"ConventionCalendar","Map","Settings","Trade","RobuxShop"}
-                local x=0
-                for _,name in ipairs(order) do
-                    local b=top.Buttons[name]
-                    if b then b.Position=UDim2.new(0,x,0,0) b.Visible=w>=x+40 x+=40 end
-                end
-            end
-            parent:SetAttribute("WCE_CalendarIcon",cal~=nil and cal.Visible and top.Gui.Enabled and top.Row.Visible)
-            parent:SetAttribute("WCE_MapIcon",top.Gui.Enabled and top.Row.Visible and top.Buttons.Map~=nil and top.Buttons.Map.Visible)
             local dot=top.Buttons.Trade:FindFirstChild("OfferDot")
             if dot and dot:IsA("GuiObject") then dot.Visible=parent:GetAttribute("WCE_TradeOffer")==true end
             local legacy=top.Row:FindFirstChild("Inventory")
             if legacy and legacy:IsA("GuiObject") then legacy.Visible=false end
         end
-        if not top then parent:SetAttribute("WCE_MapIcon",false) parent:SetAttribute("WCE_CalendarIcon",false) end
+        if not top then parent:SetAttribute("WCE_MapIcon",false) end
         local dock=active.WCE_InventoryDock
         local ready=false
         if dock then
@@ -78,7 +61,7 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         local row,buttons
         if old then row,buttons=controls(key,old.Gui) end
         local changed=not row or old.Gui.Parent~=parent or old.Row~=row
-        if not changed and (old.Buttons.Map~=buttons.Map or old.Buttons.ConventionCalendar~=buttons.ConventionCalendar) then changed=true end
+        if not changed and old.Buttons.Map~=buttons.Map then changed=true end
         if not changed then
             for name,b in pairs(buttons) do if old.Buttons[name]~=b then changed=true break end end
         end
@@ -119,7 +102,7 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         pending=true task.defer(function() pending=false scan() end)
     end
     parent.ChildAdded:Connect(schedule) parent.ChildRemoved:Connect(schedule)
-    local names={Row=true,Inventory=true,Settings=true,Trade=true,RobuxShop=true,OfferDot=true,Map=true,ConventionCalendar=true}
+    local names={Row=true,Inventory=true,Settings=true,Trade=true,RobuxShop=true,OfferDot=true,Map=true}
     parent.DescendantAdded:Connect(function(o) if names[o.Name] then schedule() end end)
     parent.DescendantRemoving:Connect(function(o) if names[o.Name] then schedule() end end)
     guiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
@@ -137,13 +120,7 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         if inputState==Enum.UserInputState.Begin then onMenu("Map","shortcut") end
         return Enum.ContextActionResult.Sink
     end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.M,Enum.KeyCode.DPadUp)
-    cas:BindActionAtPriority("WCE_ConventionCalendarToggle",function(_,inputState)
-        if uis:GetFocusedTextBox() or guiService.MenuIsOpen then return Enum.ContextActionResult.Pass end
-        if parent:GetAttribute("WCE_MenuOpen") and not parent:GetAttribute("WCE_ConventionCalendarOpen") then return Enum.ContextActionResult.Pass end
-        if inputState==Enum.UserInputState.Begin then onMenu("ConventionCalendar","shortcut") end
-        return Enum.ContextActionResult.Sink
-    end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.C,Enum.KeyCode.DPadRight)
-    print("[WCE Menu] Inventory, map and convention calendar shortcuts bound.")
+    print("[WCE Menu] Inventory and map shortcuts bound.")
     return {isBound=function() return active.WCE_Topbar~=nil and active.WCE_InventoryDock~=nil end}
 end
 return M

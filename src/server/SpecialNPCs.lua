@@ -36,33 +36,16 @@ local function clothes(model)
     local shirt,pants=model:FindFirstChildOfClass("Shirt"),model:FindFirstChildOfClass("Pants")
     if shirt and pants and shirt.ShirtTemplate~="" and pants.PantsTemplate~="" then return shirt,pants end
 end
-local function label(head,distance)
+local function label(head,name,size,offset,text)
     local gui=Instance.new("BillboardGui")
-    gui.Name="WCE_SpecialName" gui.Adornee=head gui.Size=UDim2.fromOffset(180,24)
-    gui.StudsOffsetWorldSpace=V(0,head.Size.Y/2+1.35,0)
-    gui.MaxDistance=distance gui.AlwaysOnTop=false gui.LightInfluence=0 gui.Parent=head
+    gui.Name=name gui.Adornee=head gui.Size=size gui.StudsOffsetWorldSpace=offset
+    gui.MaxDistance=62 gui.AlwaysOnTop=false gui.Parent=head
     local l=Instance.new("TextLabel")
-    l.Size=UDim2.fromScale(1,1) l.BackgroundTransparency=1 l.Text="Venue Owner" l.TextColor3=WHITE
-    l.TextSize=15 l.Font=Enum.Font.GothamBold l.TextStrokeColor3=BLACK l.TextStrokeTransparency=.35
-    l.TextTruncate=Enum.TextTruncate.AtEnd l.Parent=gui
+    l.Size=UDim2.fromScale(1,1) l.BackgroundTransparency=1 l.Text=text l.TextColor3=WHITE
+    l.TextScaled=true l.TextWrapped=true l.Font=Enum.Font.GothamSemibold l.TextStrokeColor3=BLACK l.TextStrokeTransparency=.12
+    local limit=Instance.new("UITextSizeConstraint") limit.MaxTextSize=18 limit.Parent=l
+    l.Parent=gui
     return gui,l
-end
-local function speech(head,line,distance)
-    local gui=Instance.new("BillboardGui") gui.Name="WCE_OwnerSpeech" gui.Adornee=head
-    gui.Size=UDim2.fromOffset(246,77) gui.StudsOffsetWorldSpace=V(0,head.Size.Y/2+1.35,0)
-    -- Offset in billboard-size units keeps the speech above (not over) the
-    -- unchanged player-sized name at all camera distances.
-    gui.SizeOffset=Vector2.new(0,.76) gui.MaxDistance=distance gui.AlwaysOnTop=false gui.LightInfluence=0
-    local bubble=Instance.new("Frame") bubble.Size=UDim2.new(1,0,0,63)
-    bubble.BackgroundColor3=WHITE bubble.BorderSizePixel=0 bubble.Parent=gui
-    local corner=Instance.new("UICorner") corner.CornerRadius=UDim.new(0,11) corner.Parent=bubble
-    local tail=Instance.new("Frame") tail.AnchorPoint=Vector2.new(.5,.5) tail.Position=UDim2.new(.5,0,0,62)
-    tail.Size=UDim2.fromOffset(14,14) tail.Rotation=45 tail.BorderSizePixel=0 tail.BackgroundColor3=WHITE tail.Parent=gui
-    local text=Instance.new("TextLabel") text.Position=UDim2.fromOffset(9,4) text.Size=UDim2.new(1,-18,1,-8)
-    text.BackgroundTransparency=1 text.TextColor3=BLACK text.Font=Enum.Font.GothamMedium
-    text.TextSize=14 text.TextWrapped=true text.Text=line text.Parent=bubble
-    gui.Parent=head
-    return gui
 end
 function S.new(ctx)
     local self=setmetatable({ctx=ctx,records={},byModel={},rng=Random.new(),nextSpawn=0},S)
@@ -156,7 +139,7 @@ function S:spawn(now)
     model:PivotTo(CFrame.new(pos)*marker.CFrame.Rotation*root.CFrame:ToObjectSpace(model:GetPivot()))
     model.Parent=self.ctx.runtime
     pcall(function() root:SetNetworkOwner(nil) end)
-    local name,nameText=label(model.Head,self.ctx.config.Identity.PlayerDistance)
+    local name,nameText=label(model.Head,"WCE_SpecialName",UDim2.fromOffset(180,28),V(0,2.05,0),"Venue Owner")
     local r={Model=model,Hum=hum,Root=root,Home=pos,Ambient=true,Kind="VenueOwner",PauseUntil=now+2,SpeechAt={},NameTag=name,NameText=nameText}
     self.owner=r self.records[1]=r self.byModel[model]=r
     self.nav:registerAmbient(r)
@@ -178,28 +161,17 @@ function S:say(r,key,line,urgent)
     if now<(r.SpeechAt[key] or 0) or not urgent and now<(r.NextSpeech or 0) then return false end
     r.SpeechAt[key]=now+(urgent and 3 or 23) r.NextSpeech=now+self.cfg.SpeakCooldown
     if r.Bubble then r.Bubble:Destroy() end
-    r.Bubble=speech(r.Model.Head,line,self.ctx.config.Identity.PlayerDistance)
-    r.BubbleUntil=now+math.clamp(#line/15,4,8)
+    -- A single stacked nametag/speech surface avoids overlapping at long
+    -- distance. No world-wide alerts or player menu/input capture.
+    r.NameTag.Size=UDim2.fromOffset(280,76)
+    r.NameTag.StudsOffsetWorldSpace=V(0,3,0)
+    r.NameText.Position=UDim2.fromOffset(0,48)
+    r.NameText.Size=UDim2.new(1,0,0,28)
+    local bubble=r.NameText:Clone() bubble.Name="Dialogue"
+    bubble.Position=UDim2.fromOffset(0,0) bubble.Size=UDim2.new(1,0,0,48)
+    bubble.Text=line bubble.Parent=r.NameTag
+    r.Bubble=bubble r.BubbleUntil=now+4
     return true
-end
-function S:eventAnnouncement(key,line)
-    local r=self.owner
-    if live(r) then self:say(r,"Calendar:"..key,line,true) end
-    self.ctx:announce("Venue Owner: "..line)
-end
-function S:visitEvent(site)
-    local r=self.owner
-    if not live(r) or self.loan then return end
-    local best,dist
-    for _,marker in ipairs(self.ctx.soloCrowd.walk) do
-        if self.ground:markerAllowed(marker) and self.nav:allows(r,marker.Position) then
-            local v=site.CF:PointToObjectSpace(marker.Position)
-            local inside=math.abs(v.X)<site.Width/2+2 and math.abs(v.Z)<site.Depth/2+2
-            local d=(marker.Position-site.Center).Magnitude
-            if not inside and (not dist or d<dist) then best,dist=marker.Position,d end
-        end
-    end
-    if best then self.nav:stop(r) r.Goal=best r.GoalDeadline=os.clock()+40 r.PauseUntil=0 end
 end
 function S:face(r,character)
     local target=U.part(character,"HumanoidRootPart")
@@ -315,6 +287,8 @@ function S:tick(now)
     end
     if r.Bubble and now>=r.BubbleUntil then
         r.Bubble:Destroy() r.Bubble=nil
+        r.NameTag.Size=UDim2.fromOffset(180,28) r.NameTag.StudsOffsetWorldSpace=V(0,2.05,0)
+        r.NameText.Position=UDim2.fromOffset(0,0) r.NameText.Size=UDim2.fromScale(1,1)
     end
     if self.loan then
         local loan=self.loan

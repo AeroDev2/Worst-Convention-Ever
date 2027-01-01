@@ -29,7 +29,6 @@ function P:active(player,r,tool,char)
     local ctx=self.ctx
     if not self.cfg.Enabled or self.players[player]~=r or r.Tool~=tool
         or player.Character~=char or tool.Parent~=char or not ctx.profiles:get(player) then return end
-    if ctx.conventionEvents and not ctx.conventionEvents:allowPunch(char) then return end
     local root,hum=U.root(player)
     if not root or not root:IsDescendantOf(workspace) or U.isDown(char) or hum.Sit
         or ctx.hotel:anyRoomAt(root.Position) or (ctx.rigs and ctx.rigs.players[player] and ctx.rigs.players[player].Busy) then return end
@@ -47,7 +46,6 @@ function P:findTarget(player,root,char)
             or (part.Position-root.Position).Magnitude>self.cfg.Range or U.isDown(model) or model:GetAttribute("WCE_Corpse")==true
             or model:GetAttribute("WCE_VisualActor")==true or model:GetAttribute("WCE_NPCRole")=="Tutorial"
             or ctx.hotel:anyRoomAt(part.Position) then return end
-        if ctx.conventionEvents and ctx.conventionEvents:policy(char,model)==false then return end
         seen[model]=true candidates[#candidates+1]={Model=model,Hum=hum,Root=part,Player=targetPlayer}
     end
     for _,other in ipairs(Players:GetPlayers()) do
@@ -89,12 +87,6 @@ function P:attack(player,r,tool)
             if self.ctx.specialNPCs and self.ctx.specialNPCs:punchContact(target.Model,player,char) then return end
             local damage=target.Player and self.cfg.PlayerDamage or self.cfg.NPCDamage
             if target.Player and self.ctx.panels and self.ctx.panels:canPvP(char,target.Model) then damage=self.cfg.NPCDamage end
-            local event=self.ctx.conventionEvents
-            local verdict=event and event:policy(char,target.Model)
-            if verdict~=nil then
-                if verdict then self.ctx.gear:damage(target.Model,target.Hum,self.cfg.NPCDamage,player,char) Audio.play(self.ctx,"Punch",target.Root,2) end
-                return
-            end
             local before=target.Hum.Health
             if damage>0 then target.Hum:TakeDamage(damage) end
             if target.Hum.Health<before and self.ctx.specialNPCs then self.ctx.specialNPCs:observeFight(target.Model,char) end
@@ -128,7 +120,6 @@ function P:npcPunch(npc,target,damage,range,guard)
     local char=target.Character
     local function valid(skipLOS)
         if guard and not guard() then return end
-        if self.ctx.conventionEvents and self.ctx.conventionEvents:policy(npc.Model,char)==false then return end
         if not npc.Model:IsDescendantOf(workspace) or npc.Hum.Health<=0 or npc.Hum.Sit
             or npc.Root.Anchored or U.isDown(npc.Model) or target.Character~=char
             or self.ctx.hotel:anyRoomAt(npc.Root.Position) then return end
@@ -154,8 +145,7 @@ function P:npcPunch(npc,target,damage,range,guard)
                 -- A bystander stepping into a swing can take the hit instead.
                 local options={{Model=char,Root=hit,Hum=hum}}
                 for model,other in pairs(registry.byModel) do
-                    if model~=npc.Model and model~=char and not other.Fixed
-                        and not (self.ctx.conventionEvents and self.ctx.conventionEvents:policy(npc.Model,model)==false) and registry:alive(other)
+                    if model~=npc.Model and model~=char and not other.Fixed and registry:alive(other)
                         and not U.isDown(model) and not self.ctx.hotel:anyRoomAt(other.Root.Position) then
                         options[#options+1]={Model=model,Root=other.Root,Hum=other.Hum}
                     end

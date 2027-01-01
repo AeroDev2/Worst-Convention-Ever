@@ -430,7 +430,6 @@ function Machines:stock(p,m,id,n,mode)
     return true,"Stock updated."
 end
 function Machines:startClaw(p,m,id,price)
-    if self.ctx.conventionEvents and self.ctx.conventionEvents:busy(p) then return false,"Finish or leave the event first." end
     if (self.ctx.jobs and self.ctx.jobs.shifts[p]) or (self.ctx.panels and self.ctx.panels.hosts[p]) or self:peerBusy(p,m) then
         return false,"Finish your shift or panel first."
     end

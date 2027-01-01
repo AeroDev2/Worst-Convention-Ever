@@ -439,18 +439,6 @@
         "FloorMap": {
           "$path": "src/server/FloorMap.server.lua",
           "$ignoreUnknownInstances": true
-        },
-        "ConventionEventRules": {
-          "$path": "src/server/ConventionEventRules.lua",
-          "$ignoreUnknownInstances": true
-        },
-        "ConventionEventSites": {
-          "$path": "src/server/ConventionEventSites.lua",
-          "$ignoreUnknownInstances": true
-        },
-        "ConventionEvents": {
-          "$path": "src/server/ConventionEvents.lua",
-          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -559,10 +547,6 @@
       },
       "WCE_Invite": {
         "$path": "src/ui/WCE_Invite.rbxmx",
-        "$ignoreUnknownInstances": true
-      },
-      "WCE_EventStatus": {
-        "$path": "src/ui/WCE_EventStatus.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }

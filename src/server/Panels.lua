@@ -95,7 +95,6 @@ function Panels:offer(p,id)
     end
 end
 function Panels:block(p)
-    if self.ctx.conventionEvents and self.ctx.conventionEvents:busy(p) then return "Finish or leave the event first." end
     if not self.ctx.profiles:get(p) then return "Your account is still loading." end
     if not U.root(p) or U.isDown(p.Character) then return "Stand up before hosting a panel." end
     if self.hosts[p] then return "You already have a panel in progress." end
