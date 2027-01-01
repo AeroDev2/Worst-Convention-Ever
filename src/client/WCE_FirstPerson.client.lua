@@ -1,5 +1,4 @@
--- WCE v1.1.13 | Native camera/control module retained. Only look joints
--- and local first-person arm visibility are layered over stock animation.
+-- WCE v1.1.31 | Native camera/control and stock animation; local arm viewmodel.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
 local Run=game:GetService("RunService")
@@ -17,12 +16,14 @@ local action=scripts:FindFirstChild("WCE_LocalAction")
 if not action then action=Instance.new("BindableEvent") action.Name="WCE_LocalAction" action.Parent=scripts end
 local zero=Vector3.zero
 local localPose=zero
-local controlled,poseCharacter,swap,armModel
-local armParts={}
+local controlled,poseCharacter,swap
+local viewmodel,viewmodelFailed
+local ok,library=pcall(function()
+    return require(assert(script.Parent:WaitForChild("FirstPersonViewmodel",5),"FirstPersonViewmodel not synced"))
+end)
+if ok then viewmodel=library.new() else warn("[WCE Viewmodel] "..tostring(library)) end
 local lastSend=-math.huge
 local lastSentCharacter
-local armNames={["Right Arm"]=true,["Left Arm"]=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,
-    LeftUpperArm=true,LeftLowerArm=true,LeftHand=true}
 local rigs=setmetatable({},{__mode="k"})
 local applied={}
 local function pieces(char)
@@ -65,30 +66,6 @@ local function releaseBody()
     end
     clearSent()
     localPose=zero poseCharacter=nil
-end
-local function visibleArms(char,show,fp)
-    if armModel~=char then
-        for _,part in ipairs(armParts) do if part.Parent then part.LocalTransparencyModifier=0 end end
-        armParts={} armModel=char
-    end
-    if char then
-        -- Direct body parts only. Never expose head, hats or accessory meshes.
-        for name in pairs(armNames) do
-            local part=char:FindFirstChild(name)
-            if part and part:IsA("BasePart") then
-                if show then
-                    if not table.find(armParts,part) then table.insert(armParts,part) end
-                    part.LocalTransparencyModifier=0
-                end
-            end
-        end
-    end
-    if not show then
-        for _,part in ipairs(armParts) do
-            if part.Parent then part.LocalTransparencyModifier=fp and 1 or 0 end
-        end
-        armParts={}
-    end
 end
 local function capture(char)
     local camera=workspace.CurrentCamera
@@ -138,7 +115,9 @@ player.CharacterRemoving:Connect(function(char)
         if latest then swap=latest end
         swap.Removed=true
     end
-    releaseBody() visibleArms(nil,false,false)
+    releaseBody()
+    if viewmodel then viewmodel:clear(false) end
+    viewmodelFailed=nil
 end)
 -- Restore the view BEFORE the core movement controller reads its camera-
 -- relative input on the new rig. Don't override mouse input continuously.
@@ -180,7 +159,6 @@ local function cameraStep(dt)
         and not (swap and (swap.Removed or char~=swap.Old))
     local tool=char and char:FindFirstChildOfClass("Tool")
     local holding=tool and tool:GetAttribute("WCE_WeaponKind")~=nil
-    visibleArms(char,eligible and tool and (tool:GetAttribute("WCE_Fists")==true or holding),fp==true)
     if not eligible then releaseBody() return end
     if not controlled or controlled.Char~=char then
         releaseBody()
@@ -217,6 +195,23 @@ local function cameraStep(dt)
     end
 end
 Run:BindToRenderStep("WCE_FirstPerson",Enum.RenderPriority.Camera.Value+3,cameraStep)
+-- Mirror after native camera and our root-facing correction have both run.
+Run:BindToRenderStep("WCE_Viewmodel",Enum.RenderPriority.Camera.Value+4,function()
+    local char=player.Character
+    local h,root=pieces(char)
+    local camera=workspace.CurrentCamera
+    local fp=char and h and firstPerson(camera,char,h)
+    local eligible=cfg.Enabled and fp and safe(char,h,root) and not VR.VREnabled
+        and not (swap and (swap.Removed or char~=swap.Old))
+    local tool=char and char:FindFirstChildOfClass("Tool")
+    if viewmodel and (not viewmodelFailed or viewmodelFailed~=char) then
+        local worked,err=pcall(viewmodel.step,viewmodel,char,h,tool,camera,eligible,fp==true)
+        if not worked then
+            viewmodel:clear(fp==true) viewmodelFailed=char
+            warn("[WCE Viewmodel] Presentation disabled for this character: "..tostring(err))
+        end
+    end
+end)
 
 -- Support both classic Motor6D joints and Roblox's newer R15
 -- AnimationConstraint joints. Identify joints by body parts, not accessories.

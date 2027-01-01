@@ -7,6 +7,7 @@ local shared=RS:WaitForChild("WCE")
 local remote=shared:WaitForChild("Gameplay")
 local config=require(shared:WaitForChild("Config"))
 local mouse=player:GetMouse()
+local guiParent=player:WaitForChild("PlayerGui")
 local active,serial=nil,0
 local connections={}
 local characterConnection
@@ -51,7 +52,7 @@ local function bind(tool)
     local list={}
     connections[tool]=list
     list[#list+1]=tool.Activated:Connect(function()
-        if tool.Parent~=player.Character then return end
+        if tool.Parent~=player.Character or guiParent:GetAttribute("WCE_MapOpen") then return end
         if demo then
             local gui=player:FindFirstChildOfClass("PlayerGui") local aim=target(true)
             if gui and aim then remote:FireServer("PanelUse",gui:GetAttribute("WCE_PanelId"),gui:GetAttribute("WCE_PanelRound"),aim) end
@@ -95,4 +96,5 @@ end
 player.CharacterAdded:Connect(watch)
 player.CharacterRemoving:Connect(function() stop() end)
 UIS.WindowFocusReleased:Connect(function() stop() end)
+guiParent:GetAttributeChangedSignal("WCE_MapOpen"):Connect(function() if guiParent:GetAttribute("WCE_MapOpen") then stop() end end)
 if player.Character then watch(player.Character) end

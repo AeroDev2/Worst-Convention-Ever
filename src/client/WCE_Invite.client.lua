@@ -59,7 +59,7 @@ local function fit()
     -- Native safe area normally has plenty of space. On small phones use
     -- the upper-right corner immediately below the native bar instead of
     -- overlapping the existing left-side WCE buttons.
-    local top=width>=160 and height>=30
+    local top=width>=208 and height>=30
     gui.ScreenInsets=top and Enum.ScreenInsets.TopbarSafeInsets or Enum.ScreenInsets.CoreUISafeInsets
     button.AnchorPoint=Vector2.new(1,top and .5 or 0)
     button.Position=UDim2.new(1,-5,top and .5 or 0,top and 0 or 5)

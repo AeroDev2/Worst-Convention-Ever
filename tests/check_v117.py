@@ -2014,7 +2014,7 @@ assert prop(dock,"ScreenInsets")=="2" and prop(dock,"ResetOnSpawn")=="false"
 assert prop(dock,"Name")=="WCE_InventoryDock"
 assert child(child(dock,"Row"),"Inventory").attrib["class"]=="TextButton"
 assert child(topbar,"Row").find("Properties/Vector2[@name='AnchorPoint']/X").text=="0"
-for name in ["Settings","Trade","RobuxShop"]:
+for name in ["Map","Settings","Trade","RobuxShop"]:
     control=child(child(topbar,"Row"),name)
     assert control.attrib["class"]=="TextButton" and prop(control,"Active")=="true"
 assert "WCE_MenuRequest" not in (ROOT/"src/client/WCE_Client.client.lua").read_text()
@@ -2064,10 +2064,11 @@ local gs=obj("GuiService","GuiService")
 gs.TopbarInset={Min={X=0,Y=0},Max={X=300,Y=40}}
 local uis={GetFocusedTextBox=function(self)return self.focus end}
 local cas={}
-Enum={ContextActionPriority={High={Value=3000}},KeyCode={I="I"},ContextActionResult={Pass="pass",Sink="sink"},UserInputState={Begin="begin"}}
-function cas:BindActionAtPriority(action,fn,touch,priority,key)
-    assert(action=="WCE_InventoryToggle" and key=="I" and priority>3000 and not touch)
-    self.fn=fn
+Enum={ContextActionPriority={High={Value=3000}},KeyCode={I="I",M="M",DPadUp="DPadUp"},ContextActionResult={Pass="pass",Sink="sink"},UserInputState={Begin="begin"}}
+function cas:BindActionAtPriority(action,fn,touch,priority,key,secondary)
+    assert(priority>3000 and not touch)
+    if action=="WCE_InventoryToggle" then assert(key=="I") self.fn=fn
+    else assert(action=="WCE_MapToggle" and key=="M" and secondary=="DPadUp") self.map=fn end
 end
 local M=assert(load('''+literal(lower(menu))+r'''))()
 local events={}
@@ -2115,7 +2116,21 @@ db.Inventory.Activated:Fire() assert(#events==6)
 db2.Inventory.Activated:Fire() assert(events[7]=="Inventory:toolbar")
 p:remove(dock2) flush()
 assert(not binding.isBound() and not p:GetAttribute("WCE_TopbarInventory"))
-print("PASS: direct menu callbacks, high-priority I, left safe-area utilities, hotbar-adjacent inventory, late/duplicate/replacement controls and narrow fallback")
+local mapBtn=obj("Map","TextButton")
+row:add(mapBtn) p.DescendantAdded:Fire(mapBtn) flush()
+assert(p:GetAttribute("WCE_MapIcon"))
+mapBtn.Activated:Fire() assert(events[#events]=="Map:topbar")
+assert(cas.map(nil,"begin")=="sink" and events[#events]=="Map:shortcut")
+p:SetAttribute("WCE_MenuOpen",true)
+assert(cas.map(nil,"begin")=="pass")
+p:SetAttribute("WCE_MapOpen",true)
+assert(cas.map(nil,"begin")=="sink")
+gs.MenuIsOpen=true assert(cas.map(nil,"begin")=="pass") gs.MenuIsOpen=false
+gs.TopbarInset.Max.X=60 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
+assert(mapBtn.Visible and not bs.Settings.Visible and not bs.Trade.Visible and not bs.RobuxShop.Visible and p:GetAttribute("WCE_MapIcon"))
+gs.TopbarInset.Max.X=300 gs:GetPropertyChangedSignal("TopbarInset"):Fire()
+assert(mapBtn.Visible and bs.RobuxShop.Visible)
+print("PASS: direct menu callbacks, I/M/D-pad shortcuts, map priority, modal guards, safe-area utilities, late/replacement controls and narrow fallback")
 ''')
 # v1.1.27: clock transitions and acoustic reach without modifying stored audio.
 load(r'''
@@ -2152,13 +2167,13 @@ local newcomer={Enabled=true,IsA=lamp.IsA}
 added.fn(newcomer) assert(newcomer.Enabled==false)
 print("PASS: actual night controller sets daytime lights off, restores neon at night, and handles new fixtures")
 ''')
-assert "MasterGain=.60" in (ROOT/"src/shared/Config.lua").read_text()
+assert "MasterGain=.45" in (ROOT/"src/shared/Config.lua").read_text()
 assert "rec.Gain*endFade*volume*(cfg.MasterGain or 1)" in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
 assert "local height=cardWidth" in inventory
 assert "slot.Holder.LayoutOrder=i" in hotbar and "SelectedScale" in hotbar and "slot.Button.Size=UDim2.fromOffset(equipped and expanded or width,equipped and expanded or height)" in hotbar
 assert "CFrame.Angles(0,0,-math.pi/4)" in (ROOT/"src/client/ItemPreview.lua").read_text()
 assert "H.copyWalletStyle" in (ROOT/"src/shared/HUDTemplate.lua").read_text()
-print("PASS: 60% local music master, square item cards, fixed-layout expanding toolbar, diagonal crop, late wallet-style recovery")
+print("PASS: 45% local music master, square item cards, fixed-layout expanding toolbar, diagonal crop, late wallet-style recovery")
 # v1.1.28: test the real persistent reward functions using authoritative dates.
 load(r'''
 local U={integer=function(v,lo,hi)return type(v)=="number" and v==v and v%1==0 and v>=lo and v<=hi end,
@@ -2590,4 +2605,55 @@ end
 for _,mode in ipairs({"synced","old version","missing cafe","old theme","Play"}) do test(mode) end
 print("PASS: documented cafe Edit-mode setup bypasses stale module cache, validates sync before modifications, cleans temporary copies, and refuses Play")
 ''')
+# v1.1.31: actual pure layout/shoulder math with representative rotated
+# zones, two stacked floors, map pin range and near-plane edge cases.
+maprules=(ROOT/"src/shared/FloorMapRules.lua").read_text()
+load(r'''
+local M=assert(load(''' + literal(lower(maprules)) + r'''))()
+local parts={
+    {Name="PanelRoom1",X=197,Z=180,Y=1,W=38,D=58,Angle=0},
+    {Name="PanelRoom2",X=197,Z=240,Y=1,W=38,D=58,Angle=0},
+    {Name="PanelRoom3",X=197,Z=180,Y=16,W=38,D=58,Angle=0},
+    {Name="PanelRoom4",X=197,Z=240,Y=16,W=38,D=58,Angle=0},
+    {Name="Cafe",X=80,Z=100,Y=1,W=40,D=20,Angle=90},
+    {Name="Lounge",X=80,Z=100,Y=16,W=40,D=20,Angle=90},
+    {Name="Cafe duplicate",X=80,Z=100,Y=1,W=40,D=20,Angle=90},
+    {Name="Excluded",X=10,Z=10,Y=1,W=2,D=2,Angle=0,Floor=2},
+}
+local m=M.build(parts)
+assert(m.FloorY==1 and #m.Rooms==3)
+assert(m.Rooms[1].Panel and m.Rooms[2].Panel and m.Rooms[1].Label==m.Rooms[2].Label)
+assert(m.Rooms[3].Label=="Cafe" and math.abs(m.MinX-66)<.0001 and math.abs(m.MinZ-76)<.0001)
+local x,z=M.project(m,80,100) assert(x>0 and x<1 and z>0 and z<1)
+assert(M.onFloor(m,4) and not M.onFloor(m,19))
+assert(#M.build({}).Rooms==0)
+assert(M.build({{Name="Upper",X=0,Z=0,Y=16,W=5,D=5,Angle=0}},1).FloorY==1)
+print("PASS: ground-only zone geometry, rotated bounds, duplicate removal, grouped panel rooms and floor-aware player pin")
+''')
+viewmodel=(ROOT/"src/client/FirstPersonViewmodel.lua").read_text()
+load(r'''
+local game={GetService=function() return {} end}
+local M=assert(load(''' + literal(lower(viewmodel)) + r''',nil,"t",setmetatable({game=game},{__index=_G})))()
+local function p(y,d)return {Y=y,Depth=d} end
+assert(M.capDrop({p(1,-1),p(2,-.1)},.7,.12)==0)
+assert(M.capDrop({p(-3,1),p(-2,2)},.7,.12)==0)
+local cap={p(-.2,.5),p(.4,2),p(.1,1),p(.3,-.1)}
+for _,fov in ipairs({50,70,100}) do
+    local t=math.tan(math.rad(fov/2))
+    local offset=M.capDrop(cap,t,.12)
+    assert(offset>0)
+    for _,v in ipairs(cap) do assert(v.Y+v.Depth*t-offset<=-.119999) end
+end
+assert(M.capDrop({p(2,-.02),p(0,.4)},.7,.12)>2)
+print("PASS: viewmodel proximal cap stays behind the lower viewport plane across FOV and near-plane crossings")
+''')
+assert "p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false" in viewmodel
+assert "copy.CFrame=src.CFrame-up*drops.Right" in viewmodel
+assert 'src.LocalTransparencyModifier=1' in viewmodel
+assert 'model.Parent=camera' in viewmodel or 'self.model.Parent=camera' in viewmodel
+fp=(ROOT/"src/client/WCE_FirstPerson.client.lua").read_text()
+assert "viewmodel:clear(false)" in fp and "visibleArms(" not in fp
+assert 'RangeMultiplier=1.12' in (ROOT/"src/shared/Config.lua").read_text()
+print("PASS: local-only non-colliding viewmodel, synchronized gear offsets, native pose pipeline retained, exact 25% music gain reduction without range edit")
+
 lib.lua_close(st)

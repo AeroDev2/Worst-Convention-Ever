@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.30
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.31
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.30 | config="..tostring(config.Version))
-if config.Version~="v1.1.30" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.31 | config="..tostring(config.Version))
+if config.Version~="v1.1.31" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -427,6 +427,8 @@ local function closePanel()
         return
     end
     leaveJob() leaveMachine()
+    if view.MapRoot then view.MapRoot:Destroy() view.MapRoot=nil end
+    playerGui:SetAttribute("WCE_MapOpen",false)
     current=nil panelData=nil panel.Visible=false
     playerGui:SetAttribute("WCE_InventoryOpen",false)
     playerGui:SetAttribute("WCE_HotbarBlocked",false)
@@ -457,6 +459,10 @@ local function fitPanel()
         local reserved=math.ceil((config.Hotbar.SlotSize or 72)*(config.Hotbar.SelectedScale or 1.16))+10
         panel.AnchorPoint=Vector2.new(.5,1) panel.Position=UDim2.new(.5,0,1,-reserved)
         panel.Size=UDim2.new(.95,0,1,-reserved-8) panelLimit.MaxSize=Vector2.new(920,720)
+        panel.BackgroundTransparency=0
+    elseif current=="Map" then
+        panel.AnchorPoint=Vector2.new(.5,.5) panel.Position=UDim2.fromScale(.5,.5)
+        panel.Size=UDim2.fromScale(.94,.90) panelLimit.MaxSize=Vector2.new(880,680)
         panel.BackgroundTransparency=0
     elseif current=="Attendance" then
         panel.AnchorPoint=Vector2.new(.5,.5) panel.Position=UDim2.fromScale(.5,.58)
@@ -493,6 +499,7 @@ local function open(kind,data)
     if kind=="Mirror" and current~="Mirror" then mirrorAngle=0 end
     if current=="Inventory" and kind~="Inventory" and playerGui:GetAttribute("WCE_InventoryOpen") then playerGui:SetAttribute("WCE_InventoryOpen",false) end
     current=kind panelData=data
+    playerGui:SetAttribute("WCE_MapOpen",kind=="Map")
     playerGui:SetAttribute("WCE_InventoryOpen",kind=="Inventory")
     playerGui:SetAttribute("WCE_HotbarBlocked",kind~="Inventory")
     if kind=="PanelRound" then panel.Visible=false else fitPanel() panel.Visible=true end
@@ -1107,7 +1114,8 @@ do
 end
 
 render=function()
-    if current~="Job" and view.JobControls then view.JobControls:stop() end
+    if current~="Job" and current~="Map" and view.JobControls then view.JobControls:stop() end
+    if current~="Map" and view.MapRoot then view.MapRoot:Destroy() view.MapRoot=nil end
     if current=="PanelRound" then view.RenderChallenge() return end
     actions.Visible=false
     for _,child in ipairs(actions:GetChildren()) do child:Destroy() end
@@ -1120,7 +1128,7 @@ render=function()
     end
     header.Size=UDim2.new(1,-50,0,inventory and 25 or current=="Job" and 32 or 40)
     header.TextSize=(inventory or current=="Job") and 18 or 21
-    close.Size=UDim2.fromOffset(inventory and 29 or current=="Job" and 48 or 42,inventory and 25 or current=="Job" and 44 or 40)
+    close.Size=UDim2.fromOffset(inventory and 29 or (current=="Job" or current=="Map") and 48 or 42,inventory and 25 or (current=="Job" or current=="Map") and 44 or 40)
     close.TextSize=inventory and 19 or 25
     content.Position=UDim2.fromOffset(0,top)
     content.Size=UDim2.new(1,0,1,-top)
@@ -1211,7 +1219,20 @@ render=function()
     end
     clear()
     local data=panelData or {}
-    if current=="Settings" then
+    if current=="Map" then
+        header.Text="Convention map · First floor"
+        local ok,err=pcall(function()
+            view.MapRoot=require(assert(script.Parent:FindFirstChild("FloorMapUI"),"FloorMapUI not synced")).mount(content,player)
+            if not view.JobControls then
+                view.JobControls=require(assert(script.Parent:FindFirstChild("JobControls"),"JobControls not synced")).new(panel,content,close,closePanel)
+            end
+            view.JobControls:apply({},"map")
+        end)
+        if not ok then
+            warn("[WCE Map] "..tostring(err))
+            label(content,"Map unavailable. Try reconnecting or rejoining.",55,15,colors.Muted)
+        end
+    elseif current=="Settings" then
         header.Text="Settings"
         local v=playerGui:GetAttribute("WCE_MusicVolume")
         v=type(v)=="number" and math.clamp(v,0,1) or 1
@@ -1233,6 +1254,7 @@ render=function()
         label(content,"Claim or rent a table in the dealers den. Manage it from here after claiming.",45,13,colors.Muted)
     elseif current=="Travel" then
         header.Text="Fast travel"
+        if not playerGui:GetAttribute("WCE_MapIcon") then button(content,"Convention map",function() open("Map",{}) end) end
         button(content,state.Room and ("My hotel room • "..state.Room) or "My hotel room • check in first",function() remote:FireServer("FastTravel","Hotel") end,state.Room~=nil and state.Room~=false)
         for _,destination in ipairs({{"DealersDen","Dealers den"},{"PanelRoom1","Panel room 1"},{"PanelRoom2","Panel room 2"}}) do
             local id=destination[1]
@@ -2090,9 +2112,12 @@ travelButton.Activated:Connect(function()
 end)
 do
     local function toggleMenu(kind,source)
-        if kind~="Inventory" and kind~="Settings" and kind~="Trade" and kind~="RobuxShop" then return end
-        if kind~="Settings" and not loaded then notice("Your account is loading.") return end
+        if kind~="Inventory" and kind~="Settings" and kind~="Trade" and kind~="RobuxShop" and kind~="Map" then return end
+        if kind~="Settings" and kind~="Map" and not loaded then notice("Your account is loading.") return end
         if activeRound then notice("Finish your demonstration first.") return end
+        if kind=="Map" and (current=="Job" or current=="Machine" or placement) then
+            notice("Finish or close your current activity first.") return
+        end
         local ok,err=pcall(function()
             if kind=="Trade" then
                 if panel.Visible and (current=="Offer" or current=="Trade") then closePanel()
@@ -2115,6 +2140,7 @@ do
             print("[WCE Menu] "..kind..(panel.Visible and current==kind and " opened" or " closed").." via "..source)
         end
     end
+    player.CharacterRemoving:Connect(function() if current=="Map" then closePanel() end end)
     inventoryButton.Activated:Connect(function() toggleMenu("Inventory","hub") end)
     playerGui:SetAttribute("WCE_TopbarInventory",false)
     task.defer(function()

@@ -19,6 +19,10 @@ function M.bind(parent,guiService,uis,cas,onMenu)
             if not b or not b:IsA("GuiButton") then return end
             buttons[name]=b
         end
+        if key=="WCE_Topbar" then
+            local map=row:FindFirstChild("Map")
+            if map and map:IsA("GuiButton") then buttons.Map=map end
+        end
         return row,buttons
     end
     local function fit()
@@ -27,14 +31,18 @@ function M.bind(parent,guiService,uis,cas,onMenu)
             local inset=guiService.TopbarInset
             local w,h=inset.Max.X-inset.Min.X,inset.Max.Y-inset.Min.Y
             top.Row.Visible=w>=40 and h>=30
-            top.Buttons.Settings.Visible=w>=40
-            top.Buttons.Trade.Visible=w>=80
-            top.Buttons.RobuxShop.Visible=w>=120
+            local extra=top.Buttons.Map and 40 or 0
+            if top.Buttons.Map then top.Buttons.Map.Visible=w>=40 end
+            top.Buttons.Settings.Visible=w>=40+extra
+            top.Buttons.Trade.Visible=w>=80+extra
+            top.Buttons.RobuxShop.Visible=w>=120+extra
+            parent:SetAttribute("WCE_MapIcon",top.Gui.Enabled and top.Row.Visible and top.Buttons.Map~=nil and top.Buttons.Map.Visible)
             local dot=top.Buttons.Trade:FindFirstChild("OfferDot")
             if dot and dot:IsA("GuiObject") then dot.Visible=parent:GetAttribute("WCE_TradeOffer")==true end
             local legacy=top.Row:FindFirstChild("Inventory")
             if legacy and legacy:IsA("GuiObject") then legacy.Visible=false end
         end
+        if not top then parent:SetAttribute("WCE_MapIcon",false) end
         local dock=active.WCE_InventoryDock
         local ready=false
         if dock then
@@ -53,6 +61,7 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         local row,buttons
         if old then row,buttons=controls(key,old.Gui) end
         local changed=not row or old.Gui.Parent~=parent or old.Row~=row
+        if not changed and old.Buttons.Map~=buttons.Map then changed=true end
         if not changed then
             for name,b in pairs(buttons) do if old.Buttons[name]~=b then changed=true break end end
         end
@@ -93,7 +102,7 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         pending=true task.defer(function() pending=false scan() end)
     end
     parent.ChildAdded:Connect(schedule) parent.ChildRemoved:Connect(schedule)
-    local names={Row=true,Inventory=true,Settings=true,Trade=true,RobuxShop=true,OfferDot=true}
+    local names={Row=true,Inventory=true,Settings=true,Trade=true,RobuxShop=true,OfferDot=true,Map=true}
     parent.DescendantAdded:Connect(function(o) if names[o.Name] then schedule() end end)
     parent.DescendantRemoving:Connect(function(o) if names[o.Name] then schedule() end end)
     guiService:GetPropertyChangedSignal("TopbarInset"):Connect(fit)
@@ -105,7 +114,13 @@ function M.bind(parent,guiService,uis,cas,onMenu)
         if inputState==Enum.UserInputState.Begin then onMenu("Inventory","keyboard") end
         return Enum.ContextActionResult.Sink
     end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.I)
-    print("[WCE Menu] Inventory keyboard shortcut bound.")
+    cas:BindActionAtPriority("WCE_MapToggle",function(_,inputState)
+        if uis:GetFocusedTextBox() or guiService.MenuIsOpen then return Enum.ContextActionResult.Pass end
+        if parent:GetAttribute("WCE_MenuOpen") and not parent:GetAttribute("WCE_MapOpen") then return Enum.ContextActionResult.Pass end
+        if inputState==Enum.UserInputState.Begin then onMenu("Map","shortcut") end
+        return Enum.ContextActionResult.Sink
+    end,false,Enum.ContextActionPriority.High.Value+100,Enum.KeyCode.M,Enum.KeyCode.DPadUp)
+    print("[WCE Menu] Inventory and map shortcuts bound.")
     return {isBound=function() return active.WCE_Topbar~=nil and active.WCE_InventoryDock~=nil end}
 end
 return M

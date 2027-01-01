@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.30
+-- Worst Convention Ever | v1.1.31
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.30",
+    Version = "v1.1.31",
     StartingMoney = 400,
     MaxMoney = 100000000,
     MaxItemCount = 100,
@@ -238,7 +238,7 @@ local C = {
     Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
     Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500},
     CeilingLights={OnHour=18,OffHour=6,SearchAbove=8},
-    Music={MasterGain=.60,RangeMultiplier=1.12,MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
+    Music={MasterGain=.45,RangeMultiplier=1.12,MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
         DefaultVolume=.65, MinDistance=60, MaxDistance=260, MaxRoomReach=730, LeakDistance=155,
         RoomFillFraction=.48, RoomExtraRange=100, LegacyMinDistance=14, LegacyMaxDistance=115,
         TrackGapSeconds=.6, StartLeadSeconds=.35, EndFadeSeconds=.35,

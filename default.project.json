@@ -51,6 +51,10 @@
         "UITheme": {
           "$path": "src/shared/UITheme.lua",
           "$ignoreUnknownInstances": true
+        },
+        "FloorMapRules": {
+          "$path": "src/shared/FloorMapRules.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -419,6 +423,10 @@
         "CafeVisuals": {
           "$path": "src/server/CafeVisuals.lua",
           "$ignoreUnknownInstances": true
+        },
+        "FloorMap": {
+          "$path": "src/server/FloorMap.server.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -486,6 +494,14 @@
         },
         "JobControls": {
           "$path": "src/client/JobControls.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "FloorMapUI": {
+          "$path": "src/client/FloorMapUI.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "FirstPersonViewmodel": {
+          "$path": "src/client/FirstPersonViewmodel.lua",
           "$ignoreUnknownInstances": true
         }
       }
