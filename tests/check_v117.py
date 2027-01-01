@@ -2532,4 +2532,62 @@ for f in (ROOT/"src/ui").glob("*.rbxmx"):
     assert (230,230,255) in colors and (255,255,220) not in colors
 print("PASS: exact six cafe asset IDs, Edit-only importer, geometry-only copies, idempotent placement contract, and all authored GUI whites")
 
+# Exercise the documented Command Bar recovery itself, including a cached
+# original module table and partially synchronized Studio sources.
+cafe_command=re.search(r"```lua\n(.*?)\n```", (ROOT/"docs/v1.1.30.md").read_text(), re.S).group(1)
+load(r'''
+local command=assert(load(''' + literal(cafe_command) + r''', "Cafe setup"))
+local function test(mode)
+    local installs,normalized,copies,destroyed=0,0,0,0
+    local function node(class,props)
+        local n=props or {}
+        function n:IsA(k) return class==k end
+        function n:FindFirstChild(name) return self[name] end
+        return n
+    end
+    local function script(source,api)
+        local n=node("ModuleScript",{Source=source})
+        function n:Clone()
+            copies=copies+1
+            return {Api=api,Destroy=function() destroyed=destroyed+1 end}
+        end
+        return n
+    end
+    local theme={White="230,230,255",normalize=function() normalized=normalized+1 end}
+    if mode=="old theme" then theme.White="255,255,220" end
+    local server=node("Folder",{CafeSetup=script("",{install=function() installs=installs+1 end})})
+    if mode=="missing cafe" then server.CafeSetup=nil end
+    local shared=node("Folder",{
+        Config=script(mode=="old version" and 'Version = "v1.1.29"' or 'Version = "v1.1.30"',{}),
+        UITheme=script("",theme),
+    })
+    local map=node("Folder",{GetDescendants=function() return {node("SurfaceGui"),node("BillboardGui"),node("Part")} end})
+    local services={
+        RunService={IsRunning=function() return mode=="Play" end},
+        ServerScriptService=node("Folder",{WCE=server}),
+        ReplicatedStorage=node("Folder",{WCE=shared}),
+        StarterGui=node("Folder",{WorstConventionEver=node("ScreenGui"),Unrelated=node("ScreenGui")}),
+    }
+    local env=setmetatable({
+        game={GetService=function(_,name) return services[name] end},
+        workspace=node("Folder",{WCEMap=map}),
+        Color3={fromRGB=function(r,g,b) return r..","..g..","..b end},
+        -- Original instances deliberately return stale cached results.
+        require=function(instance) return instance.Api or {} end,
+        print=function() end,
+    }, {__index=_G})
+    local ok,err=pcall(assert(load(string.dump(command),"Cafe setup","b",env)))
+    assert(copies==destroyed,"temporary clone leaked")
+    if mode=="synced" then
+        assert(ok,err)
+        assert(installs==1 and normalized==3 and copies==2)
+    else
+        assert(not ok and installs==0 and normalized==0,tostring(err))
+        local expected={["old version"]="does not have v1.1.30",["missing cafe"]="CafeSetup not synced",["old theme"]="UITheme is outdated",Play="Stop Play first"}
+        assert(string.find(err,expected[mode],1,true),err)
+    end
+end
+for _,mode in ipairs({"synced","old version","missing cafe","old theme","Play"}) do test(mode) end
+print("PASS: documented cafe Edit-mode setup bypasses stale module cache, validates sync before modifications, cleans temporary copies, and refuses Play")
+''')
 lib.lua_close(st)
