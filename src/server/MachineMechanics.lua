@@ -57,22 +57,29 @@ function M.inspect(art,kind)
     local rig={Bay=bay,Home=home,Chute=chute,Head=head,Rest=rest,Rotation=rest.Rotation,Jaws={},
         Cable=part(art,"ClawCable")}
     if rig.Cable then rig.CableTop=rig.Cable.Position.Y+rig.Cable.Size.Y/2 end
-    for i,name in ipairs({"JawLeft","JawRight"}) do
-        local j=head:FindFirstChild(name)
-        if j and j:IsA("Model") then
-            rig.Jaws[i]={Model=j,Offset=head:GetPivot():ToObjectSpace(j:GetPivot()),Sign=i==1 and -1 or 1}
+    for _,j in ipairs(head:GetChildren()) do
+        if j:IsA("Model") then
+            local axis=j:GetAttribute("WCE_JawAxis")
+            local sign=j.Name=="JawLeft" and -1 or j.Name=="JawRight" and 1
+            if typeof(axis)=="Vector3" and axis.Magnitude>.9 or sign then
+                table.insert(rig.Jaws,{Model=j,Offset=head:GetPivot():ToObjectSpace(j:GetPivot()),Sign=sign or 1,
+                    Axis=typeof(axis)=="Vector3" and axis.Unit or nil})
+            end
         end
     end
     return rig
+end
+function M.grid(bay)
+    return math.clamp(math.floor(bay.Size.X/1.6),1,3),math.clamp(math.floor(bay.Size.Z/1.6),1,3)
 end
 function M.fit(art,kind,template,rig)
     if not template then return false end
     local _,size=bounds(template)
     if kind=="Claw" then
         if not rig then return false end
-        -- 3x3 prize positions; full size art only, with clearance for fingers and chute.
-        return size.X<=math.min(rig.Bay.Size.X/3-.12,rig.Chute.Size.X-.08)
-            and size.Z<=math.min(rig.Bay.Size.Z/3-.12,rig.Chute.Size.Z-.08)
+        local nx,nz=M.grid(rig.Bay)
+        return size.X<=math.min(rig.Bay.Size.X/nx-.12,rig.Chute.Size.X-.08)
+            and size.Z<=math.min(rig.Bay.Size.Z/nz-.12,rig.Chute.Size.Z-.08)
             and size.Y<=math.min(2.2,rig.Home.Position.Y-rig.Bay.Position.Y-.5)
     end
     local delivery=part(art,"Delivery")
@@ -101,8 +108,14 @@ function M.slots(art,kind,rig)
     local out={}
     if kind=="Claw" and rig then
         local b=rig.Bay
-        for z=1,3 do for x=1,3 do
-            table.insert(out,b.CFrame*CFrame.new((x-2)*b.Size.X/3,b.Size.Y/2,(z-2)*b.Size.Z/3))
+        local nx,nz=M.grid(b)
+        for z=1,nz do for x=1,nx do
+            local at=b.CFrame*CFrame.new((x-(nx+1)/2)*b.Size.X/nx,b.Size.Y/2,(z-(nz+1)/2)*b.Size.Z/nz)
+            local q=rig.Chute.CFrame:PointToObjectSpace(at.Position)
+            -- No prize can spawn right over the retrieval hole.
+            if math.abs(q.X)>rig.Chute.Size.X/2+.15 or math.abs(q.Z)>rig.Chute.Size.Z/2+.15 then
+                table.insert(out,at)
+            end
         end end
     elseif kind=="Vending" then
         local f=art:FindFirstChild("DisplaySlots")
@@ -122,7 +135,11 @@ function M.pose(rig,pos,closed)
         rig.Cable.CFrame=CFrame.new(pos.X,top-height/2,pos.Z)
     end
     for _,j in pairs(rig.Jaws) do
-        if j.Model.Parent then j.Model:PivotTo(cf*j.Offset*CFrame.Angles(0,0,j.Sign*(closed and 0 or math.rad(24)))) end
+        if j.Model.Parent then
+            local angle=closed and 0 or math.rad(24)
+            local motion=j.Axis and CFrame.fromAxisAngle(j.Axis,angle) or CFrame.Angles(0,0,j.Sign*angle)
+            j.Model:PivotTo(cf*j.Offset*motion)
+        end
     end
 end
 function M.reset(rig)

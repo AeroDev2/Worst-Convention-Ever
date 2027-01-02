@@ -196,6 +196,14 @@
           "$path": "src/server/Jobs.lua",
           "$ignoreUnknownInstances": true
         },
+        "ArcadePlacement": {
+          "$path": "src/server/ArcadePlacement.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "LobbyArcadeSetup": {
+          "$path": "src/server/LobbyArcadeSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
         "MachineData": {
           "$path": "src/server/MachineData.lua",
           "$ignoreUnknownInstances": true

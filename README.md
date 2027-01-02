@@ -123,3 +123,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.39 combat and floor cash feel](docs/v1.1.39.md) — confirmed hit feedback, charged spells, falling icicles, weaker/less precise NPCs, responsive floor pickups and moved-map folder recovery.
 
 - [v1.1.40 — Arcade commerce and physical claw setup](docs/v1.1.40.md)
+
+- [v1.1.41 — Existing hotel-lobby cabinets and clear installation spaces](docs/v1.1.41.md)

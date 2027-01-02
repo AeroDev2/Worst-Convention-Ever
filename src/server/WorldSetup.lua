@@ -281,4 +281,12 @@ function W.machineClawDemo()
     assertEdit()
     return require(script.Parent.MachineSetup).demo()
 end
+function W.hotelArcade()
+    assertEdit()
+    return require(script.Parent.LobbyArcadeSetup).install()
+end
+function W.hotelArcadeReport()
+    assertEdit()
+    return require(script.Parent.LobbyArcadeSetup).report()
+end
 return W

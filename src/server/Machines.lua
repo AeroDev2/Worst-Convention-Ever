@@ -1,13 +1,15 @@
--- Worst Convention Ever | owned and public vending & claw machines | v1.1.40
+-- Worst Convention Ever | owned and public vending & claw machines | v1.1.41
 local HttpService=game:GetService("HttpService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local ServerStorage=game:GetService("ServerStorage")
 local TextService=game:GetService("TextService")
+local Tags=game:GetService("CollectionService")
 local U=require(script.Parent.Util)
 local D=require(script.Parent.MachineData)
 local A=require(script.Parent.AchievementData)
 local Feel=require(script.Parent.TransactionFeel)
 local Mechanic=require(script.Parent.MachineMechanics)
+local Placement=require(script.Parent.ArcadePlacement)
 local Machines={}
 Machines.__index=Machines
 local function token() return HttpService:GenerateGUID(false) end
@@ -46,6 +48,13 @@ function Machines.new(ctx)
         for _,root in ipairs({map,relocated or map}) do
             for _,obj in ipairs(U.children(root)) do
                 if not seen[obj] then seen[obj]=true table.insert(list,obj) end
+            end
+        end
+        if name=="Machines" then
+            for _,obj in ipairs(Tags:GetTagged("WCE_PublicMachine")) do
+                if obj:IsA("Model") and obj:IsDescendantOf(workspace) and not seen[obj] then
+                    seen[obj]=true table.insert(list,obj)
+                end
             end
         end
         return list
@@ -93,7 +102,8 @@ function Machines.new(ctx)
         local part,mount=U.part(model,"Interaction"),U.part(model,"Mount")
         local allowed=model:GetAttribute("MachineType") or "Any"
         if model:IsA("Model") and part and mount and (allowed=="Any" or self.cfg.Types[allowed]) and #self.sites<self.cfg.MaxSites then
-            self:addSite({Part=part,Mount=mount,Name=model.Name,Allowed=allowed,Generation=1})
+            local pad=model:GetAttribute("WCE_LobbyMachineSpot")==true and U.part(model,"EditorFootprint") or nil
+            self:addSite({Part=part,Mount=mount,Name=model.Name,Allowed=allowed,Generation=1,Model=model,Pad=pad,PadAlpha=pad and pad.Transparency})
         else U.warn("Machine spot needs Model, Mount and Interaction Parts and valid MachineType: "..model.Name) end
         end)
         if not ok then U.warn("Machine spot skipped: "..model.Name.." | "..tostring(err)) end
@@ -209,17 +219,21 @@ function Machines:visual(site)
         site.Prompt.ActionText=m and (r and r.Type=="Claw" and "Play / manage claw" or "Buy / manage merchandise") or "Install a machine"
         site.Prompt.ObjectText=r and self:brand(m,r) or site.Name
     end
+    if site.Pad and site.Pad.Parent then site.Pad.Transparency=m and 1 or site.PadAlpha end
     if not m or not r or not m.Art or not m.Art.Parent then return end
     local art=m.Art
     local colors=self.cfg.Palettes[r.Palette]
-    if colors or (r.CustomMain and r.CustomAccent) then
+    if not (site.Public and art:GetAttribute("WCE_KeepPublicLook")==true) and (colors or (r.CustomMain and r.CustomAccent)) then
         for _,key in ipairs({"MainColor","AccentColor"}) do
             local folder=art:FindFirstChild(key)
+            local custom=key=="MainColor" and r.CustomMain or r.CustomAccent
+            local color=custom and hexColor(custom) or rgb(key=="MainColor" and colors.Main or colors.Accent)
             if folder then
-                local custom=key=="MainColor" and r.CustomMain or r.CustomAccent
-                local color=custom and hexColor(custom) or rgb(key=="MainColor" and colors.Main or colors.Accent)
                 for _,o in ipairs(folder:GetDescendants()) do if o:IsA("BasePart") then o.Color=color end end
                 if folder:IsA("BasePart") then folder.Color=color end
+            end
+            for _,o in ipairs(art:GetDescendants()) do
+                if o:IsA("BasePart") and o:GetAttribute("WCE_MachineColorRole")==key then o.Color=color end
             end
         end
     end
@@ -234,7 +248,8 @@ function Machines:visual(site)
             decal.Texture="rbxassetid://"..string.format("%.0f",logo.AssetId) decal.Parent=logoPart
         end
     end
-    if not m.Sign or not m.Sign.Parent then
+    local originalLook=site.Public and art:GetAttribute("WCE_KeepPublicLook")==true
+    if not originalLook and not (m.Sign and m.Sign.Parent) then
         local signPart=U.part(art,"BrandSign")
         local gui
         if signPart then
@@ -250,7 +265,7 @@ function Machines:visual(site)
         label.TextColor3=Color3.fromRGB(230,230,255) label.TextScaled=true label.TextWrapped=true
         label.Font=Enum.Font.GothamBold label.RichText=false label.Parent=gui m.Sign=label
     end
-    m.Sign.Text=self:brand(m,r).."\n"..(D.stock(r)>0 and tostring(D.stock(r)).." in stock" or "SOLD OUT")
+    if m.Sign and m.Sign.Parent then m.Sign.Text=self:brand(m,r).."\n"..(D.stock(r)>0 and tostring(D.stock(r)).." in stock" or "SOLD OUT") end
     -- A grab holds references to these exact units; never rebuild mid-attempt.
     if m.Attempt then return end
     local keys,signature={},{}
@@ -368,6 +383,11 @@ function Machines:show(p,site,opening,old)
         if data.Owns then
             data.Revenue=r.Revenue data.Sold=r.Sold
             data.HasColorAreas=m.Art:FindFirstChild("MainColor")~=nil or m.Art:FindFirstChild("AccentColor")~=nil
+            if not data.HasColorAreas then
+                for _,o in ipairs(m.Art:GetDescendants()) do
+                    if o:IsA("BasePart") and o:GetAttribute("WCE_MachineColorRole") then data.HasColorAreas=true break end
+                end
+            end
         end
         data.Busy=m.Busy==true or m.Attempt~=nil
         data.ClawReady=r.Type~="Claw" or m.Rig~=nil
@@ -416,6 +436,23 @@ function Machines:deploy(p,s,kind,id,expected)
     if not ok or not art then return false,"Machine template invalid. Ask the developer to inspect it." end
     local rig=Mechanic.inspect(art,kind)
     if not rig or (kind=="Vending" and not rig.From) then art:Destroy() return false,"Machine template needs its physical control markers." end
+    local spot=site.Model
+    if spot and spot:GetAttribute("WCE_LobbyMachineSpot")==true then
+        local room={CFrame=spot:GetAttribute("WCE_LobbyRoomCF"),Size=spot:GetAttribute("WCE_LobbyRoomSize"),FloorY=spot:GetAttribute("WCE_LobbyFloorY")}
+        local box,size=Placement.measure(art,site.Mount.CFrame)
+        local reservedSize=spot:GetAttribute("WCE_CabinetSize")
+        local valid,clear=pcall(function()
+            return typeof(room.CFrame)=="CFrame" and typeof(room.Size)=="Vector3" and type(room.FloorY)=="number"
+                and box and size and typeof(reservedSize)=="Vector3"
+                and (Placement.floorFrame(box,size).Position-site.Mount.Position).Magnitude<=.15
+                and size.X<=reservedSize.X+.15 and size.Z<=reservedSize.Z+.15 and size.Y<=reservedSize.Y+.15
+                and Placement.validate(room,site.Mount.CFrame,size,nil,{p.Character})
+        end)
+        if not valid or not clear then
+            art:Destroy()
+            return false,"Installation area is obstructed or no longer fits. No money spent."
+        end
+    end
     if not id then
         id=token() r=D.make(c,kind)
         d.Money-=expected d.Machines[id]=r
@@ -761,4 +798,4 @@ function Machines:remove(p)
     end
 end
 return Machines
--- Worst Convention Ever v1.1.40
+-- Worst Convention Ever v1.1.41

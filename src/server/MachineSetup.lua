@@ -2,6 +2,7 @@
 local SS=game:GetService("ServerStorage")
 local Selection=game:GetService("Selection")
 local RunService=game:GetService("RunService")
+local Tags=game:GetService("CollectionService")
 local M=require(script.Parent.MachineMechanics)
 local S={}
 local function edit()
@@ -29,7 +30,9 @@ end
 local function marker(parent,name,cf,size)
     local p=parent:FindFirstChild(name)
     if p then assert(p:IsA("BasePart"),name.." must be a BasePart") return p end
-    return part(parent,name,cf,size or Vector3.new(.25,.25,.25),nil,1,false)
+    local p=part(parent,name,cf,size or Vector3.new(.25,.25,.25),nil,1,false)
+    p:SetAttribute("WCE_ArcadeMarker",true) p.CastShadow=false
+    return p
 end
 local function model(parent,name)
     local x=Instance.new("Model") x.Name=name x.Parent=parent return x
@@ -39,9 +42,10 @@ local function validateKind(kind)
 end
 -- Keep the original model and its editable artwork; only the chosen model's
 -- legacy purchase callbacks are disabled. Never execute third-party scripts.
-function S.adopt(kind,public)
+function S.adoptModel(art,kind,public,options)
     edit() validateKind(kind)
-    local art=selected("Model")
+    options=options or {}
+    assert(art and art:IsA("Model"),"Machine must be a Model")
     assert(art:IsDescendantOf(workspace) and art.Archivable,"Select an Archivable machine Model in Workspace")
     assert(not art:FindFirstChild("WCE_ProductDisplay"),"Select the saved Edit-mode machine, not runtime art")
     local box,size=art:GetBoundingBox()
@@ -56,7 +60,8 @@ function S.adopt(kind,public)
     local front=Vector3.new(pivot.LookVector.X,0,pivot.LookVector.Z)
     assert(front.Magnitude>.5,"Machine pivot must face horizontally")
     local floor=Vector3.new(box.Position.X,box.Position.Y-size.Y/2,box.Position.Z)
-    local cf=CFrame.lookAt(floor,floor+front.Unit)
+    local cf=options.FloorFrame or CFrame.lookAt(floor,floor+front.Unit)
+    size=options.Size or size
     if not art:FindFirstChild("Interaction") then marker(art,"Interaction",cf*CFrame.new(0,math.min(size.Y*.45,3),-size.Z/2-.75)) end
     if kind=="Vending" then
         local from=art:FindFirstChild("SpillSource")
@@ -79,24 +84,56 @@ function S.adopt(kind,public)
         elseif o:IsA("BasePart") then o.Anchored=true end
     end
     art.PrimaryPart=nil art.WorldPivot=cf
+    if options.SaveTemplate~=false then S.saveTemplate(art,kind) end
+    if public~=false then
+        local preset=art:GetAttribute("Preset")
+        local valid=kind=="Claw" and preset=="Prizes" or kind=="Vending" and (preset=="Snacks" or preset=="Souvenirs")
+        if not valid or not options.PreservePreset then
+            art:SetAttribute("Preset",kind=="Claw" and "Prizes" or "Snacks")
+        end
+        if options.KeepParent then Tags:AddTag(art,"WCE_PublicMachine")
+        else
+            local machines=folder(folder(workspace,"WCEMap"),"Machines")
+            art.Parent=machines
+        end
+    end
+    if not options.Quiet then
+        Selection:Set({art})
+        print("[WCE Machines] Registered "..kind..": "..art:GetFullName()..". Check markers and save the place.")
+    end
+    return art
+end
+function S.saveTemplate(art,kind)
+    edit() validateKind(kind)
     local templates=folder(folder(SS,"WCEAssets"),"Machines")
     local clone=art:Clone() assert(clone,"Machine must be Archivable")
     clone.Name=kind clone:SetAttribute("Preset",nil) clone:SetAttribute("WCE_SpillEnabled",nil)
+    Tags:RemoveTag(clone,"WCE_PublicMachine")
     for _,o in ipairs(clone:GetDescendants()) do
         if o:IsA("LuaSourceContainer") or o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then o:Destroy() end
     end
     local previous=templates:FindFirstChild(kind)
-    if previous then previous.Parent=folder(templates,"Archived") end
-    clone.Parent=templates
-    if public~=false then
-        local machines=folder(folder(workspace,"WCEMap"),"Machines")
-        art:SetAttribute("Preset",kind=="Claw" and "Prizes" or "Snacks")
-        art.Parent=machines
+    if previous then
+        local archived=folder(templates,"Archived")
+        -- Keep the prior template available for undo, but never create
+        -- unbounded archives on repeated automatic setup.
+        local old=archived:FindFirstChild(kind)
+        if old and previous:GetAttribute("WCE_AutoArcadeTemplate")==true then previous:Destroy()
+        else
+            if old then previous.Name=kind.." "..tostring(os.time()) end
+            for _,o in ipairs(previous:GetDescendants()) do
+                if o:IsA("BaseScript") then o.Enabled=false end
+            end
+            previous.Parent=archived
+        end
     end
-    Selection:Set({art})
-    print("[WCE Machines] Saved "..kind.." template and "..(public~=false and "registered public machine" or "left source in place")..". Check Interaction, Dispense/Delivery and Mount positions; save the place.")
-    return art
+    clone.Parent=templates
+    return clone
 end
+function S.adopt(kind,public)
+    return S.adoptModel(selected("Model"),kind,public)
+end
+
 function S.spot(kind)
     edit() validateKind(kind)
     local p=selected("BasePart")

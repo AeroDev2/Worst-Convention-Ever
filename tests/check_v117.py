@@ -3951,4 +3951,100 @@ assert 'if req.Action=="MoveClaw" then' in machine_src and 's.Used=true' in mach
 assert '"DropClaw"' in machine_ui and '"WCE_ClawBack"' in machine_ui and 'view.ClawHold' in machine_ui
 assert all(k in (ROOT/"src/server/WorldSetup.lua").read_text() for k in ('W.adoptMachine','W.machineSpot','W.machineClawDemo'))
 print("PASS: real delivery path, bounded physical assembly, Edit-mode authoring hooks, touch/keyboard/controller controls and server session guards")
+# v1.1.41: actual placement validation functions with a deterministic floor,
+# continuous wall, doorway and obstruction fixture (not Studio geometry).
+load(r'''
+local vm={}
+local function v(x,y,z)return setmetatable({X=x,Y=y,Z=z},vm)end
+vm.__add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
+vm.__sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+vm.__unm=function(a)return v(-a.X,-a.Y,-a.Z)end
+vm.__mul=function(a,b) if type(a)=="number" then a,b=b,a end return v(a.X*b,a.Y*b,a.Z*b)end
+vm.__div=function(a,b)return a*(1/b)end
+vm.__index=function(a,k)
+    if k=="Magnitude" then return math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z) end
+    if k=="Unit" then return a/a.Magnitude end
+    if k=="Dot" then return function(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end end
+end
+Vector3={new=v}
+local fm={}
+local function frame(p,r,f)return setmetatable({Position=p,RightVector=r or v(1,0,0),UpVector=v(0,1,0),LookVector=f or v(0,0,-1)},fm)end
+fm.__index={
+    VectorToWorldSpace=function(a,b)return a.RightVector*b.X+a.UpVector*b.Y-a.LookVector*b.Z end,
+    PointToWorldSpace=function(a,b)return a.Position+a:VectorToWorldSpace(b)end,
+    PointToObjectSpace=function(a,b)local q=b-a.Position return v(q:Dot(a.RightVector),q.Y,-q:Dot(a.LookVector))end
+}
+fm.__mul=function(a,b)return frame(a:PointToWorldSpace(b.Position),a:VectorToWorldSpace(b.RightVector),a:VectorToWorldSpace(b.LookVector))end
+CFrame={new=function(x,y,z)return frame(type(x)=="table" and x or v(x or 0,y or 0,z or 0))end,
+    lookAt=function(p,t)local f=(t-p).Unit return frame(p,v(-f.Z,0,f.X),f)end}
+RaycastParams={new=function()return {} end}
+OverlapParams={new=function()return {} end}
+Enum={RaycastFilterType={Exclude=1}}
+local wall={Name="Wall",Anchored=true}
+local door={Name="Sliding Door",Anchored=true}
+local floor={Name="Lobby Floor",Anchored=true}
+local edge={Name="Wall2",Anchored=true}
+local missing=false
+local doorAt=nil
+local split=false
+local noFloor=false
+local obstruct=false
+local queries=0
+workspace={}
+function workspace:Raycast(origin,direction,params)
+    queries=queries+1
+    if direction.Y<0 then
+        if noFloor then return nil end
+        return {Position=v(origin.X,0,origin.Z),Normal=v(0,1,0),Instance=floor}
+    end
+    if direction.Z>0 and origin.Z<=10 and origin.Z+direction.Z>=10 then
+        if missing and math.abs(origin.X)<1 then return nil end
+        return {Position=v(origin.X,origin.Y,10),Normal=v(0,0,-1),
+            Instance=doorAt and math.abs(origin.X-doorAt)<1.1 and door or split and origin.X>0 and edge or wall}
+    end
+end
+function workspace:GetPartBoundsInBox(cf,size,params)
+    if obstruct and cf.Position.Z<4.5 then return {door} end
+    return {}
+end
+local P='''+module("ArcadePlacement")+r'''
+local room={CFrame=CFrame.new(0,4,0),Size=v(20,8,20),FloorY=0}
+local at=CFrame.new(0,0,8.12)
+local size=v(3,7,3)
+assert(P.doorName("Hotel Entrance") and P.doorName("ElevatorFloor") and P.doorName("L-Staircase") and P.doorName("Exit"))
+assert(not P.doorName("Outdoor bench") and not P.doorName("Lobby Wall"))
+assert(P.validate(room,at,size))
+missing=true assert(not P.validate(room,at,size)) missing=false
+doorAt=0 assert(not P.validate(room,at,size)) doorAt=nil
+split=true assert(not P.validate(room,at,size)) split=false
+obstruct=true assert(not P.validate(room,at,size)) obstruct=false
+noFloor=true assert(not P.validate(room,at,size)) noFloor=false
+assert(not P.validate(room,CFrame.new(8.8,0,8.12),size))
+assert(not P.validate(room,at,size,{P.reserve(at,size)}))
+assert(P.validate(room,CFrame.new(5,0,8.12),size,{P.reserve(at,size)}))
+local found=P.find(room,size,nil,nil,v(0,0,8))
+assert(found and P.validate(room,found,size))
+doorAt=0
+found=P.find(room,size,nil,nil,v(0,0,8))
+assert(found and math.abs(found.Position.X)>3 and P.validate(room,found,size))
+doorAt=nil
+assert(queries<2000)
+-- OBB projection must account for rotations rather than ignore cabinet depth.
+local rot=CFrame.lookAt(v(0,0,0),v(1,0,0))
+assert(P.boxesOverlap(CFrame.new(),rot,v(2,3,8),CFrame.new(3,0,0),v(1,1,1)))
+assert(not P.boxesOverlap(CFrame.new(),rot,v(2,3,8),CFrame.new(0,0,3),v(1,1,1)))
+print("PASS: measured lobby cabinet clearance, continuous wall checks, doors and gaps, blocked aisles, missing floors, rotated and reserved footprints; wall-side search")
+''')
+arcade=(ROOT/"src/server/LobbyArcadeSetup.lua").read_text()
+assert "HQ1's claw machines" in arcade
+assert 'prepare(probe,kind,at,size)' in arcade and arcade.index('prepare(probe,kind,at,size)')<arcade.index('prepare(art,kind,plan.At,plan.Size)')
+assert 'KeepParent=true' in arcade and '"ArcadeOriginals"' in arcade and 'P.find(room' in arcade
+assert 'GetObjects' not in arcade and 'LoadAsset' not in arcade and 'S.demo' not in arcade
+assert 'Tags:GetTagged("WCE_PublicMachine")' in machine_src
+deploy=machine_src[machine_src.index('function Machines:deploy'):machine_src.index('function Machines:pack')]
+assert deploy.index('Placement.validate')<deploy.index('d.Money-=expected')
+assert 'art:Destroy()' in deploy and 'No money spent.' in deploy
+assert 'function W.hotelArcade()' in (ROOT/"src/server/WorldSetup.lua").read_text()
+assert 'LobbyArcadeSetup' not in (ROOT/"src/server/Main.server.lua").read_text()
+print("PASS: exact path, detached preflight, original template backup, preserved hierarchy, tag discovery, and validated pre-debit installation; no startup relocation")
 lib.lua_close(st)
