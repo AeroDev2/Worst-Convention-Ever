@@ -52,7 +52,8 @@ function Booths:suggest(item)
     local cfg=self.ctx.config.Booth
     local base=math.max(1,item.SellPrice or 1)
     local proposed=math.max(base,math.ceil((item.ShopPrice or base)*1.15))
-    if item.NPCShop~=false then proposed=math.min(proposed,math.floor(base*cfg.NPCPriceMultiplier)) end
+    if item.NPCShop~=false then proposed=math.min(proposed,math.floor(base*cfg.NPCPriceMultiplier),
+        cfg.NPCPremiumBudget or cfg.NPCBudget or cfg.MaxPrice) end
     return math.clamp(proposed,1,cfg.MaxPrice)
 end
 function Booths:listReason(data,id)
@@ -82,7 +83,8 @@ function Booths:payload(p,s)
             if item and count>0 and not (item.EarlyReward or item.AttendanceReward) then
                 local reason=self:listReason(data,id) or Rules.block(ctx.config,s,id)
                 offers[id]={CanList=not reason,Blocked=reason,Suggested=self:suggest(item),Category=Rules.category(item),
-                    NPCMax=item.NPCShop~=false and math.floor((item.SellPrice or 0)*ctx.config.Booth.NPCPriceMultiplier) or nil}
+                    NPCMax=item.NPCShop~=false and math.min(math.floor((item.SellPrice or 0)*ctx.config.Booth.NPCPriceMultiplier),
+                        ctx.config.Booth.NPCPremiumBudget or ctx.config.Booth.NPCBudget or ctx.config.Booth.MaxPrice) or nil}
             end
         end
     end
@@ -132,7 +134,9 @@ function Booths:payload(p,s)
         Large=s.Large==true,Rent=Rules.fee(ctx.config,s),CategorySlots=Rules.slots(s),Categories=Rules.order(ctx.config,s),
         Wholesale=s.Owner==p and ctx.shops and ctx.shops:categories(p,data,nil,s) or nil,
         Restock=restock,HasSuitcase=s.RestockVisual~=nil,Groups=totals,Sales=sales,
-        DisplayOverflow=s.Part:GetAttribute("WCE_DisplayOverflow") or 0,HasOtherStand=self.owned and self.owned[p]~=nil and self.owned[p]~=s}
+        DisplayOverflow=s.Part:GetAttribute("WCE_DisplayOverflow") or 0,
+        CustomerState=s.Part:GetAttribute("WCE_CustomerState"),LaserDemand=s.Part:GetAttribute("WCE_LaserDemand"),
+        HasOtherStand=self.owned and self.owned[p]~=nil and self.owned[p]~=s}
 end
 function Booths:show(p,s,openRestock)
     local payload=self:payload(p,s)
@@ -587,7 +591,8 @@ function Booths:stock(s)
         elseif not ctx.permits:canSell(d,id) then reason="Permit required"
         elseif ctx.assetReady and not ctx.assetReady(item) then reason="Asset unavailable"
         elseif item.NPCShop==false then reason="NPCs do not buy this item"
-        elseif price>item.SellPrice*ctx.config.Booth.NPCPriceMultiplier then reason="Price too high for NPCs"
+        elseif price>item.SellPrice*ctx.config.Booth.NPCPriceMultiplier
+            or price>(ctx.config.Booth.NPCPremiumBudget or ctx.config.Booth.NPCBudget or ctx.config.Booth.MaxPrice) then reason="Price too high for NPCs"
         elseif d.Money+price>ctx.config.MaxMoney then reason="Seller wallet full"
         elseif C.isClassic(item) and (not ctx.clothing or not ctx.clothing:ready(item)) then reason="Clothing template unavailable"
         else table.insert(options,id) units+=Presentation.available(ctx,s.Owner,d,id) end
@@ -595,11 +600,78 @@ function Booths:stock(s)
     return options,#options>0 and "Waiting for shopper" or reason,units
 end
 function Booths:options(r,s,stock)
-    local options={}
+    local options,lasers={},{}
+    local npc=self.ctx.npcs
+    local cfg=self.ctx.config
     for _,id in ipairs(stock or self:stock(s)) do
-        if self.ctx.npcs:afford(r,id,s.Listings[id]) then table.insert(options,id) end
+        if npc:afford(r,id,s.Listings[id]) then
+            table.insert(options,id)
+            if npc.LaserReserve and (r.BudgetCap or 0)>(cfg.Booth.NPCBudget or math.huge)
+                and cfg.Items[id].Category=="Laser" then table.insert(lasers,id) end
+        end
     end
-    return options
+    return #lasers>0 and lasers or options
+end
+-- Reuse the normal verified stock scan. A portion of premium shoppers' own
+-- budget is reserved for the most expensive valid laser actually listed.
+function Booths:laserReserve(entries)
+    local highest
+    for s,entry in pairs(entries) do
+        for _,id in ipairs(entry.Stock) do
+            if self.ctx.config.Items[id].Category=="Laser" then
+                highest=math.max(highest or 0,s.Listings[id])
+            end
+        end
+    end
+    return highest
+end
+function Booths:laserDiagnostic(s,records,now,stock,candidates)
+    if now<(s.NextLaserCheck or 0) then return end
+    s.NextLaserCheck=now+20
+    local ctx=self.ctx
+    local lines={}
+    local cheapestId,cheapest
+    for id,price in pairs(s.Listings) do
+        local item=ctx.config.Items[id]
+        if item and item.Category=="Laser" and type(price)=="number" then
+            lines[#lines+1]=id.." $"..price
+            if table.find(stock,id) and (not cheapest or price<cheapest) then cheapest,cheapestId=price,id end
+        end
+    end
+    if #lines==0 then
+        if s.Part:GetAttribute("WCE_LaserDemand")~=nil then s.Part:SetAttribute("WCE_LaserDemand",nil) end
+        return
+    end
+    table.sort(lines)
+    local summary,laserCandidates
+    laserCandidates=0
+    if not cheapestId then
+        summary="Check laser stock, permit, asset and price"
+    else
+        local counts={Ready=0}
+        for _,r in ipairs(records) do
+            if not r.Fixed and ctx.npcs:alive(r) and ctx.npcs.affordReason then
+                local why=ctx.npcs:affordReason(r,cheapestId,cheapest,1) or "Ready"
+                counts[why]=(counts[why] or 0)+1
+            end
+        end
+        for _,candidate in ipairs(candidates) do
+            if ctx.npcs:afford(candidate.Record,cheapestId,cheapest) then laserCandidates+=1 end
+        end
+        if laserCandidates>0 then summary="Laser buyers available"
+        elseif (counts.Ready or 0)>0 then summary="Laser buyers busy or en route"
+        elseif (counts["Saving shopping budget"] or 0)>0 then summary="Laser buyers saving money"
+        elseif (counts["Equipment not ready"] or 0)>0 then summary="Laser equipment not ready"
+        else summary="Waiting for eligible laser buyers" end
+        local details={}
+        for reason,n in pairs(counts) do details[#details+1]=reason.."="..n end
+        table.sort(details)
+        lines[#lines+1]=table.concat(details,", ")
+    end
+    s.Part:SetAttribute("WCE_LaserDemand",summary)
+    if laserCandidates==0 then
+        print("[WCE Laser Demand] "..s.Name..": "..summary.." | "..table.concat(lines,"; "))
+    end
 end
 local function status(s,label,visitors,stock,units,eligible,localEligible)
     if not s.Part:IsDescendantOf(workspace) then return end
@@ -715,7 +787,7 @@ function Booths:dispatch(records,now)
             if r.Booth then
                 reserved[r.Booth]=r
                 assigned+=1
-            elseif not r.Panel and not r.Rage and not r.Machine and not r.ChaosPanel and not r.PanelDimension and not r.RestingSeat and not r.Hum.SeatPart and now>=r.BuyAt and now>=(r.TryAt or 0)
+            elseif not r.Panel and not r.Rage and not r.Machine and not r.ChaosPanel and not r.PanelDimension and not r.RestingSeat and not r.Hum.SeatPart and now>=(r.PurchaseShowUntil or 0) and now>=r.BuyAt and now>=(r.TryAt or 0)
                 and (not self.ctx.soloCrowd or not self.ctx.soloCrowd.canShop or self.ctx.soloCrowd:canShop(r,now)) then
                 table.insert(available,r)
             end
@@ -734,8 +806,15 @@ function Booths:dispatch(records,now)
         if (a.LastDispatch or 0)==(b.LastDispatch or 0) then return a.Name<b.Name end
         return (a.LastDispatch or 0)<(b.LastDispatch or 0)
     end)
+    local entries={}
     for _,s in ipairs(ordered) do
         local stock,reason,units=self:stock(s)
+        entries[s]={Stock=stock,Reason=reason,Units=units}
+    end
+    self.ctx.npcs.LaserReserve=self:laserReserve(entries)
+    for _,s in ipairs(ordered) do
+        local entry=entries[s]
+        local stock,reason,units=entry.Stock,entry.Reason,entry.Units
         local visitor=reserved[s]
         local candidates,localCount={},0
         if #stock>0 then
@@ -800,6 +879,7 @@ function Booths:dispatch(records,now)
             else reason="Waiting for customer" end
         end
         status(s,reason,visitor and 1 or 0,#stock,units,#candidates,localCount)
+        self:laserDiagnostic(s,records,now,stock,candidates)
     end
 end
 function Booths:npcBuy(r,s)
@@ -851,6 +931,12 @@ function Booths:npcBuy(r,s)
         self:refresh(s)
         Feel.scene(self.ctx,"Commit",scene)
         return true
+    end
+    local item=self.ctx.config.Items and self.ctx.config.Items[id]
+    if item and item.Category=="Laser" and os.clock()>=(s.NextLaserFailure or 0) then
+        s.NextLaserFailure=os.clock()+20
+        print("[WCE Laser Demand] "..s.Name..": checkout rejected for "..id.." at $"..price..
+            " (budget $"..math.floor(r.Budget or 0)..")")
     end
     return false,"Commerce rejected purchase (check stock, permit, wallet, clothing fit)"
 end

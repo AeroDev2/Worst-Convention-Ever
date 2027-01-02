@@ -3420,4 +3420,154 @@ assert "RenderStepped:Connect" not in feel and 'Instance.new("Part")' not in fee
 assert "task.spawn" not in serverfeel and "task.wait" not in serverfeel and "GetDescendants" not in serverfeel
 assert "r.StandPreview=nil r.Booth=nil" in (ROOT/"src/server/NPCs.lua").read_text()
 print("PASS: capped local nonphysical effects, native confirmation paths, cleared customer references and no new server workers")
+
+# v1.1.37: actual packer prioritizes each in-stock staff and preserves sign.
+load(r'''
+game={GetService=function()return {}end}
+script={Parent={}}
+require=function()return {}end
+local P='''+module("BoothPresentation")+r'''
+local sign={X=-2.5,Z=.5,W=1.66,D=.76}
+local requests={}
+for _,id in ipairs({"meteor","woodland","ice","wind"}) do
+    for copy=1,3 do requests[#requests+1]={Id=id,Copy=copy,X=2.1,Z=2.1,Staff=true} end
+end
+local function separated(a,b)
+    return a.X+a.W<=b.X or b.X+b.W<=a.X or a.Z+a.D<=b.Z or b.Z+b.D<=a.Z
+end
+local narrow=P.staffPack(5,2.8,requests,{sign})
+local prior={sign}
+for _,id in ipairs({"meteor","woodland","ice","wind"}) do
+    local pos=assert(narrow[id] and narrow[id][1],id.." missing")
+    assert(pos.W>=1.05 and pos.D>=1.05)
+    assert(pos.X>=-2.5 and pos.X+pos.W<=2.5 and pos.Z>=-1.4 and pos.Z+pos.D<=1.4)
+    for _,other in ipairs(prior) do assert(separated(pos,other)) end
+    prior[#prior+1]=pos
+end
+local wide=P.staffPack(18,8,requests,{sign})
+for _,id in ipairs({"meteor","woodland","ice","wind"}) do
+    assert(wide[id][1] and wide[id][2] and wide[id][3])
+    assert(wide[id][1].W>=2.09 and wide[id][1].D>=2.09)
+end
+print("PASS: compact standing staff layout includes four variants and the sign; ample space preserves all measured footprints and extra copies")
+''')
+
+load(r'''
+local now=100
+local oldClock=os.clock
+os.clock=function()return now end
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+table.find=function(t,v)for i,x in ipairs(t)do if x==v then return i end end end
+game={GetService=function()return {}end}
+workspace={}
+Vector3={new=function()end}
+local U={integer=function(x,a,b)return type(x)=="number" and x%1==0 and x>=a and x<=b end,
+    isDown=function(m)return m.Down end,part=function(m,k)return m.Root end}
+local T={MaxDealerBatch=3,RepeatPurchaseSeconds=25,PurchaseCooldown=8}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)
+    if k=="Util" then return U elseif k=="CrowdTuning" then return T
+    elseif k=="ClassicClothing" then return {isClassic=function()return false end} end
+    return {}
+end
+local N='''+module("NPCs")+r'''
+local B='''+module("Booths")+r'''
+local C='''+module("Commerce")+r'''
+local model={Parent=workspace,IsDescendantOf=function()return true end}
+local hum={Health=100}
+local root={IsDescendantOf=function()return true end}
+local r={BudgetCap=320,Budget=170,BuyAt=0,Owned={},Model=model,Root=root,Hum=hum}
+local owner={}
+local data={Money=400,Inventory={laser=4,shirt=12}}
+local ctx={config={Booth={NPCBudget=180,NPCPremiumBudget=320,NPCPriceMultiplier=2,MaxPrice=1000},MaxMoney=10000,
+    Items={laser={Category="Laser",SellPrice=100,GearKind="Laser"},shirt={Category="Shirt",SellPrice=25}}},
+    gear={ready=function()return true end},profiles={get=function()return data end}}
+local n=setmetatable({ctx=ctx},N) ctx.npcs=n
+local b=setmetatable({ctx=ctx},B)
+local c=setmetatable({ctx=ctx},C)
+local stand={Listings={laser=140,shirt=25}}
+n.LaserReserve=b:laserReserve({[stand]={Stock={"laser","shirt"}}})
+assert(n.LaserReserve==140 and n:spendable(r,"shirt")==30 and n:spendable(r,"laser")==170)
+assert(n:afford(r,"laser",140) and n:afford(r,"shirt",25))
+assert(c:batchQuantity(owner,r,"shirt",25,3)==1 and c:batchQuantity(owner,r,"laser",140,3)==1)
+assert(#b:options(r,stand,{"shirt","laser"})==1 and b:options(r,stand,{"shirt","laser"})[1]=="laser")
+r.Budget=130
+assert(n:affordReason(r,"laser",140)=="Saving shopping budget" and not n:afford(r,"shirt",25))
+r.BudgetCap=180
+assert(n:spendable(r,"shirt")==130 and n:afford(r,"shirt",25,3))
+r.Budget=320
+assert(n:affordReason(r,"laser",250)=="Price over demand limit")
+r.LastPurchase={laser=99}
+assert(n:affordReason(r,"laser",140)=="Repeat purchase cooldown")
+n.LaserReserve=b:laserReserve({[stand]={Stock={"shirt"}}})
+assert(n.LaserReserve==nil and n:spendable(r,"shirt")==320)
+os.clock=oldClock
+print("PASS: valid laser listings reserve existing premium budget, prioritize eligible laser quotes, respect price and repeat limits, bound batches and release reserve when delisted")
+''')
+
+load(r'''
+local now=100
+local oldClock=os.clock
+os.clock=function()return now end
+game={GetService=function()return {}end}
+workspace={}
+Vector3={new=function()end}
+local U={part=function(m,k)return m.Root end,isDown=function(m)return m.Down end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)if k=="Util" then return U else return {} end end
+local G='''+module("MerchGear")+r'''
+local hum={Health=100}
+local root={AssemblyLinearVelocity={Magnitude=0}}
+local model={Parent=workspace,Root=root,FindFirstChildOfClass=function()return hum end,IsDescendantOf=function()return true end}
+local npc={Model=model,Hum=hum,Root=root,Owned={old=1,new=1},NavState="Idle"}
+local r={NPC=npc,Tool={Id="old",Model={Parent=model}}}
+local equipped,destroyed={},0
+local g=setmetatable({ctx={config={TransactionFeel={Enabled=true,CustomerShowSeconds=1.1},
+    Items={old={GearKind="Sword"},new={GearKind="Laser"},gun={GearKind="Gun"}}}},npcs={[npc]=r}},G)
+function g:makePurchaseVisual(n,item)
+    return {Parent=model,Destroy=function(self)self.Parent=nil destroyed=destroyed+1 end}
+end
+function g:npcEquip(n,id)
+    self:clearShowcase(r) r.PurchaseEquip=nil
+    equipped[#equipped+1]=id r.Tool={Id=id,Model={Parent=model}}
+    return true
+end
+local ok,kind=g:npcPurchase(npc,"new")
+assert(ok and kind=="Offhand" and r.Showcase and r.Tool.Id=="old" and #equipped==0)
+assert(npc.Owned.new==1 and npc.PurchaseShowUntil>now)
+g:showcaseStep(npc,r,100.5) assert(r.Showcase and destroyed==0)
+g:showcaseStep(npc,r,101.2) assert(not r.Showcase and destroyed==1 and r.Tool.Id=="old")
+npc.Booth={}
+g:showcaseStep(npc,r,106) assert(#equipped==0)
+npc.Booth=nil
+g:showcaseStep(npc,r,106) assert(equipped[1]=="new" and not r.PurchaseEquip and npc.Owned.new==1)
+now=110
+assert(g:npcPurchase(npc,"old"))
+npc.Rage={}
+g:showcaseStep(npc,r,110.1) assert(destroyed==2 and not r.Showcase and not r.PurchaseEquip)
+npc.Rage=nil
+r.Tool=nil
+local ok,kind=g:npcPurchase(npc,"old") assert(ok and kind=="Reach" and not r.Showcase)
+r.Tool={Id="gun",Model={Parent=model}}
+assert(g:npcPurchase(npc,"new") and not r.Showcase and r.Tool.Id=="new")
+os.clock=oldClock
+print("PASS: occupied NPC keeps primary, temporarily shows passive item, cleans up on expiry/combat, later selects only owned item, and avoids two-handed conflict")
+''')
+
+# Resizing an old calendar after its tiles were removed must be a harmless no-op.
+calendar=(ROOT/"src/client/ReturnCalendar.lua").read_text()
+resize=calendar[calendar.index("local function resize(scroller)"):calendar.index("function R.render(")]
+load(r'''
+UDim2={fromOffset=function(x,y)return {X=x,Y=y}end}
+local row={Parent={},AbsoluteSize={X=650},FindFirstChild=function(self,k)return self[k] end}
+'''+lower(resize)+r'''
+assert(resize(row)==false)
+for i=1,7 do row["Day"..i]={} end
+resize(row) assert(row.Day1.Size.X>=84 and row.Day7.Size.X==row.Day1.Size.X)
+row.Day1=nil
+assert(resize(row)==false)
+row.Parent=nil
+assert(resize(row)==false)
+print("PASS: late calendar resize ignores incomplete/destroyed tiles and still sizes seven valid cards")
+''')
 lib.lua_close(st)

@@ -103,6 +103,16 @@ function A.react(r,positive,now)
     track:Play(.1,1,math.max(1,track.Length/1.15))
     a.ReactionUntil=now+1.2
 end
+-- Default Roblox point clip, already loaded as the panel "Boo" gesture.
+-- A short reach, not a fabricated grab animation; normal carry follows.
+function A.grab(r,now)
+    local a=r.Anim
+    local track=a and a.Tracks and a.Tracks.Boo
+    if not track or track.Length<=0 or r.Rage or r.Panel or r.Hum.SeatPart then return false end
+    track:Play(.08,.85,math.clamp(track.Length/.55,1,4))
+    a.ReactionUntil=now+.6
+    return true
+end
 function A.update(r,down,now)
     local a=r.Anim
     if not a or a.Custom then return end

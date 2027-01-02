@@ -5,6 +5,7 @@ local T=require(script.Parent.CrowdTuning)
 local Anim=require(script.Parent.CrowdAnimation)
 local U=require(script.Parent.Util)
 local C=require(script.Parent.ClassicClothing)
+local Dialogue=require(script.Parent.NPCDialogue)
 local NPCs={}
 NPCs.__index=NPCs
 function NPCs.new(ctx)
@@ -81,18 +82,40 @@ end
 function NPCs:alive(r)
     return r.Model:IsDescendantOf(workspace) and r.Root:IsDescendantOf(workspace) and r.Hum.Health>0
 end
-function NPCs:afford(r,id,price,quantity)
+-- Premium shoppers save part of their existing budget for currently listed
+-- lasers. No free money, additional NPCs or price change.
+function NPCs:spendable(r,id)
+    local item=self.ctx.config.Items[id]
+    local regular=self.ctx.config.Booth.NPCBudget
+    if self.LaserReserve and regular and (r.BudgetCap or 0)>regular and item and item.Category~="Laser" then
+        return math.max(0,r.Budget-self.LaserReserve)
+    end
+    return r.Budget
+end
+function NPCs:affordReason(r,id,price,quantity)
     quantity=quantity or 1
     local c=self.ctx.config
     local item=c.Items[id]
-    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and item.NPCShop~=false and self:alive(r) and not U.isDown(r.Model) and not r.Rage and not r.ChaosPanel and not r.PanelDimension and r.BuyAt<=os.clock() and U.integer(quantity,1,T.MaxDealerBatch) and r.Budget>=price*quantity
-        and ((r.Owned and r.Owned[id]) or 0)+quantity<=100
-        and price<=item.SellPrice*c.Booth.NPCPriceMultiplier
-        and os.clock()-((r.LastPurchase and r.LastPurchase[id]) or -math.huge)>=T.RepeatPurchaseSeconds
+    if not item or item.NPCShop==false then return "Not NPC merchandise" end
+    if self.ctx.assetReady and not self.ctx.assetReady(item) then return "Asset unavailable" end
+    if item.GearKind and (not self.ctx.gear or not self.ctx.gear:ready(r,id)) then return "Equipment not ready" end
+    if C.isClassic(item) and (not self.ctx.clothing or not self.ctx.clothing:ready(item)) then return "Clothing unavailable" end
+    if not self:alive(r) or U.isDown(r.Model) or r.Rage or r.ChaosPanel or r.PanelDimension then return "Customer unavailable" end
+    if r.BuyAt>os.clock() then return "Checkout cooldown" end
+    if not U.integer(quantity,1,T.MaxDealerBatch) then return "Invalid quantity" end
+    if not U.integer(price,1,c.MaxMoney or 1000000000) then return "Invalid price" end
+    if ((r.Owned and r.Owned[id]) or 0)+quantity>100 then return "Inventory full" end
+    if price>item.SellPrice*c.Booth.NPCPriceMultiplier then return "Price over demand limit" end
+    if self:spendable(r,id)<price*quantity then return "Saving shopping budget" end
+    if os.clock()-((r.LastPurchase and r.LastPurchase[id]) or -math.huge)<T.RepeatPurchaseSeconds then return "Repeat purchase cooldown" end
+    return nil
+end
+function NPCs:afford(r,id,price,quantity)
+    return self:affordReason(r,id,price,quantity)==nil
 end
 function NPCs:machineAfford(r,id,price)
     local item=self.ctx.config.Items[id]
-    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and self:alive(r) and not U.isDown(r.Model) and not r.Panel and not r.Rage and not r.ChaosPanel and not r.PanelDimension and r.BuyAt<=os.clock() and r.Budget>=price
+    return item and (not self.ctx.assetReady or self.ctx.assetReady(item)) and (not item.GearKind or self.ctx.gear and self.ctx.gear:ready(r,id)) and (not C.isClassic(item) or self.ctx.clothing and self.ctx.clothing:ready(item)) and self:alive(r) and not U.isDown(r.Model) and not r.Panel and not r.Rage and not r.ChaosPanel and not r.PanelDimension and r.BuyAt<=os.clock() and self:spendable(r,id)>=price
         and self.ctx.config.Items[id]~=nil
         and (r.Owned[id] or 0)<100
 end
@@ -159,11 +182,22 @@ function NPCs:purchase(r,id,price,quantity)
         or r.Budget<price*quantity or ((r.Owned and r.Owned[id]) or 0)+quantity>100 then return false end
     -- A classic clothing purchase must fit successfully before any money changes hands.
     local item=self.ctx.config.Items[id]
-    if not item or self.ctx.assetReady and not self.ctx.assetReady(item) then return false end
+    if not item or self.ctx.assetReady and not self.ctx.assetReady(item) or self:spendable(r,id)<price*quantity then return false end
+    local presentation
     if item.GearKind then
         if not self.ctx.gear or not self.ctx.gear:ready(r,id) then return false end
-        local ok,equipped=pcall(function() return self.ctx.gear:npcEquip(r,id) end)
-        if not ok or not equipped then return false end
+        local ok,equipped,detail=pcall(function()
+            if self.ctx.gear.npcPurchase then return self.ctx.gear:npcPurchase(r,id) end
+            return self.ctx.gear:npcEquip(r,id)
+        end)
+        if not ok or not equipped then
+            if os.clock()>=(r.NextEquipWarnAt or 0) then
+                r.NextEquipWarnAt=os.clock()+20
+                U.warn("NPC equipment checkout "..id..": "..tostring(ok and detail or equipped))
+            end
+            return false
+        end
+        presentation=detail
     end
     if C.isClassic(item) or item.WearSlot=="Hat" then
         local ok,worn=pcall(function() return self:wear(r,id) end)
@@ -187,6 +221,19 @@ function NPCs:purchase(r,id,price,quantity)
         end)
         if not ok then U.warn("Wardrobe visual failed: "..tostring(err)) end
     end
+    pcall(function()
+        local cfg=self.ctx.config.TransactionFeel
+        local gear=self.ctx.gear and self.ctx.gear.npcs and self.ctx.gear.npcs[r]
+        if cfg and cfg.Enabled and Anim.grab and (presentation=="Reach" or not item.GearKind and not (gear and gear.Tool)) then
+            if Anim.grab(r,os.clock()) then r.PurchaseShowUntil=os.clock()+.58 end
+        end
+        if cfg and cfg.Enabled and self.rng:NextNumber()<(cfg.CustomerCommentChance or .08)
+            and os.clock()>=(self.NextCustomerComment or 0) then
+            local lines={"Cool stuff!","Awesome!","Neat!","Nice find.","Absolutely necessary.","Money well spent."}
+            self.NextCustomerComment=os.clock()+5
+            Dialogue.show(U.part(r.Model,"Head"),lines[self.rng:NextInteger(1,#lines)],false,2.6)
+        end
+    end)
     return true
 end
 function NPCs:walk(r,goal,exclude,arrival)
@@ -441,8 +488,13 @@ function NPCs:seatStep(r,now)
     if now>=r.RestUntil then self:leaveSeat(r,now) return false end
     return true
 end
-local function baitBubble(model,root,rng)
+local function baitBubble(model,root,rng,isNPC)
     local lines={"Your badge is on backwards.","Actually, this isn't a convention.","Your panel had no chairs.","That hat is technically a bowl."}
+    local line=lines[rng:NextInteger(1,#lines)]
+    if isNPC and Dialogue and Dialogue.show then
+        Dialogue.show(U.part(model,"Head") or root,line,false,3)
+        return
+    end
     local bubble=Instance.new("BillboardGui")
     bubble.Name="WCE_RageBait" bubble.Adornee=U.part(model,"Head") or root
     bubble.Size=UDim2.fromOffset(185,48) bubble.StudsOffset=Vector3.new(0,2,0)
@@ -450,7 +502,7 @@ local function baitBubble(model,root,rng)
     local text=Instance.new("TextLabel") text.Size=UDim2.fromScale(1,1) text.BackgroundTransparency=.2
     text.BackgroundColor3=Color3.fromRGB(30,0,30) text.TextColor3=Color3.fromRGB(230,230,255)
     text.TextWrapped=true text.TextSize=14 text.Font=Enum.Font.GothamMedium
-    text.Text=lines[rng:NextInteger(1,#lines)] text.Parent=bubble
+    text.Text=line text.Parent=bubble
     game:GetService("Debris"):AddItem(bubble,3)
 end
 -- A player who completed the lesson gets the same nuisance ability for
@@ -484,7 +536,7 @@ function NPCs:bait(r,now)
     if #candidates==0 then return end
     local victim=candidates[self.rng:NextInteger(1,#candidates)]
     if self:beginNPCrage(victim,r,now,self.ctx.config.AttendeeCombat.RetaliationSeconds,"Rage baited") then
-        baitBubble(r.Model,r.Root,self.rng)
+        baitBubble(r.Model,r.Root,self.rng,true)
     end
 end
 function NPCs:step(r,now,think)
@@ -526,6 +578,12 @@ function NPCs:step(r,now,think)
     if r.PanelDimension then return end -- realm owns locomotion, not convention nav
     if r.Rage and self:rageStep(r,now) then return end
     if r.ChaosPanel then return end -- entertainment session owns this short activity
+    if r.PurchaseShowUntil then
+        if now<r.PurchaseShowUntil and not r.Panel and not r.Rage and not r.Booth and not r.Machine then
+            self:stop(r) return
+        end
+        r.PurchaseShowUntil=nil
+    end
     if think then self:bait(r,now) end
     local speed=ctx.gear and ctx.gear.npcSpeed and ctx.gear:npcSpeed(r,c.Panel.NPCWalkSpeed) or c.Panel.NPCWalkSpeed
     if r.Hum.WalkSpeed~=speed then r.Hum.WalkSpeed=speed end

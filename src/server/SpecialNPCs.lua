@@ -5,6 +5,7 @@ local Actors=require(script.Parent.Actors)
 local Exact=require(script.Parent.ExactAssets)
 local Anim=require(script.Parent.CrowdAnimation)
 local U=require(script.Parent.Util)
+local Dialogue=require(script.Parent.NPCDialogue)
 local S={}
 S.__index=S
 local V=Vector3.new
@@ -46,23 +47,6 @@ local function label(head,distance)
     l.TextSize=15 l.Font=Enum.Font.GothamBold l.TextStrokeColor3=BLACK l.TextStrokeTransparency=.35
     l.TextTruncate=Enum.TextTruncate.AtEnd l.Parent=gui
     return gui,l
-end
-local function speech(head,line,distance)
-    local gui=Instance.new("BillboardGui") gui.Name="WCE_OwnerSpeech" gui.Adornee=head
-    gui.Size=UDim2.fromOffset(246,77) gui.StudsOffsetWorldSpace=V(0,head.Size.Y/2+1.35,0)
-    -- Offset in billboard-size units keeps the speech above (not over) the
-    -- unchanged player-sized name at all camera distances.
-    gui.SizeOffset=Vector2.new(0,.76) gui.MaxDistance=distance gui.AlwaysOnTop=false gui.LightInfluence=0
-    local bubble=Instance.new("Frame") bubble.Size=UDim2.new(1,0,0,63)
-    bubble.BackgroundColor3=WHITE bubble.BorderSizePixel=0 bubble.Parent=gui
-    local corner=Instance.new("UICorner") corner.CornerRadius=UDim.new(0,11) corner.Parent=bubble
-    local tail=Instance.new("Frame") tail.AnchorPoint=Vector2.new(.5,.5) tail.Position=UDim2.new(.5,0,0,62)
-    tail.Size=UDim2.fromOffset(14,14) tail.Rotation=45 tail.BorderSizePixel=0 tail.BackgroundColor3=WHITE tail.Parent=gui
-    local text=Instance.new("TextLabel") text.Position=UDim2.fromOffset(9,4) text.Size=UDim2.new(1,-18,1,-8)
-    text.BackgroundTransparency=1 text.TextColor3=BLACK text.Font=Enum.Font.GothamMedium
-    text.TextSize=14 text.TextWrapped=true text.Text=line text.Parent=bubble
-    gui.Parent=head
-    return gui
 end
 function S.new(ctx)
     local self=setmetatable({ctx=ctx,records={},byModel={},rng=Random.new(),nextSpawn=0},S)
@@ -178,8 +162,9 @@ function S:say(r,key,line,urgent)
     if now<(r.SpeechAt[key] or 0) or not urgent and now<(r.NextSpeech or 0) then return false end
     r.SpeechAt[key]=now+(urgent and 3 or 23) r.NextSpeech=now+self.cfg.SpeakCooldown
     if r.Bubble then r.Bubble:Destroy() end
-    r.Bubble=speech(r.Model.Head,line,self.ctx.config.Identity.PlayerDistance)
-    r.BubbleUntil=now+math.clamp(#line/15,4,8)
+    local duration=math.clamp(#line/17,3,7)
+    r.Bubble=Dialogue.show(U.part(r.Model,"Head"),line,true,duration)
+    r.BubbleUntil=now+duration
     return true
 end
 function S:eventAnnouncement(key,line)

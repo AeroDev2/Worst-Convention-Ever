@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.36
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.37
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.36 | config="..tostring(config.Version))
-if config.Version~="v1.1.36" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.37 | config="..tostring(config.Version))
+if config.Version~="v1.1.37" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -1708,6 +1708,9 @@ render=function()
             label(content,string.format("%d in stock  ·  %d/%d categories%s",count,#(data.Categories or {}),data.CategorySlots or 1,
                 sales and ("  ·  $"..sales.Gross.." sales") or ""),30,14,count>0 and colors.Green or colors.Muted)
             if (data.DisplayOverflow or 0)>0 then label(content,tostring(data.DisplayOverflow).." in stock not displayed (space or art).",24,12,colors.Muted) end
+            if data.LaserDemand and data.LaserDemand~="Laser buyers available" and table.find(data.Categories or {},"Laser") then
+                label(content,data.LaserDemand,24,12,colors.Muted)
+            end
             if sales then
                 label(content,sales.Units.." sold · "..sales.NPCOrders.." NPC / "..sales.PeerOrders.." player orders"..
                     (sales.Rent>0 and (" · net $"..(sales.Gross-sales.Rent).." before stock costs") or ""),25,12,colors.Muted)

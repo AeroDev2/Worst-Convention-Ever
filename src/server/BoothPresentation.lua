@@ -84,6 +84,7 @@ function P.setup(ctx,s,activate)
     s.DisplayWidth=math.clamp(type(override)=="number" and override or (width>=2 and (s.Attached or s.Large or width<=12) and width or 5),2,60)
     local depthOverride=part:GetAttribute("StandDisplayDepth")
     s.DisplayDepth=math.clamp(type(depthOverride)=="number" and depthOverride or (depth>=1.5 and (s.Attached or depth<=10) and depth or 3),1.5,30)
+    s.FullDisplayCF,s.FullDisplayWidth,s.FullDisplayDepth=cf,s.DisplayWidth,s.DisplayDepth
     s.Access=attachment(part,"WCE_StandAccess",cf*CFrame.new(0,0.75,0))
     -- Physical tent card, not a floating always-facing label. Two outward
     -- SurfaceGuis live on the two panels, at a readable close-up scale.
@@ -108,6 +109,7 @@ function P.setup(ctx,s,activate)
         s.DisplayDepth=s.DisplayDepth-reserve
     end
     s.SignCF=signCF
+    s.DefaultDisplayCF,s.DefaultDisplayWidth,s.DefaultDisplayDepth=s.DisplayCF,s.DisplayWidth,s.DisplayDepth
     -- Remove only generated signs left over from prior versions.
     local stale=part:FindFirstChild("WCE_CounterSign")
     if stale and stale:IsA("Model") then stale:Destroy() end
@@ -215,7 +217,14 @@ local function sample(source,id,item,requiredId)
         if (item.GearKind=="Sword" or item.GearKind=="Polearm" or item.GearKind=="Gun" or item.GearKind=="Fish" or item.GearKind=="Magic") and not item.LongDisplay then
             local axes={{Vector3.new(1,0,0),dim.X},{Vector3.new(0,1,0),dim.Y},{Vector3.new(0,0,1),dim.Z}}
             table.sort(axes,function(a,b) return a[2]>b[2] end)
-            wrapper.WorldPivot=box*CFrame.fromMatrix(Vector3.new(0,0,0),axes[1][1],axes[3][1])
+            if item.GearKind=="Magic" then
+                -- Stand staffs upright, using their true dimensions. Bake the
+                -- orientation into the cloned geometry before measuring again.
+                wrapper.WorldPivot=box*CFrame.fromMatrix(Vector3.new(0,0,0),axes[2][1],axes[1][1])
+                wrapper:PivotTo(CFrame.new())
+            else
+                wrapper.WorldPivot=box*CFrame.fromMatrix(Vector3.new(0,0,0),axes[1][1],axes[3][1])
+            end
             box,dim=wrapper:GetBoundingBox()
         end
         local x,z=source:GetAttribute("WCE_DisplayX"),source:GetAttribute("WCE_DisplayZ")
@@ -231,8 +240,9 @@ end
 -- No model scaling. Place measured rectangular footprints in actual table
 -- bounds, trying lengthwise, crosswise and diagonal orientations. First
 -- priority: one of each type; additional copies are shown only if room remains.
-function P.pack(width,depth,requests)
+function P.pack(width,depth,requests,obstacles)
     local placed,out={},{}
+    for _,obstacle in ipairs(obstacles or {}) do placed[#placed+1]=obstacle end
     local margin,gap=.04,.07
     local left,right=-width/2+margin,width/2-margin
     local front,back=-depth/2+margin,depth/2-margin
@@ -289,6 +299,37 @@ function P.pack(width,depth,requests)
     end
     return out
 end
+-- Prefer whole-model clearance. If the real ornamental heads are wider
+-- than the table, only the first example of each staff uses a narrower
+-- standing rack footprint. No art is shrunk; ornamental tips can overhang.
+function P.staffPack(width,depth,requests,obstacles)
+    local full=P.pack(width,depth,requests,obstacles)
+    local function count(layout)
+        local staff,other=0,0
+        for _,r in ipairs(requests) do
+            if r.Copy==1 and layout[r.Id] and layout[r.Id][1] then
+                if r.Staff then staff+=1 else other+=1 end
+            end
+        end
+        return staff,other
+    end
+    local first,other=count(full)
+    local target=0
+    for _,r in ipairs(requests) do if r.Staff and r.Copy==1 then target+=1 end end
+    if first==target then return full end
+    local compact={}
+    for _,r in ipairs(requests) do
+        if not r.Staff then compact[#compact+1]=r
+        elseif r.Copy==1 then
+            compact[#compact+1]={Id=r.Id,Copy=1,X=math.min(r.X,1.05),Z=math.min(r.Z,1.05),Side=r.Side,Staff=true}
+        end
+    end
+    local alternate=P.pack(width,depth,compact,obstacles)
+    local improved,remaining=count(alternate)
+    if improved>first and remaining>=other then return alternate end
+    return full
+end
+
 -- Roblox classic 585x559 template coordinates. Only one image GUI per pile.
 -- The top piece moves down with each unit sold; no duplicate GUI per unit.
 local function foldedColor(id,item)
@@ -324,6 +365,7 @@ P.foldedColor=foldedColor
 P.topArt=topArt
 local function prepareLayout(ctx,s,entries,categories)
     local requests,models={},{}
+    local usesMagic=false
     local sides={}
     if s.Large then for index,cat in ipairs(categories) do sides[cat]=index==1 and -1 or 1 end end
     for _,e in ipairs(entries) do
@@ -339,14 +381,27 @@ local function prepareLayout(ctx,s,entries,categories)
             if src then m,dim=sample(src,id,item,required) end
             if m then
                 models[id]=m
+                if item.GearKind=="Magic" then usesMagic=true end
                 -- Reserve stable sample slots for quantities that may fluctuate.
                 for n=1,math.clamp(item.DisplayLimit or 3,1,3) do
-                    table.insert(requests,{Id=id,Copy=n,X=dim.X,Z=dim.Z,Side=side})
+                    table.insert(requests,{Id=id,Copy=n,X=dim.X,Z=dim.Z,Side=side,Staff=item.GearKind=="Magic"})
                 end
             end
         end
     end
-    s.Placements=P.pack(s.DisplayWidth,s.DisplayDepth,requests)
+    s.DisplayCF,s.DisplayWidth,s.DisplayDepth=s.DefaultDisplayCF,s.DefaultDisplayWidth,s.DefaultDisplayDepth
+    if usesMagic and s.FullDisplayCF then
+        -- Reserve the actual sign footprint rather than an entire strip of table.
+        s.DisplayCF,s.DisplayWidth,s.DisplayDepth=s.FullDisplayCF,s.FullDisplayWidth,s.FullDisplayDepth
+        local obstacles={}
+        if s.SignCF then
+            local rel=s.DisplayCF:ToObjectSpace(s.SignCF)
+            local w=math.abs(rel.RightVector.X)*1.66+math.abs(rel.LookVector.X)*.76
+            local d=math.abs(rel.RightVector.Z)*1.66+math.abs(rel.LookVector.Z)*.76
+            obstacles[1]={X=rel.X-w/2,Z=rel.Z-d/2,W=w,D=d}
+        end
+        s.Placements=P.staffPack(s.DisplayWidth,s.DisplayDepth,requests,obstacles)
+    else s.Placements=P.pack(s.DisplayWidth,s.DisplayDepth,requests) end
     -- Templates live under an unparented Folder, not Workspace or the table.
     s.DisplayTemplates=Instance.new("Folder")
     for id,m in pairs(models) do m.Name=id m.Parent=s.DisplayTemplates end

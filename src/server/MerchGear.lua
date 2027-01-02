@@ -63,7 +63,7 @@ function G.new(ctx)
             if not ok then U.warn("Merchandise gear recovered: "..tostring(err)) task.wait(1) end
         end
         for _,r in pairs(self.players) do self:clearPlayer(r) self:clear(r,"Pet") end
-        for _,r in pairs(self.npcs) do self:clear(r,"Tool") self:clear(r,"Pet") end
+        for _,r in pairs(self.npcs) do self:clearShowcase(r) self:clear(r,"Tool") self:clear(r,"Pet") end
         if self.drops then self.drops:close() end
         if self.bolts then self.bolts:close() end
     end)
@@ -107,7 +107,7 @@ function G:removeNPC(npc)
         local ok,err=pcall(self.drops.spawn,self.drops,npc,r.Tool)
         if not ok then U.warn("NPC equipment drop: "..tostring(err)) end
     end
-    self:clear(r,"Tool") self:clear(r,"Pet")
+    self:clearShowcase(r) self:clear(r,"Tool") self:clear(r,"Pet")
 end
 -- Only explicitly selected personal equipment gets a hotbar Tool.
 -- Consumable tools refer to live stock; durable Tools are non-transferable views.
@@ -277,9 +277,10 @@ end
 -- so using it verbatim makes the very same Tool point through the forearm.
 -- R15 provides a genuine hand grip attachment; do not double-rotate it.
 function G.npcGripFrames(tool,hand)
-    local r6=hand.Name=="Right Arm"
+    local left=hand.Name=="Left Arm" or hand.Name=="LeftHand"
+    local r6=hand.Name=="Right Arm" or hand.Name=="Left Arm"
     local rig=r6 and "R6" or "R15"
-    local attachment=hand:FindFirstChild("RightGripAttachment")
+    local attachment=hand:FindFirstChild(left and "LeftGripAttachment" or "RightGripAttachment")
     local default=CFrame.new(0,-hand.Size.Y/2,0)*CFrame.Angles(-math.pi/2,0,0)
     local c0=default
     if not r6 and attachment and attachment:IsA("Attachment") then
@@ -288,8 +289,8 @@ function G.npcGripFrames(tool,hand)
     -- Preserve the imported Tool grip. Optional absolute NPC-only C1
     -- overrides let a creator correct an unusually authored/inferred model
     -- without affecting players, stand displays, drops or other merchandise.
-    local override=tool:GetAttribute("WCE_NPCGrip"..rig)
-    local gun=tool:GetAttribute("WCE_WeaponKind")=="Gun" and tool:GetAttribute("WCE_GunGrip"..rig)
+    local override=tool:GetAttribute((left and "WCE_NPCLeftGrip" or "WCE_NPCGrip")..rig)
+    local gun=not left and tool:GetAttribute("WCE_WeaponKind")=="Gun" and tool:GetAttribute("WCE_GunGrip"..rig)
     local grip=typeof(override)=="CFrame" and override or typeof(gun)=="CFrame" and gun or tool.Grip
     return c0,grip
 end
@@ -478,12 +479,88 @@ function G:toggle(p,id)
         self.ctx:state(p)
     else self:take(p,id) end
 end
+-- Temporary receipt art cannot be activated, dropped or added to inventory.
+-- A second actual Tool is never equipped by Humanoid:EquipTool.
+function G:clearShowcase(r)
+    local display=r.Showcase
+    if display then
+        r.Showcase=nil
+        if display.Model then display.Model:Destroy() end
+    end
+    if r.NPC then r.NPC.PurchaseShowUntil=nil end
+end
+function G:makePurchaseVisual(npc,item)
+    local hand=U.part(npc.Model,"LeftHand") or U.part(npc.Model,"Left Arm")
+    if not hand then return nil end
+    local tool=Art.tool(item.Template)
+    if not tool then return nil end
+    local ok,model=pcall(passiveTool,tool,hand)
+    if not ok or not model then
+        pcall(function() tool:Destroy() end)
+        return nil
+    end
+    model.Name="WCE_PurchaseShowcase"
+    model.Parent=npc.Model
+    pcall(function() npc.Root:SetNetworkOwner(nil) end)
+    return model
+end
+function G:npcPurchase(npc,id)
+    local item=self.ctx.config.Items[id]
+    if not item then return false,"Unknown merchandise" end
+    local r=self.npcs[npc]
+    local previous=r and r.Tool
+    if previous and previous.Model.Parent~=npc.Model then previous=nil end
+    local cfg=self.ctx.config.TransactionFeel
+    if not cfg or not cfg.Enabled or item.GearKind=="Pet" then return self:npcEquip(npc,id) end
+    local prior=previous and self.ctx.config.Items[previous.Id]
+    -- A musket may need both hands. Fall back to its normal equip path rather
+    -- than creating a conflicting second weapon grip.
+    if previous and prior and prior.GearKind~="Gun" and living(npc.Model) then
+        self:clearShowcase(r)
+        r.PurchaseEquip=nil
+        local model=self:makePurchaseVisual(npc,item)
+        if model then
+            local now=os.clock()
+            local duration=math.clamp(cfg.CustomerShowSeconds or 1.1,.5,1.5)
+            r.Showcase={Model=model,Until=now+duration}
+            npc.PurchaseShowUntil=now+duration
+            -- The NPC really owns the purchase after checkout. Later, during
+            -- an ordinary idle moment, it may equip and use it normally.
+            if previous.Id~=id then
+                r.PurchaseEquip={Id=id,At=now+duration+4,Expires=now+25}
+            end
+            return true,"Offhand"
+        end
+    end
+    local ok,why=self:npcEquip(npc,id)
+    if ok and not previous then
+        npc.PurchaseShowUntil=os.clock()+.58
+        return true,"Reach"
+    end
+    return ok,why
+end
+function G:showcaseStep(npc,r,now)
+    local interrupted=npc.Rage or npc.Panel or npc.ChaosPanel or npc.PanelDimension or npc.ConventionParticipant
+        or npc.Hum.Health<=0 or not npc.Model.Parent or U.isDown(npc.Model)
+    if r.Showcase and (interrupted or now>=r.Showcase.Until or not r.Showcase.Model.Parent) then self:clearShowcase(r) end
+    local pending=r.PurchaseEquip
+    if not pending then return end
+    if interrupted or now>=pending.Expires or ((npc.Owned and npc.Owned[pending.Id]) or 0)<1 then r.PurchaseEquip=nil return end
+    if now>=pending.At and not r.Showcase and not npc.Booth and not npc.Machine and not npc.RestingSeat
+        and not npc.Hum.SeatPart and npc.Root.AssemblyLinearVelocity.Magnitude<1 and npc.NavState~="Moving" then
+        r.PurchaseEquip=nil
+        -- No transaction here: simply select merchandise already bought.
+        self:npcEquip(npc,pending.Id)
+    end
+end
 function G:npcEquip(npc,id)
     local r=self.npcs[npc]
     if not r then
         r={NPC=npc} self.npcs[npc]=r
         r.Death=npc.Hum.Died:Connect(function() self:removeNPC(npc) end)
     end
+    self:clearShowcase(r)
+    r.PurchaseEquip=nil
     local previous=r.Tool and r.Tool.Id
     if previous==id and r.Tool.Model.Parent==npc.Model then return true end
     local newKind=self.ctx.config.Items[id].GearKind
@@ -886,6 +963,7 @@ end
 -- retry interval. A soda, spray can or a pet is not a combat weapon.
 function G:prepareCombat(npc,now)
     local r=self.npcs[npc]
+    if r and r.Showcase then self:clearShowcase(r) r.PurchaseEquip=nil end
     local e=r and r.Tool
     local item=e and self.ctx.config.Items[e.Id]
     if item and weapons[item.GearKind] and e.Model.Parent==npc.Model and (npc.Owned[e.Id] or 0)>0 then return true end
@@ -1021,6 +1099,7 @@ function G:tick(t)
     end
     if self.actions then self.actions:tick(t) end
     for npc,r in pairs(self.npcs) do
+        self:showcaseStep(npc,r,t)
         if self.actions then self.actions:coil(r,r.Tool and self.ctx.config.Items[r.Tool.Id]) end
         if r.Tool then WeaponAnim.update(r.Tool,U.isDown(npc.Model)) end
         if not npc.Model.Parent or npc.Hum.Health<=0 then self:removeNPC(npc)
