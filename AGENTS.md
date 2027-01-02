@@ -49,3 +49,12 @@ until implemented and tested. Retain the existing Rojo ownership boundaries.
 Do not add logistics complexity to the dealers den by default. Keep existing
 features working; if later user feedback calls for simplification, review
 stocking/listing/permit friction first instead of removing gameplay arbitrarily.
+
+## Game feel
+
+Follow [docs/GAME_FEEL.md](docs/GAME_FEEL.md): audit frequent actions first.
+Build readable anticipation, action and resolution around actual state changes.
+Test whether the action remains compelling without sound or reward feedback.
+Do not inflate rewards or add logistics to substitute for satisfying actions.
+Keep presentation opt-out, local and bounded; no additional startup workload
+or unnecessary input delays. Extend the design rules as the user provides them.

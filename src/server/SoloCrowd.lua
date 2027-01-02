@@ -78,7 +78,7 @@ function S:retire(marker,r)
         if type(died)=="number" and os.clock()-died<7 and r.Model:IsDescendantOf(workspace) then return false end
     end
     if not self.ctx.npcs:alive(r) then
-        r.Panel=nil r.Rage=nil r.Booth=nil r.Machine=nil
+        r.Panel=nil r.Rage=nil r.StandPreview=nil r.Booth=nil r.Machine=nil
     end
     if self.ctx.npcs:unregister(r) then
         if r.Model.Parent then r.Model:Destroy() end

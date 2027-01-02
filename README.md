@@ -113,3 +113,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.32 map and first-person hotfix](docs/v1.1.32.md) — shared menu close and cleanup, and physics-isolated first-person rendering.
 
 [v1.1.34 venue owner and panel audience reserve](docs/v1.1.34.md) — arrival-based seat filling, a separate suited special NPC, harmless fist bumps, temporary weapon inspections, projectile sidesteps, local dialogue and automatic respawn.
+
+[v1.1.36 transaction game feel](docs/v1.1.36.md) — readable NPC browsing, actual stock handoff, responsive checkout and wallet receipts; [game-feel design rule](docs/GAME_FEEL.md).

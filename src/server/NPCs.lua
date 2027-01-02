@@ -202,7 +202,7 @@ function NPCs:releaseShop(r,failed,reason)
         r.FailedStands[stand]=os.clock()+T.FailedStandSeconds
         stand.LastFailure=os.clock() stand.LastFailureReason=reason or "Approach or route blocked"
     end
-    r.Booth=nil r.Machine=nil r.ShopGoal=nil r.ShopAlternatives=nil r.ShopIndex=nil r.ShopStarted=nil
+    r.StandPreview=nil r.Booth=nil r.Machine=nil r.ShopGoal=nil r.ShopAlternatives=nil r.ShopIndex=nil r.ShopStarted=nil
     r.BrowseUntil=nil r.Wander=nil r.TryAt=os.clock()+2
     self.nav:stop(r)
     if stand and r.Ambient and self.ctx.soloCrowd and self.ctx.soloCrowd.afterStand then
@@ -493,7 +493,7 @@ function NPCs:step(r,now,think)
         if self.ctx.gear then self.ctx.gear:removeNPC(r) end
         self:restoreSeatState(r)
         self.nav:forget(r) Anim.destroy(r)
-        r.Booth=nil r.Machine=nil
+        r.StandPreview=nil r.Booth=nil r.Machine=nil
         self:calm(r)
         if r.Panel then r.Panel.NPCs[r]=nil r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil end
         return

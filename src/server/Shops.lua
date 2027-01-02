@@ -3,6 +3,7 @@ local U=require(script.Parent.Util)
 local Counter=require(script.Parent.CounterAccess)
 local T=require(script.Parent.CrowdTuning)
 local Rules=require(script.Parent.StandRules)
+local Feel=require(script.Parent.TransactionFeel)
 local Shops={}
 Shops.__index=Shops
 function Shops.new(ctx)
@@ -83,7 +84,7 @@ function Shops:buy(p,id,expected)
     data.Money-=total data.Inventory[id]=(data.Inventory[id] or 0)+quantity
     s.Expires=os.clock()+c.DeskSessionSeconds
     if ctx.attendance then ctx.attendance:touch(p) end
-    ctx:state(p) self:show(p) ctx:notice(p,"Purchased "..quantity.." × "..item.Name.." for $"..total)
+    ctx:state(p) self:show(p) Feel.receipt(ctx,p,"Purchased "..quantity.." × "..item.Name.." for $"..total)
     if s.Part and not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Shopping after hours") end
 end
 function Shops:openOnline(p)
@@ -210,7 +211,7 @@ function Shops:buyCategory(p,cat,size,expected)
     s.Expires=os.clock()+ctx.config.DeskSessionSeconds
     if ctx.attendance then ctx.attendance:touch(p) end
     ctx:state(p) self:show(p)
-    ctx:notice(p,"Purchased "..plan.Units.." "..cat.." items for $"..plan.Cost..".")
+    Feel.receipt(ctx,p,"Purchased "..plan.Units.." "..cat.." items for $"..plan.Cost..".")
     if s.Part and not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Shopping after hours") end
 end
 function Shops:remove(p)

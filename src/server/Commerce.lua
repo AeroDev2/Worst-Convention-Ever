@@ -5,6 +5,7 @@ local U = require(script.Parent.Util)
 local Counter=require(script.Parent.CounterAccess)
 local T=require(script.Parent.CrowdTuning)
 local A=require(script.Parent.AchievementData)
+local Feel=require(script.Parent.TransactionFeel)
 local Commerce = {}
 Commerce.__index = Commerce
 
@@ -277,7 +278,7 @@ function Commerce:npcSale(player,npc,id,price,booth,quantity)
     A.add(data,"NPCSale",quantity)
     if ctx.attendance then ctx.attendance:touch(player) end
     ctx:state(player)
-    ctx:notice(player,(booth and "Stand sale: " or "Sold ")..quantity.." × "..item.Name.." +$"..total)
+    Feel.receipt(ctx,player,(booth and "Stand sale: " or "Sold ")..quantity.." × "..item.Name.." +$"..total)
     if not self:dealerOpen() then ctx.staff:report(player,"Selling merchandise after hours") end
     return true
 end

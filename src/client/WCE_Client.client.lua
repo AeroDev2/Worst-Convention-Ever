@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.35.1
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.36
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.35.1 | config="..tostring(config.Version))
-if config.Version~="v1.1.35.1" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.36 | config="..tostring(config.Version))
+if config.Version~="v1.1.36" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -84,12 +84,15 @@ local function label(parent,text,height,size,color)
         TextColor3=color or colors.Ink,TextSize=size,Font=Enum.Font.GothamMedium,
         TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true})
 end
-local function button(parent,txt,callback,enabled)
+local function button(parent,txt,callback,enabled,transaction)
     local b=make("TextButton",parent,{Text=txt,Size=UDim2.new(1,0,0,45),TextColor3=enabled==false and colors.Muted or colors.Ink,
         BackgroundColor3=enabled==false and colors.Bg or colors.Surface,Font=Enum.Font.GothamBold,
         TextSize=15,TextWrapped=true,AutoButtonColor=enabled~=false,Active=enabled~=false})
     corner(b)
     if enabled~=false and callback then b.Activated:Connect(callback) end
+    if transaction and config.TransactionFeel and config.TransactionFeel.Enabled then
+        pcall(function() require(script.Parent.TransactionFeel).press(b) end)
+    end
     return b
 end
 -- Stand restock presentation. The countdown is a client estimate of the
@@ -249,11 +252,16 @@ dock:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 end)
 local earnedTotal,earningsUntil=0,0
 local function showEarnings(delta)
-    if delta<=0 then return end
+    local enabled=config.TransactionFeel and config.TransactionFeel.Enabled
+    if delta==0 or (delta<0 and not enabled) then return end
     local now=os.clock()
-    earnedTotal=(now<earningsUntil and earnedTotal or 0)+delta
+    if now>=earningsUntil or earnedTotal*delta<=0 then earnedTotal=0 end
+    earnedTotal+=delta
     earningsUntil=now+2.6
-    earnings.Text="+$"..tostring(earnedTotal) earnings.Visible=true
+    earnings.Text=(earnedTotal>0 and "+$" or "−$")..tostring(math.abs(earnedTotal))
+    earnings.TextColor3=earnedTotal>0 and colors.Green or colors.Accent
+    earnings.Visible=true
+    if enabled then pcall(function() require(script.Parent.TransactionFeel).pulse(earnings) end) end
 end
 local function placeEarnings()
     local offset=math.min(cash.TextBounds.X+9,math.max(0,walletRow.AbsoluteSize.X-108))
@@ -328,12 +336,15 @@ local function showFloorCash(amount)
     floorNotice.Visible=true floorUntil=os.clock()+2
 end
 local toastId=0
-local function notice(message,event)
+local function notice(message,event,receipt)
     toastId+=1
     local id=toastId
     toast.Text=message
     toast.TextColor3=event and colors.Accent or colors.Ink
     toast.Visible=true
+    if receipt and config.TransactionFeel and config.TransactionFeel.Enabled then
+        pcall(function() require(script.Parent.TransactionFeel).pulse(toast) end)
+    end
     task.delay(event and 8 or 4,function()
         if id==toastId then toast.Visible=false end
     end)
@@ -781,15 +792,15 @@ local function actionArea(height)
     content.Size=UDim2.new(1,0,1,-48-height-5)
     return actions
 end
-local function compactButton(parent,text,callback,enabled)
-    local b=button(parent,text,callback,enabled)
+local function compactButton(parent,text,callback,enabled,transaction)
+    local b=button(parent,text,callback,enabled,transaction)
     b.TextSize=13 b.Size=UDim2.new(1,0,0,34)
     return b
 end
 local function strip(parent,values)
     local frame=make("Frame",parent,{BackgroundTransparency=1,Size=UDim2.new(1,0,0,34)})
     for i,value in ipairs(values) do
-        local b=compactButton(frame,value[1],value[2],value[3])
+        local b=compactButton(frame,value[1],value[2],value[3],value[5])
         b.Position=UDim2.new((i-1)/#values,2,0,0)
         b.Size=UDim2.new(1/#values,-4,1,0)
         if value[4] then b.BackgroundColor3=Color3.fromRGB(68,61,53) b.TextColor3=colors.Accent end
@@ -1494,7 +1505,7 @@ render=function()
                 {quote and ((size=="all" and "Buy all types · $" or "Buy mixed stock · $")..quote.Cost) or group.Locked>0 and "Apply for permit" or group.Missing>0 and "Models unavailable" or "No order available",function()
                     if quote then remote:FireServer("BuyCategory",category,size,quote.Key)
                     elseif group.Permit then view.PermitId=group.Permit open("Permits",{}) end
-                end,(quote and state.Money>=quote.Cost) or (not quote and group.Locked>0 and group.Permit~=nil)},
+                end,(quote and state.Money>=quote.Cost) or (not quote and group.Locked>0 and group.Permit~=nil),nil,quote~=nil},
                 {"Manage stand",function() view.BoothDetails=false boothRestocking=false remote:FireServer("OpenOwnedStand") end}
             })
         else
@@ -1519,7 +1530,7 @@ render=function()
             footerStrip(f,23,{{"1",function() view.ShopSize=1 render() end,true,n==1},{"3",function() view.ShopSize=3 render() end,true,n==3},
                 {"5",function() view.ShopSize=5 render() end,true,n==5},{"10",function() view.ShopSize=10 render() end,true,n==10}})
             footerStrip(f,62,{{price and ("Buy "..n.." · $"..price*n) or "Permit required for bulk",function() remote:FireServer("ShopBuy",{Id=id,Quantity=n},price) end,
-                price~=nil and state.Money>=price*n and (state.Inventory[id] or 0)+n<=config.MaxItemCount}})
+                price~=nil and state.Money>=price*n and (state.Inventory[id] or 0)+n<=config.MaxItemCount,nil,true}})
         end
     elseif current=="Dealer" then
         header.Text="Dealer's den"
@@ -1537,7 +1548,7 @@ render=function()
             local n=math.min(state.Inventory[id],data.Bulk and bulkQuantity or 1,data.MaxBatch or 1)
             button(content,"Sell "..(data.Bulk and "up to " or "")..n.." × "..item.Name.." • $"..tostring(item.SellPrice or 0).." each"..((item.EarlyReward or item.AttendanceReward) and " • Account-bound" or item.NPCShop==false and " • Player sales only" or (licensed(id) and "" or " • Permit required")),
                 function() if data.Bulk then remote:FireServer("SellItem",{Id=id,Quantity=n}) else remote:FireServer("SellItem",id) end end,
-                licensed(id) and item.NPCShop~=false)
+                licensed(id) and item.NPCShop~=false,true)
         end
     elseif current=="RobuxShop" then
         header.Text="Convention Robux shop"
@@ -1626,7 +1637,7 @@ render=function()
         button(content,"Accept exchange",function()
             remote:FireServer("ReplyOffer",data.Id,true)
             pendingOffer=nil inventoryButton.Text="Inventory" playerGui:SetAttribute("WCE_TradeOffer",false) closePanel()
-        end)
+        end,true,true)
         button(content,"Decline",function()
             remote:FireServer("ReplyOffer",data.Id,false)
             pendingOffer=nil inventoryButton.Text="Inventory" playerGui:SetAttribute("WCE_TradeOffer",false) closePanel()
@@ -1741,8 +1752,8 @@ render=function()
                     {quote and ((group.Listed>0 and "Refill · $" or "Buy & list · $")..quote.Cost) or supply and supply.Locked>0 and "Apply for permit" or supply and supply.Missing>0 and "Models unavailable" or "No paid stock needed",function()
                         if quote then remote:FireServer("StockBoothCategory",cat,quote.Key)
                         elseif supply and supply.Permit then view.PermitId=supply.Permit open("Permits",{}) end
-                    end,not full and ((quote~=nil and state.Money>=quote.Cost) or (not quote and supply~=nil and supply.Locked>0 and supply.Permit~=nil))},
-                    {"Free supplies",nil},
+                    end,not full and ((quote~=nil and state.Money>=quote.Cost) or (not quote and supply~=nil and supply.Locked>0 and supply.Permit~=nil)),nil,quote~=nil},
+                    {"Free supplies",nil,true,nil,true},
                 })
                 local buttons={}
                 for _,child in ipairs(bottom:GetChildren()) do if child:IsA("TextButton") then table.insert(buttons,child) end end
@@ -1855,7 +1866,7 @@ render=function()
                 local entry=data.Listings[id]
                 label(content,config.Items[id].Name.." • "..(entry.Stock>0 and (entry.Stock.." in stock") or "Sold out"),38,15)
                 button(content,"Buy for $"..entry.Price,function() remote:FireServer("BuyBooth",id,entry.Price) end,
-                    state.PeerEnabled and entry.Stock>0 and state.Money>=entry.Price)
+                    state.PeerEnabled and entry.Stock>0 and state.Money>=entry.Price,true)
             end
             if not state.PeerEnabled then label(content,"Player checkout disabled or unavailable for your account.",55,14,colors.Muted) end
         end
@@ -1885,7 +1896,7 @@ render=function()
             label(content,"Buy a new machine",38,18,colors.Accent)
             for _,m in ipairs(data.Types) do
                 button(content,m.Name.." • $"..m.Cost,function() send("BuyMachine",{Kind=m.Id,Price=m.Cost}) end,
-                    state.Money>=m.Cost and data.OwnedCount<data.MaxOwned)
+                    state.Money>=m.Cost and data.OwnedCount<data.MaxOwned,true)
             end
             label(content,"Machine ownership, design and stock are saved. Start with an empty machine, then restock and set prices.",62,15,colors.Muted)
         elseif not data.Available then
@@ -1903,7 +1914,7 @@ render=function()
                 BackgroundColor3=colors.Ink,BorderSizePixel=0,ZIndex=2})
             button(content,"Lock claw position",function()
                 if workspace:GetServerTimeNow()>=a.Start+config.Machines.ClawMinSeconds then send("Lock",{Attempt=a.Id,Axis=a.Axis}) end
-            end)
+            end,true,true)
             label(content,a.Item.." • $"..a.Price.." on successful grab only",45,16,colors.Green)
             label(content,"Tap when the indicator enters the green target. Misses are free.",56,15,colors.Muted)
             button(content,"Cancel attempt",function() send("CancelClaw") end)
@@ -1964,7 +1975,7 @@ render=function()
                         button(content,"Stock from inventory",function() stock("StockInventory") end,not data.Busy and chosen.Allowed and chosen.Inventory>0)
                         if chosen.Wholesale then
                             button(content,"Buy wholesale • $"..chosen.Wholesale.." per unit",function() stock("StockWholesale") end,
-                                not data.Busy and chosen.Allowed and state.Money>=chosen.Wholesale)
+                                not data.Busy and chosen.Allowed and state.Money>=chosen.Wholesale,true)
                         end
                     end
                     if line then
@@ -2008,7 +2019,7 @@ render=function()
                 if data.Type=="Claw" and line.Stock>0 then text="Grab "..text end
                 button(content,text,function() send(data.Type=="Claw" and "StartClaw" or "Purchase",{Id=line.Id,Price=line.Price}) end,
                     not data.Busy and not data.PeerBusy and line.Valid and line.Stock>0 and state.Money>=line.Price and (not data.Owner or data.PeerEnabled)
-                    and (state.Inventory[line.Id] or 0)<config.MaxItemCount)
+                    and (state.Inventory[line.Id] or 0)<config.MaxItemCount,true)
             end
             button(content,"Refresh stock",function() send("Refresh") end)
         end
@@ -2568,6 +2579,12 @@ remote.OnClientEvent:Connect(function(kind,data)
     elseif kind=="HotelSafety" then safeRoom=data updateHUD()
     elseif kind=="Clock" then updateClock(data)
     elseif kind=="FloorCash" then showFloorCash(data)
+    elseif kind=="CommerceReceipt" then
+        if type(data)=="table" and type(data.Text)=="string" then notice(data.Text,false,true) end
+    elseif kind=="CommerceScene" then
+        if config.TransactionFeel and config.TransactionFeel.Enabled then
+            pcall(function() require(script.Parent.TransactionFeel).scene(playerGui,data) end)
+        end
     elseif kind=="Notice" then notice(data)
     elseif kind=="Event" then notice(data,true)
     elseif kind=="Announcement" then announce(data)

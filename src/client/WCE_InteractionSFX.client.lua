@@ -12,6 +12,7 @@ local presets={
     Click={Id="rbxassetid://12221967",Volume=0.16,Speed=1.25},
     Prompt={Id="rbxassetid://12221967",Volume=0.20,Speed=0.88},
     Earn={Id="rbxassetid://12221990",Volume=0.22,Speed=1.10},
+    Purchase={Id="rbxassetid://12221990",Volume=0.17,Speed=0.86},
     Spend={Id="rbxassetid://12221967",Volume=0.13,Speed=0.82},
     Pickup={Id="rbxassetid://12221967",Volume=0.15,Speed=1.42},
 }
@@ -46,10 +47,10 @@ local function play(key)
     sound:Play()
     -- If the published stock sound fails to load, try the Roblox bundled
     -- electronic ping path. Don't replay a successfully loaded sound.
-    if key=="Earn" and not (override and override:IsA("Sound") and override.SoundId~="") then
+    if (key=="Earn" or key=="Purchase") and not (override and override:IsA("Sound") and override.SoundId~="") then
         local serial=now
         task.delay(.7,function()
-            if last.Earn==serial and sound.Parent and not sound.IsLoaded then
+            if last[key]==serial and sound.Parent and not sound.IsLoaded then
                 sound.SoundId="rbxasset://sounds/electronicpingshort.wav" sound:Play()
             end
         end)
@@ -76,7 +77,17 @@ remote.OnClientEvent:Connect(function(kind,data)
     local nextInventory=type(data.Inventory)=="table" and data.Inventory or {}
     if balance~=nil then
         if data.Money>balance then play("Earn")
-        elseif data.Money<balance then play("Spend")
+        elseif data.Money<balance then
+            local purchased=false
+            for id,count in pairs(nextInventory) do
+                if type(count)=="number" and count>((inventory and inventory[id]) or 0) then purchased=true break end
+            end
+            if purchased then
+                local module=shared:FindFirstChild("Config")
+                local ok,cfg=pcall(require,module)
+                purchased=ok and cfg.TransactionFeel and cfg.TransactionFeel.Enabled==true
+            end
+            play(purchased and "Purchase" or "Spend")
         else
             for id,count in pairs(nextInventory) do
                 if type(count)=="number" and count>((inventory and inventory[id]) or 0) then play("Pickup") break end

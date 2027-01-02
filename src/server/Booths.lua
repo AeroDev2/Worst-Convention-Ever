@@ -7,6 +7,7 @@ local Nav=require(script.Parent.CrowdNavigation)
 local Presentation=require(script.Parent.BoothPresentation)
 local Setup=require(script.Parent.StandSetup)
 local Rules=require(script.Parent.StandRules)
+local Feel=require(script.Parent.TransactionFeel)
 local Booths={}
 Booths.__index=Booths
 function Booths.new(ctx)
@@ -450,7 +451,7 @@ function Booths:stockCategory(p,cat,key)
     end
     self:finishRestock(p,s)
     if not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Selling merchandise after hours") end
-    ctx:notice(p,"Stocked "..plan.Units.." items for $"..plan.Cost..".")
+    Feel.receipt(ctx,p,"Stocked "..plan.Units.." items for $"..plan.Cost..".")
     self:refresh(s) self:show(p,s)
 end
 function Booths:clearCategory(p,cat)
@@ -492,7 +493,7 @@ function Booths:restock(p,id)
     local good,result=self:restockOne(p,s,id)
     if good then
         self:finishRestock(p,s)
-        self.ctx:notice(p,"Restocked "..result.." × "..self.ctx.config.Items[id].Name)
+        Feel.receipt(self.ctx,p,"Restocked "..result.." × "..self.ctx.config.Items[id].Name)
     else self.ctx:notice(p,tostring(result)..".") end
     self:refresh(s) self:show(p,s)
 end
@@ -523,7 +524,7 @@ function Booths:restockCategory(p,cat)
     end
     if units>0 then
         self:finishRestock(p,s)
-        ctx:notice(p,"Restocked "..units.." units across "..kinds.." "..cat.." product(s).")
+        Feel.receipt(ctx,p,"Restocked "..units.." units across "..kinds.." "..cat.." product(s).")
     else
         ctx:notice(p,"Nothing in "..cat.." is ready to restock. Check cooldowns, category space and permits.")
     end
@@ -559,11 +560,13 @@ function Booths:buy(p,id,expectedPrice)
     if not price or expectedPrice~=price then self.ctx:notice(p,"Price changed. Review the refreshed listing.") self:show(p,s) return end
     local d=self.ctx.profiles:get(owner)
     if not d or self:listReason(d,id) then self.ctx:notice(p,"Item is no longer available.") self:refresh(s) self:show(p,s) return end
+    local scene=Feel.snapshot(self.ctx,s,id,U.root(p))
     local ok,msg=self.ctx.trades:execute(owner,p,{Items={[id]=1},Cash=0},{Items={},Cash=price})
     if ok then
         self:recordSale(s,owner,stats,price,1,"Peer")
-        self.ctx:notice(p,"Purchased "..self.ctx.config.Items[id].Name)
-        self.ctx:notice(owner,"Stand sale: +$"..price)
+        Feel.receipt(self.ctx,p,"Purchased "..self.ctx.config.Items[id].Name)
+        Feel.receipt(self.ctx,owner,"Stand sale: +$"..price)
+        if s.Owner==owner and s.SaleStats==stats then Feel.scene(self.ctx,"Commit",scene) end
         if not self.ctx.commerce:dealerOpen() then self.ctx.staff:report(owner,"Selling merchandise after hours") end
     else self.ctx:notice(p,msg or "Purchase unavailable.") end
     self:refresh(s)
@@ -812,8 +815,25 @@ function Booths:npcBuy(r,s)
     if not clear and not self:walkUp(r,s,exclude) then return false,"Customer approach obstructed" end
     local opts=self:options(r,s)
     if #opts==0 then return false,"No eligible stock or buyer demand" end
-    local id=opts[self.ctx.npcs.rng:NextInteger(1,#opts)]
-    local price=s.Listings[id]
+    local id,price,scene
+    local now=os.clock()
+    local pending=r.StandPreview
+    if pending and now<=pending.At+1 and pending.Stand==s and pending.Owner==owner and pending.Rental==s.SaleStats
+        and s.Listings[pending.Id]==pending.Price and table.find(opts,pending.Id) then
+        if now<pending.At then return false,"Wait" end
+        id,price,scene=pending.Id,pending.Price,pending.Scene
+    else
+        id=opts[self.ctx.npcs.rng:NextInteger(1,#opts)]
+        price=s.Listings[id]
+        local seconds=Feel.browseSeconds(self.ctx)
+        scene=Feel.snapshot(self.ctx,s,id,r.Root)
+        if seconds>0 then
+            r.StandPreview={Stand=s,Owner=owner,Rental=s.SaleStats,Id=id,Price=price,At=now+seconds,Scene=scene}
+            Feel.scene(self.ctx,"Preview",scene)
+            return false,"Wait"
+        end
+    end
+    r.StandPreview=nil
     local quantity=1
     if self.ctx.commerce.batchQuantity then
         quantity=self.ctx.commerce:batchQuantity(owner,r,id,price,T.StandBatch)
@@ -829,6 +849,7 @@ function Booths:npcBuy(r,s)
         s.Part:SetAttribute("WCE_NPCSales",(s.Part:GetAttribute("WCE_NPCSales") or 0)+1)
         s.Part:SetAttribute("WCE_NPCUnitsSold",(s.Part:GetAttribute("WCE_NPCUnitsSold") or 0)+quantity)
         self:refresh(s)
+        Feel.scene(self.ctx,"Commit",scene)
         return true
     end
     return false,"Commerce rejected purchase (check stock, permit, wallet, clothing fit)"

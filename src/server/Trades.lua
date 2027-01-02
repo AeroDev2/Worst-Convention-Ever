@@ -3,6 +3,7 @@ local Players=game:GetService("Players")
 local HttpService=game:GetService("HttpService")
 local U=require(script.Parent.Util)
 local A=require(script.Parent.AchievementData)
+local Feel=require(script.Parent.TransactionFeel)
 local Trades={}
 Trades.__index=Trades
 function Trades.new(ctx)
@@ -112,8 +113,12 @@ function Trades:reply(b,id,accept)
     if not accept then self.ctx:notice(o.From,"Offer declined.") return end
     if o.Expires<=os.clock() or not self:near(o.From,b) then self.ctx:notice(b,"Offer expired or player moved away.") return end
     local ok,msg=self:execute(o.From,b,o.Give,o.Want)
-    self.ctx:notice(b,ok and "Exchange completed." or msg)
-    self.ctx:notice(o.From,ok and "Exchange completed." or msg)
+    if ok then
+        Feel.receipt(self.ctx,b,"Exchange completed.")
+        Feel.receipt(self.ctx,o.From,"Exchange completed.")
+    else
+        self.ctx:notice(b,msg) self.ctx:notice(o.From,msg)
+    end
 end
 function Trades:remove(p)
     for target,o in pairs(self.offers) do

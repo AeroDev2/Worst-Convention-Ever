@@ -3294,4 +3294,130 @@ local bad,reason=S.find(ctx,"DanceBattle")
 assert(not bad and reason and raycasts<=36 and checks<=36)
 print("PASS: real site finder on mocked clear/blocked floor, four-station cap, cached query parameters, yielded hard sampling budget")
 ''')
+
+# v1.1.36: exercise the actual NPC browse/commit path, including stale quotes,
+# blocked approaches, disabled effects, a failed purchase, and receipt routing.
+load(r"""
+local time=20
+local savedClock=os.clock
+os.clock=function()return time end
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+table.find=function(t,v)for i,x in ipairs(t)do if x==v then return i end end end
+local mt={}
+local function v(x,y,z)return setmetatable({X=x,Y=y,Z=z,Magnitude=math.sqrt(x*x+y*y+z*z)},mt)end
+mt.__sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end
+Vector3={new=v}
+workspace={}
+local function part(pos)
+    local attrs={}
+    return {Position=pos,IsDescendantOf=function()return true end,
+        GetPivot=function(self)return {Position=self.Position}end,
+        GetAttribute=function(_,k)return attrs[k]end,SetAttribute=function(_,k,val)attrs[k]=val end}
+end
+local function player(x)
+    local root=part(v(x,0,0))
+    return {Character={FindFirstChild=function()return root end}}
+end
+local owner,far,notReady=player(1),player(60),player(2)
+local messages={}
+game={GetService=function()return {GetPlayers=function()return {owner,far,notReady}end}end}
+local F="""+module("TransactionFeel")+r"""
+local U={isClear=function()return true end}
+local T={ApproachArrival=3,ApproachMaxDistance=8,StandBatch=3,StandServiceInterval=4}
+local N={near=function()return true end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)if k=="TransactionFeel" then return F elseif k=="Util" then return U elseif k=="CrowdTuning" then return T elseif k=="CrowdNavigation" then return N else return {}end end
+local B="""+module("Booths")+r"""
+local s={Owner=owner,Part=part(v(0,0,0)),Listings={shirt=10},SaleStats={},Piles={shirt={Units={part(v(0,1,0))}}}}
+local r={Booth=s,Root=part(v(1,0,0)),ShopGoal=v(1,0,0)}
+local calls,paid,soldUnits,refreshes,notices,stock=0,0,0,0,0,12
+local demand,accept,approach=true,true,true
+local ctx={config={TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36}},
+    readyPlayers={[owner]=true,[far]=true},
+    send=function(_,p,k,d)table.insert(messages,{p,k,d})end,
+    notice=function()notices=notices+1 end,
+    npcs={rng={NextInteger=function(_,lo,hi)return lo end}},
+    commerce={batchQuantity=function()return math.min(stock,3)end,
+    npcSale=function(_,p,buyer,id,price,booth,q)
+        calls=calls+1
+        assert(p==owner and buyer==r and id=="shirt" and booth and price==s.Listings.shirt)
+        if not accept then return false end
+        paid=paid+price*q stock=stock-q
+        return true
+    end}}
+local b=setmetatable({ctx=ctx,exclusions=function()return {}end,walkUp=function()return approach end,
+    options=function()return demand and stock>0 and {"shirt"} or {}end,
+    recordSale=function(_,stand,p,stats,price,n,source)assert(stand==s and p==owner and stats==s.SaleStats and source=="NPC")soldUnits=soldUnits+n end,
+    refresh=function()refreshes=refreshes+1 end},B)
+local function waiting()
+    local ok,reason=b:npcBuy(r,s)
+    assert(not ok and reason=="Wait")
+end
+waiting()
+assert(calls==0 and paid==0 and #messages==1 and messages[1][1]==owner and messages[1][3].Phase=="Preview")
+time=20.25 waiting() assert(#messages==1 and paid==0)
+time=20.6
+assert(b:npcBuy(r,s))
+assert(calls==1 and paid==30 and soldUnits==3 and stock==9 and refreshes==1 and not r.StandPreview)
+assert(#messages==2 and messages[2][3].Phase=="Commit" and messages[2][3].Display==nil)
+waiting() assert(calls==1)
+time=25 waiting()
+s.Listings.shirt=15
+time=25.6 waiting() assert(calls==1 and r.StandPreview.Price==15)
+time=26.2
+demand=false
+assert(not b:npcBuy(r,s) and calls==1)
+demand=true
+-- Changed rental: old quote cannot commit even if price is identical.
+s.SaleStats={}
+waiting() assert(calls==1)
+time=26.8 accept=false
+local count=#messages
+assert(not b:npcBuy(r,s) and calls==2 and paid==30 and not r.StandPreview and #messages==count)
+-- Exact disabled behavior: no preview/commit scene, no cosmetic debit.
+ctx.config.TransactionFeel.Enabled=false accept=true time=30
+assert(b:npcBuy(r,s) and calls==3 and paid==75 and #messages==count)
+F.receipt(ctx,owner,"normal") assert(notices==1)
+ctx.config.TransactionFeel.Enabled=true
+F.receipt(ctx,owner,"confirmed")
+assert(messages[#messages][2]=="CommerceReceipt")
+ctx.send=function()error("cosmetic transport failed")end
+F.receipt(ctx,owner,"fallback") assert(notices==2)
+os.clock=savedClock
+print("PASS: real NPC browse, no optimistic sale, rate limit, repricing/rental revalidation, rejection, disabled mode, nearby-only preview/commit and receipt fallback")
+""")
+# Inspect the actual wallet function, not a duplicate implementation.
+client=(ROOT/"src/client/WCE_Client.client.lua").read_text()
+wallet=client[client.index("local earnedTotal,earningsUntil="):client.index("local function placeEarnings()")]
+load(r"""
+local t=10
+local savedClock=os.clock
+os.clock=function()return t end
+local config={TransactionFeel={Enabled=true}}
+local earnings={}
+local colors={Green="gain",Accent="spend"}
+local pulses=0
+script={Parent={TransactionFeel="Feel"}}
+require=function()return {pulse=function()pulses=pulses+1 end}end
+"""+lower(wallet)+r"""
+showEarnings(0) assert(not earnings.Visible and pulses==0)
+showEarnings(10) assert(earnings.Text=="+$10" and earnings.TextColor3=="gain")
+showEarnings(5) assert(earnings.Text=="+$15")
+showEarnings(-7) assert(earnings.Text=="−$7" and earnings.TextColor3=="spend")
+showEarnings(-2) assert(earnings.Text=="−$9")
+showEarnings(2) assert(earnings.Text=="+$2")
+t=20 showEarnings(4) assert(earnings.Text=="+$4")
+config.TransactionFeel.Enabled=false
+showEarnings(-9) assert(earnings.Text=="+$4" and pulses==6)
+os.clock=savedClock
+print("PASS: real wallet gain/spend aggregation, expiry, zero-delta suppression and presentation toggle")
+""")
+feel=(ROOT/"src/client/TransactionFeel.lua").read_text()
+serverfeel=(ROOT/"src/server/TransactionFeel.lua").read_text()
+assert "while #effects>=4" in feel and "Debris:AddItem(marker,.85)" in feel and "Debris:AddItem(highlight,1)" in feel
+assert "Enum.UserInputType.Touch" in feel and "Enum.KeyCode.ButtonA" in feel and "button.Activated" in feel
+assert "RenderStepped:Connect" not in feel and 'Instance.new("Part")' not in feel and ":Clone(" not in feel
+assert "task.spawn" not in serverfeel and "task.wait" not in serverfeel and "GetDescendants" not in serverfeel
+assert "r.StandPreview=nil r.Booth=nil" in (ROOT/"src/server/NPCs.lua").read_text()
+print("PASS: capped local nonphysical effects, native confirmation paths, cleared customer references and no new server workers")
 lib.lua_close(st)

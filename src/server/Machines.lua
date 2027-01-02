@@ -6,6 +6,7 @@ local TextService=game:GetService("TextService")
 local U=require(script.Parent.Util)
 local D=require(script.Parent.MachineData)
 local A=require(script.Parent.AchievementData)
+local Feel=require(script.Parent.TransactionFeel)
 local Machines={}
 Machines.__index=Machines
 local function token() return HttpService:GenerateGUID(false) end
@@ -390,7 +391,7 @@ function Machines:pay(p,m,id,price)
         m.Busy=false
         ctx:state(p) ctx:state(m.Owner)
         if not ok then return false,msg or "Transfer unavailable." end
-        ctx:notice(m.Owner,"Machine sale: +$"..price)
+        Feel.receipt(ctx,m.Owner,"Machine sale: +$"..price)
     end
     if ctx.attendance then ctx.attendance:touch(p) end
     if m.Site.Current==m then self:saleVisual(m,id) end
@@ -468,7 +469,11 @@ function Machines:act(p,req)
     s.Used=true -- one mutation per issued session token, including failed requests.
     local site,m,action=s.Site,s.Site.Current,req.Action
     local function done(ok,msg)
-        if msg then self.ctx:notice(p,msg) end
+        if msg then
+            if ok and (action=="Purchase" or action=="BuyMachine" or action=="StockWholesale" or (action=="Lock" and req.Axis==2)) then
+                Feel.receipt(self.ctx,p,msg)
+            else self.ctx:notice(p,msg) end
+        end
         self:show(p,site,false,s)
     end
     if s.Generation~=site.Generation then done(false,"Machine changed. Review the refreshed menu.") return end
@@ -549,7 +554,7 @@ function Machines:npcBuy(m,rNPC)
     line.Stock-=1 d.Money+=price D.stats(self.ctx.config,r,price)
     m.NextNPC=now()+self.rng:NextNumber(self.cfg.NPCMinSeconds,self.cfg.NPCMaxSeconds)
     self:saleVisual(m,id) self.ctx:state(m.Owner)
-    self.ctx:notice(m.Owner,"Machine sale: "..self.ctx.config.Items[id].Name.." +$"..price)
+    Feel.receipt(self.ctx,m.Owner,"Machine sale: "..self.ctx.config.Items[id].Name.." +$"..price)
     return true
 end
 function Machines:findFor(rNPC)

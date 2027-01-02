@@ -108,6 +108,10 @@
           "$path": "src/server/ClassicClothing.lua",
           "$ignoreUnknownInstances": true
         },
+        "TransactionFeel": {
+          "$path": "src/server/TransactionFeel.lua",
+          "$ignoreUnknownInstances": true
+        },
         "Commerce": {
           "$path": "src/server/Commerce.lua",
           "$ignoreUnknownInstances": true
@@ -466,6 +470,10 @@
         },
         "WCE_Client": {
           "$path": "src/client/WCE_Client.client.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "TransactionFeel": {
+          "$path": "src/client/TransactionFeel.lua",
           "$ignoreUnknownInstances": true
         },
         "WCE_InteractionSFX": {
