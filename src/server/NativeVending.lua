@@ -93,7 +93,7 @@ end
 function N.refresh(m,r,c,brand)
     local n=m.Native
     if not n or m.Vend then return end
-    n.Slots=N.assign(n.Slots,r.Listings,m.Site.Preset and m.Site.Preset.Order)
+    n.Slots=N.assign(n.Slots,r.Listings,m.Site.Preset and m.Site.Preset.Order or N.Items)
     for _,code in ipairs(N.Codes) do
         local id=n.Slots[code]
         local line=id and r.Listings[id]
@@ -121,13 +121,31 @@ function N.refresh(m,r,c,brand)
     end
     N.idle(m,brand)
 end
+-- Derive the approach from the actual tray and shelf direction after a
+-- cabinet is positioned; no map-specific waypoint or extra scene part.
+function N.stockedCode(m,id)
+    for _,code in ipairs(N.Codes) do
+        local units=m.Native.Units[code]
+        if m.Native.Slots[code]==id and units and units[1] and units[1].Art.Parent then return code end
+    end
+end
+function N.approach(m)
+    local n=m.Native
+    local front=n.Lanes["1A"].Shelf.CFrame.LookVector
+    local p=n.Delivery.Position
+    return Vector3.new(p.X,m.Site.Part.Position.Y,p.Z)+Vector3.new(front.X,0,front.Z)*3
+end
+function N.selectNPC(m,code,price)
+    play(m.Native.Screen,"Sound")
+    m.Native.Text.Text=code.." $"..price
+end
 function N.bind(m,owner,checkout)
     local n=m.Native
     for key,p in pairs(n.Buttons) do
         local cd=p:FindFirstChildWhichIsA("ClickDetector")
         cd.MaxActivationDistance=12
         cd.MouseClick:Connect(function(player)
-            if m.Site.Current~=m or m.Vend or m.Busy or player==m.Owner or not U.canInteract(player,p,12) then return end
+            if m.Site.Current~=m or m.Vend or m.Busy or not U.canInteract(player,p,12) then return end
             local root=U.root(player)
             local f=n.Lanes["1A"].Shelf.CFrame.LookVector
             if not root or (root.Position-p.Position):Dot(f)<-0.5 then return end

@@ -1,4 +1,4 @@
--- Worst Convention Ever | owned and public vending & claw machines | v1.1.42
+-- Worst Convention Ever | owned and public vending & claw machines | v1.1.43
 local HttpService=game:GetService("HttpService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local ServerStorage=game:GetService("ServerStorage")
@@ -436,6 +436,11 @@ function Machines:show(p,site,opening,old)
             table.insert(data.Listings,{Id=id,Name=item and item.Name or id,Price=line.Price,Stock=line.Stock,Valid=canSell,Code=code})
         end
         if data.Owns then
+            if m.Native then
+                local plan=self:restockPlan(m,r,owner)
+                session.RestockQuote=plan.Signature
+                data.Restock={Quantity=plan.Quantity,Cost=plan.Cost,FromInventory=plan.FromInventory,Affordable=owner.Money>=plan.Cost}
+            end
             for _,id in ipairs(sorted(self.ctx.config.Items)) do
                 local product=D.product(self.ctx.config,r,id)
                 if product and (product.Wholesale or (d.Inventory[id] or 0)>0 or r.Listings[id]) and self:productReady(m,id) then table.insert(data.Catalog,{Id=id,Name=self.ctx.config.Items[id].Name,
@@ -509,7 +514,10 @@ function Machines:pack(m)
     local site=m.Site
     if site.Current~=m then return end
     if m.Attempt then self:cancel(m.Attempt.Player) end
-    if m.Vend then self:finishNative(m.Vend,true) end
+    if m.Vend then
+        if m.Vend.NPC then self:finishNPCVend(m.Vend,false) else self:finishNative(m.Vend,true) end
+    end
+    m.NPCVisitor=nil
     local active=self.active[m.Owner] if active then active[m.Id]=nil end
     site.Current=nil site.Generation+=1
     if m.SignGui then m.SignGui:Destroy() end
@@ -528,11 +536,18 @@ function Machines:pay(p,m,id,price,deliveryToken)
     local ctx,c=self.ctx,self.ctx.config
     local r,line,seller=self:available(m,id,price)
     local buyer=ctx.profiles:get(p)
-    if not r or p==m.Owner or not buyer or buyer.Money<price or (buyer.Inventory[id] or 0)>=c.MaxItemCount
+    local selfVend=p==m.Owner and m.Native~=nil and deliveryToken~=nil
+    if not r or (p==m.Owner and not selfVend) or not buyer or (not selfVend and buyer.Money<price) or (buyer.Inventory[id] or 0)>=c.MaxItemCount
         or (deliveryToken and buyer.PendingVending) then
         return false,"Stock, cash, price or inventory changed."
     end
-    if not m.Owner then
+    if selfVend then
+        -- A self-checkout moves one's own stock into the same pending
+        -- delivery ledger, with no net cash transfer, revenue or achievement.
+        if not D.reserve(buyer,id,deliveryToken) then return false,"Collect your previous purchase first." end
+        line.Stock-=1
+        ctx:state(p)
+    elseif not m.Owner then
         if deliveryToken then
             if not D.reserve(buyer,id,deliveryToken) then return false,"Collect your previous purchase first." end
         else buyer.Inventory[id]=(buyer.Inventory[id] or 0)+1 end
@@ -563,7 +578,8 @@ function Machines:pay(p,m,id,price,deliveryToken)
         if not ok then return false,msg or "Transfer unavailable." end
         Feel.receipt(ctx,m.Owner,"Machine sale: +$"..price)
     end
-    if ctx.attendance then ctx.attendance:touch(p) end
+    if not selfVend and ctx.attendance then ctx.attendance:touch(p) end
+    if selfVend then return true,"Your own stock. Collect from the tray (no net charge)." end
     if m.Site.Current==m then
         local visualOK,err=pcall(self.saleVisual,self,m,id)
         if not visualOK then U.warn("Machine sale display: "..tostring(err)) end
@@ -625,7 +641,7 @@ function Machines:beginNative(p,m,code,id,price,button)
     local d=self.ctx.profiles:get(p)
     local units=n and n.Units[code]
     if not n or m.Site.Current~=m or m.Vend or self.vends[p] or not d or d.PendingVending
-        or m.Owner==p or n.Slots[code]~=id or not units or not units[1] or not units[1].Art.Parent
+        or n.Slots[code]~=id or not units or not units[1] or not units[1].Art.Parent
         or not U.canInteract(p,button,12) or not self:available(m,id,price) then
         self.ctx:notice(p,"Machine, stock or account unavailable. Try again.") return
     end
@@ -671,6 +687,35 @@ function Machines:beginNative(p,m,code,id,price,button)
         if not ok then U.warn("Native vending mechanism: "..tostring(reached)) end
         if self.vends[p]==a and (not ok or not reached) then self:finishNative(a,true) end
     end)
+end
+function Machines:restockPlan(m,r,d)
+    local visible={}
+    for _,id in pairs(m.Native.Slots) do visible[id]=true end
+    local existing=D.count(r.Listings)>0
+    return D.restockPlan(self.ctx.config,r,d,Native.Items,function(id)
+        return (not existing or visible[id]) and self:productReady(m,id) and self.ctx.permits:canSell(d,id)
+    end)
+end
+function Machines:restockAll(p,m,quote)
+    local r,d=self:record(m)
+    if not r or m.Owner~=p or not m.Native or m.Busy or m.Vend or m.Site.Current~=m then return false,"Machine unavailable." end
+    local plan=self:restockPlan(m,r,d)
+    if plan.Quantity==0 then return false,"Full or no eligible restock supply." end
+    if quote~=plan.Signature then return false,"Stock or supply changed. Review the updated restock quote." end
+    if d.Money<plan.Cost then return false,"Not enough cash for a full restock." end
+    -- All validation precedes any mutation. No yielding or partial debit.
+    for _,row in ipairs(plan.Lines) do
+        local line=r.Listings[row.Id]
+        if not line then line={Stock=0,Price=row.Price} r.Listings[row.Id]=line end
+        line.Stock+=row.Quantity
+        if row.UnitCost==0 then
+            d.Inventory[row.Id]-=row.Quantity
+            if d.Inventory[row.Id]==0 then d.Inventory[row.Id]=nil end
+        end
+    end
+    d.Money-=plan.Cost
+    self.ctx:state(p) self:visual(m.Site)
+    return true,"Restocked "..plan.Quantity.." items"..(plan.Cost>0 and (" • $"..plan.Cost) or "").."."
 end
 function Machines:stock(p,m,id,n,mode)
     local ctx,c=self.ctx,self.ctx.config
@@ -795,7 +840,7 @@ function Machines:act(p,req)
     local site,m,action=s.Site,s.Site.Current,req.Action
     local function done(ok,msg)
         if msg then
-            if ok and (action=="Purchase" or action=="BuyMachine" or action=="StockWholesale" ) then
+            if ok and (action=="Purchase" or action=="BuyMachine" or action=="StockWholesale" or action=="RestockAll") then
                 Feel.receipt(self.ctx,p,msg)
             else self.ctx:notice(p,msg) end
         end
@@ -826,6 +871,7 @@ function Machines:act(p,req)
     end
     if m.Owner~=p or m.Attempt or m.Vend then done(false,"Owner controls are unavailable during a customer attempt.") return end
     if action=="Pack" then self:pack(m) done(true,"Machine stored with all stock and earnings history.") return end
+    if action=="RestockAll" then done(self:restockAll(p,m,s.RestockQuote)) return end
     if action=="StockInventory" or action=="StockWholesale" or action=="Withdraw" then
         done(self:stock(p,m,req.Id,req.Quantity,action=="StockInventory" and "Inventory" or action=="StockWholesale" and "Wholesale" or "Withdraw")) return
     end
@@ -866,14 +912,66 @@ function Machines:npcOptions(m,rNPC)
     local options={}
     if not r or not m.Owner or m.Busy or m.Attempt or m.Vend or m.Site.Current~=m or not m.Site.Part:IsDescendantOf(workspace)
         or now()<m.NextNPC then return options end
+    if m.Native and (not rNPC or m.Native.Input or (m.NPCVisitor and m.NPCVisitor~=rNPC)) then return options end
     for id,line in pairs(r.Listings) do
         local product=D.product(self.ctx.config,r,id)
         if product and self:productReady(m,id) and line.Stock>0 and U.integer(line.Price,1,self.cfg.MaxPrice) and line.Price<=product.Demand and d.Money+line.Price<=self.ctx.config.MaxMoney
-            and self.ctx.permits:canSell(d,id) and (not rNPC or self.ctx.npcs:machineAfford(rNPC,id,line.Price)) then
+            and self.ctx.permits:canSell(d,id) and (not rNPC or self.ctx.npcs:machineAfford(rNPC,id,line.Price))
+            and (not m.Native or Native.stockedCode(m,id)) then
             table.insert(options,id)
         end
     end
     return options
+end
+-- Only an actual nearby attendee may buy native vending stock. Reuse
+-- the original mechanism, and settle only once the physical package lands.
+function Machines:npcAlive(a)
+    local m,r=a.Machine,a.NPC
+    return m.Vend==a and m.NPCVisitor==r and r.Machine==m and m.Site.Current==m
+        and m.Art.Parent~=nil and m.Site.Part:IsDescendantOf(workspace) and now()<a.Expires
+        and not r.Panel and not r.Rage and not r.ChaosPanel and not r.PanelDimension and not r.ConventionParticipant
+        and self.ctx.npcs:alive(r) and not U.isDown(r.Model)
+        and (r.Root.Position-Native.approach(m)).Magnitude<=5
+end
+function Machines:finishNPCVend(a,sold)
+    local m=a.Machine
+    if m.Vend~=a then return end
+    -- Invalidate the attempt before deleting the physical product/callbacks.
+    m.Vend=nil m.NPCVisitor=nil m.NPCVisitUntil=nil
+    m.NextNPC=now()+(sold and self.rng:NextNumber(self.cfg.NPCMinSeconds,self.cfg.NPCMaxSeconds) or 10)
+    if a.Touch then a.Touch:Disconnect() a.Touch=nil end
+    if a.Art then a.Art:Destroy() a.Art=nil end
+    if m.Site.Current==m and m.Art.Parent then
+        Native.reset(m,a.Code)
+        local ok,err=pcall(function()
+            if sold then self:saleVisual(m,a.Id) else self:visual(m.Site) end
+        end)
+        if not ok then U.warn("NPC vending display reset: "..tostring(err)) end
+    end
+end
+function Machines:releaseNPC(m,r)
+    if m.NPCVisitor~=r then return end
+    if m.Vend and m.Vend.NPC==r then self:finishNPCVend(m.Vend,false)
+    else
+        m.NPCVisitor=nil m.NPCVisitUntil=nil
+        m.NextNPC=math.max(m.NextNPC or 0,now()+10)
+    end
+end
+function Machines:settleNPCVend(a)
+    if not self:npcAlive(a) or not a.Delivered then return false end
+    local m,rNPC,id,price=a.Machine,a.NPC,a.Id,a.Price
+    local r,line,d=self:available(m,id,price)
+    local product=r and D.product(self.ctx.config,r,id)
+    if not product or price>product.Demand or d.Money+price>self.ctx.config.MaxMoney
+        or not self.ctx.npcs:machineAfford(rNPC,id,price) then return false end
+    -- The real attendee receives/uses the actual item before seller credit.
+    if not self.ctx.npcs:purchase(rNPC,id,price) then return false end
+    line.Stock-=1 d.Money+=price D.stats(self.ctx.config,r,price)
+    self:finishNPCVend(a,true)
+    if rNPC.Machine==m then self.ctx.npcs:releaseShop(rNPC,false) end
+    self.ctx:state(m.Owner)
+    Feel.receipt(self.ctx,m.Owner,"Machine sale: "..self.ctx.config.Items[id].Name.." +$"..price)
+    return true
 end
 function Machines:npcBuy(m,rNPC)
     local opts=self:npcOptions(m,rNPC)
@@ -882,6 +980,28 @@ function Machines:npcBuy(m,rNPC)
     local id=opts[self.rng:NextInteger(1,#opts)]
     local line=r.Listings[id]
     local price=line.Price
+    if m.Native then
+        if not rNPC or m.NPCVisitor~=rNPC or rNPC.Machine~=m then return false end
+        local code=Native.stockedCode(m,id)
+        if not code or not self:npcArrived(m,rNPC) then return false end
+        local a={Machine=m,NPC=rNPC,Code=code,Id=id,Price=price,Expires=now()+14}
+        m.Vend=a
+        task.spawn(function()
+            local function alive() return self:npcAlive(a) end
+            local ok,err=pcall(function()
+                if not alive() then return end
+                Native.selectNPC(m,code,price)
+                task.wait(.55)
+                if not alive() then return end
+                local reached=Native.vend(m,code,a,alive,function() a.Delivered=true end)
+                if reached then self:settleNPCVend(a) end
+            end)
+            if not ok then U.warn("NPC vending checkout: "..tostring(err)) end
+            if m.Vend==a then self:finishNPCVend(a,false) end
+        end)
+        return true,"Dispensing"
+    end
+    -- Preserve the existing claw/passive economy.
     if rNPC and not self.ctx.npcs:purchase(rNPC,id,price) then return false end
     line.Stock-=1 d.Money+=price D.stats(self.ctx.config,r,price)
     m.NextNPC=now()+self.rng:NextNumber(self.cfg.NPCMinSeconds,self.cfg.NPCMaxSeconds)
@@ -889,17 +1009,38 @@ function Machines:npcBuy(m,rNPC)
     Feel.receipt(self.ctx,m.Owner,"Machine sale: "..self.ctx.config.Items[id].Name.." +$"..price)
     return true
 end
-function Machines:findFor(rNPC)
-    if self.cfg.NPCMode~="Walking" then return nil end
+function Machines:findFor(rNPC,nativeOnly)
     local best,dist=nil,self.cfg.NPCShopRadius
+    local visits=0
+    for _,site in ipairs(self.sites) do
+        if site.Current and site.Current.NPCVisitor then visits+=1 end
+    end
     for _,site in ipairs(self.sites) do
         local m=site.Current
-        if m and m.Owner and site.Part:IsDescendantOf(workspace) then
-            local distance=(rNPC.Root.Position-site.Part.Position).Magnitude
-            if distance<dist and #self:npcOptions(m,rNPC)>0 then best,dist=m,distance end
+        if m and m.Owner and site.Part:IsDescendantOf(workspace)
+            and ((m.Native and not m.NPCVisitor and visits<(self.cfg.MaxNPCVendingVisits or 2))
+                or (not m.Native and not nativeOnly and self.cfg.NPCMode=="Walking")) then
+            local goal=m.Native and Native.approach(m) or site.Part.Position
+            local distance=(rNPC.Root.Position-goal).Magnitude
+            if distance<dist and self.ctx.npcs.nav:allows(rNPC,goal) and #self:npcOptions(m,rNPC)>0 then best,dist=m,distance end
         end
     end
+    if best and best.Native then
+        best.NPCVisitor=rNPC best.NPCVisitUntil=now()+35
+    end
     return best
+end
+function Machines:npcGoal(m)
+    return m.Native and Native.approach(m) or m.Site.Part.Position
+end
+function Machines:npcArrived(m,r)
+    local p,g=r.Root.Position,self:npcGoal(m)
+    local flat=Vector3.new(g.X,p.Y,g.Z)
+    if m.Native then
+        return (p-flat).Magnitude<=2.2 and math.abs(p.Y-g.Y)<=3.8
+            and U.isClear(p,flat,{r.Model,m.Site.Part})
+    end
+    return (p-g).Magnitude<=8 and U.isClear(p,g,{r.Model,m.Site.Part})
 end
 function Machines:tick()
     local t=now()
@@ -930,6 +1071,9 @@ function Machines:tick()
         if m and not site.Part:IsDescendantOf(workspace) then
             if m.Owner then self:pack(m) else if m.Attempt then self:cancel(m.Attempt.Player) end site.Current=nil site.Generation+=1 end
         elseif m then
+            if m.Vend and m.Vend.NPC and not self:npcAlive(m.Vend) then self:finishNPCVend(m.Vend,false) end
+            if m.NPCVisitor and not m.Vend and (t>=(m.NPCVisitUntil or 0) or m.NPCVisitor.Machine~=m
+                or not self.ctx.npcs:alive(m.NPCVisitor)) then self:releaseNPC(m,m.NPCVisitor) end
             if m.Native and not m.Vend then
                 local r=self:record(m)
                 local input=m.Native.Input
@@ -941,7 +1085,7 @@ function Machines:tick()
                 m.RefillAt=t+self.cfg.PublicRefillSeconds
                 for id,n in pairs(site.Original) do m.Record.Listings[id].Stock=n end
                 self:visual(site)
-            elseif m.Owner and self.cfg.NPCMode=="Simulated" and t>=m.NextNPC then
+            elseif m.Owner and not m.Native and self.cfg.NPCMode=="Simulated" and t>=m.NextNPC then
                 if self.rng:NextNumber()<self.cfg.NPCProbability then self:npcBuy(m,nil) end
                 -- No catch-up, even when out of stock, busy, or temporarily unavailable.
                 if t>=m.NextNPC then m.NextNPC=t+self.rng:NextNumber(self.cfg.NPCMinSeconds,self.cfg.NPCMaxSeconds) end
@@ -959,4 +1103,4 @@ function Machines:remove(p)
     end
 end
 return Machines
--- Worst Convention Ever v1.1.41.1
+-- Worst Convention Ever v1.1.43

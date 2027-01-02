@@ -3901,10 +3901,16 @@ function profiles:transaction(a,b,aa,bb,scope)
     return true
 end
 local notices,receipts=0,0
+local Native={Items={},stockedCode=function(m,id)
+    for code,key in pairs(m.Native.Slots)do if key==id then return code end end
+end,approach=function(m)return m.Goal end,reset=function()end,selectNPC=function()end}
+local queue={}
+task={spawn=function(fn)queue[#queue+1]=fn end,wait=function()end}
 require=function(k)
     if k=="Util" then return U elseif k=="MachineData" then return D elseif k=="MachineMechanics" then return M
     elseif k=="AchievementData" then return {add=function()end}
-    elseif k=="TransactionFeel" then return {receipt=function()receipts=receipts+1 end} end return {}
+    elseif k=="TransactionFeel" then return {receipt=function()receipts=receipts+1 end}
+    elseif k=="NativeVending" then return Native end return {}
 end
 local Machines='''+module("Machines")+r'''
 local ctx={config=c,profiles=profiles,permits={canSell=function(_,_,id)return id=="duck" end},
@@ -3967,6 +3973,124 @@ saved.Inventory.duck=99
 assert(D.claim(c,saved,"native-owned")=="duck" and saved.Inventory.duck==100)
 assert(D.cleanPending({Token="",Item="duck"})==nil)
 print("PASS: native physical delivery debit and owned revenue, pending recovery, duplicate/foreign-token protection and full inventory preservation")
+-- v1.1.43 owner checkout: no peer transaction, no cash/revenue/badge
+-- farming, one physical reservation, no bypass of inventory/stock limits.
+local owner=profiles:get(seller)
+local vending=D.make(c,"Vending")
+vending.Listings.duck={Stock=2,Price=20}
+owner.Machines.v=vending owner.Money=0
+local vm={Owner=seller,Id="v",Site={},Native={Slots={["1A"]="duck"}}}
+vm.Site.Current=vm
+local previousReceipts=receipts
+assert(not obj:pay(seller,vm,"duck",20))
+assert(not obj:pay(seller,vm,"duck",19,"wrong-price"))
+assert(obj:pay(seller,vm,"duck",20,"own-one"))
+assert(owner.Money==0 and vending.Sold==0 and vending.Revenue==0 and receipts==previousReceipts)
+assert(vending.Listings.duck.Stock==1 and owner.PendingVending.Item=="duck")
+assert(not obj:pay(seller,vm,"duck",20,"duplicate"))
+assert(D.claim(c,owner,"own-one")=="duck")
+assert(D.claim(c,owner,"own-one")==nil)
+owner.Inventory.duck=100
+assert(not obj:pay(seller,vm,"duck",20,"full") and vending.Listings.duck.Stock==1)
+print("PASS: own physical checkout at zero cash; stock conserved, no peer payment or fake revenue, price/duplicate/full-inventory guards")
+
+-- Bulk restock fills a real nine-lane machine, uses wholesale or declared
+-- custom inventory supply, retains selling prices and revalidates quotes.
+c.Machines.Types.Vending.Listings=9
+local snackIds={}
+for i=1,9 do
+    local id="snack"..i
+    snackIds[i]=id
+    c.Items[id]={Name=id,Template=id,ShopPrice=8}
+    c.Machines.Products[id]={Vending=true,Wholesale=4,Suggested=8,Demand=11}
+end
+Native.Items=snackIds
+local empty=D.make(c,"Vending")
+local fresh={Money=100,Inventory={},Machines={v=empty}}
+profiles.data[seller]=fresh
+vm.Native.Slots={}
+function obj:productReady(_,id)return c.Items[id]~=nil and id~="forbidden"end
+ctx.permits.canSell=function()return true end
+local plan=obj:restockPlan(vm,empty,fresh)
+assert(plan.Quantity==24 and plan.Cost==96 and #plan.Lines==9 and plan.FromInventory==0)
+for i,line in ipairs(plan.Lines)do assert(line.Quantity==(i<=6 and 3 or 2))end
+assert(not obj:restockAll(buyer,vm,plan.Signature))
+assert(not obj:restockAll(seller,vm,"stale"))
+fresh.Money=95
+assert(not obj:restockAll(seller,vm,plan.Signature) and D.stock(empty)==0 and fresh.Money==95)
+fresh.Money=100
+assert(obj:restockAll(seller,vm,plan.Signature))
+assert(D.stock(empty)==24 and fresh.Money==4 and D.count(empty.Listings)==9)
+assert(not obj:restockAll(seller,vm,plan.Signature))
+local custom=D.make(c,"Vending")
+custom.Listings.duck={Stock=0,Price=27}
+custom.Listings.snack1={Stock=3,Price=10}
+fresh.Machines.v=custom fresh.Inventory.duck=2 fresh.Money=100
+vm.Native.Slots={["1A"]="duck",["1B"]="snack1"}
+local q=obj:restockPlan(vm,custom,fresh)
+assert(q.Quantity==21 and q.Cost==76 and q.FromInventory==2)
+-- Inventory/stock changes between showing the menu and clicking never
+-- silently replace a quote or consume more than the owner approved.
+fresh.Inventory.duck=1
+assert(not obj:restockAll(seller,vm,q.Signature))
+assert(D.stock(custom)==3 and fresh.Money==100)
+fresh.Inventory.duck=2
+assert(obj:restockAll(seller,vm,q.Signature))
+assert(D.stock(custom)==24 and D.count(custom.Listings)==2 and fresh.Money==24 and not fresh.Inventory.duck)
+assert(custom.Listings.duck.Price==27 and custom.Listings.snack1.Price==10)
+print("PASS: nine-variety $96 fill, balanced capacity, exact quote, no partial debit, custom prices and inventory-only units preserved")
+
+-- Native walking customer: only settle after physical mechanism reports
+-- arrival; never simulate invisible sales or grant revenue on cancellation.
+local vrec=D.make(c,"Vending")
+vrec.Listings.snack1={Stock=3,Price=8}
+fresh.Machines.v=vrec fresh.Money=100
+vm.Native.Slots={["1A"]="snack1"}
+vm.NextNPC=0 vm.Art={Parent=true}
+vm.Site.Part={Parent=true,IsDescendantOf=function()return true end}
+local vpos={X=0,Y=0,Z=0}
+setmetatable(vpos,{__sub=function()return {Magnitude=0}end})
+Vector3={new=function()return vpos end}
+vm.Goal=vpos vm.Site.Part.Position=vpos
+U.isClear=function()return true end U.isDown=function()return false end
+c.Machines.NPCMinSeconds=40 c.Machines.NPCMaxSeconds=75 c.Machines.NPCShopRadius=75
+obj.rng={NextInteger=function()return 1 end,NextNumber=function(_,a)return a end}
+obj.sites={vm.Site}
+local npc={Root={Position=vpos},Model={},Budget=50}
+ctx.npcs={nav={allows=function()return true end},alive=function(_,r)return not r.Dead end,
+    machineAfford=function(_,r,_,price)return r.Budget>=price end,
+    purchase=function(_,r,id,price)r.Budget=r.Budget-price r.Received=id return true end,
+    releaseShop=function(_,r)r.Machine=nil end}
+assert(not obj:npcBuy(vm,nil))
+assert(obj:findFor(npc)==vm and vm.NPCVisitor==npc)
+npc.Machine=vm
+assert(obj:findFor({Root={Position=vpos}})==nil)
+local sold,status=obj:npcBuy(vm,npc)
+assert(sold and status=="Dispensing" and vm.Vend.NPC==npc)
+assert(not obj:settleNPCVend(vm.Vend) and fresh.Money==100 and vrec.Listings.snack1.Stock==3)
+assert(not obj:npcBuy(vm,npc))
+local attempt=vm.Vend
+Native.vend=function(_,_,a,alive,landed)
+    assert(alive()) landed({}) return true
+end
+table.remove(queue,1)()
+assert(not vm.Vend and not vm.NPCVisitor and npc.Machine==nil)
+assert(fresh.Money==108 and vrec.Listings.snack1.Stock==2 and npc.Budget==42 and npc.Received=="snack1")
+assert(vrec.Sold==1 and vrec.Revenue==8 and vm.NextNPC==140)
+assert(not obj:settleNPCVend(attempt) and fresh.Money==108)
+-- A jam or an interrupted visitor has no financial consequences.
+t=141 npc.Machine=obj:findFor(npc) assert(npc.Machine==vm)
+assert(obj:npcBuy(vm,npc))
+Native.vend=function()return false end
+table.remove(queue,1)()
+assert(not vm.Vend and fresh.Money==108 and vrec.Listings.snack1.Stock==2 and npc.Budget==42)
+t=152 npc.Machine=obj:findFor(npc) assert(npc.Machine==vm)
+assert(obj:npcBuy(vm,npc))
+obj:releaseNPC(vm,npc)
+table.remove(queue,1)()
+assert(not vm.Vend and not vm.NPCVisitor and fresh.Money==108 and vrec.Sold==1)
+print("PASS: exclusively reserved walking NPC; one physical delivery settlement, real NPC inventory, no simulated native sales, jam/cancel no revenue")
+
 
 ''')
 machine_src=(ROOT/"src/server/Machines.lua").read_text()
@@ -4173,4 +4297,12 @@ assert 'm.Native then' in machine_src and 'Use the physical keypad to buy.' in m
 assert 'MachineData.cleanPending(value.PendingVending)' in (ROOT/"src/server/Profiles.lua").read_text()
 assert 'WorldSetup.nativeVending' in machine_src
 print("PASS: audited source checksum, original spring/conveyor path, empty native template, buyer GUI blocked, pending profile migration")
+assert 'player==m.Owner' not in native
+assert 'or m.Owner==p or n.Slots' not in machine_src
+assert 'm.Owner and not m.Native and self.cfg.NPCMode=="Simulated"' in machine_src
+assert 'session.RestockQuote=plan.Signature' in machine_src and 'self:restockAll(p,m,s.RestockQuote)' in machine_src
+assert 'button(content,title,function() send("RestockAll") end' in machine_ui
+npc_src=(ROOT/"src/server/NPCs.lua").read_text()
+assert 'm.Vend.NPC==r' in npc_src and 'ctx.machines:releaseNPC(r.Machine,r)' in npc_src
+print("PASS: physical keypad owner exclusion removed, native NPC visit cleanup, one-click restock action and server quote/session wiring")
 lib.lua_close(st)

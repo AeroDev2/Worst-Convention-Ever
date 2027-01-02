@@ -251,6 +251,7 @@ function NPCs:releaseShop(r,failed,reason)
         r.FailedStands[stand]=os.clock()+T.FailedStandSeconds
         stand.LastFailure=os.clock() stand.LastFailureReason=reason or "Approach or route blocked"
     end
+    if r.Machine and self.ctx.machines then self.ctx.machines:releaseNPC(r.Machine,r) end
     r.StandPreview=nil r.Booth=nil r.Machine=nil r.ShopGoal=nil r.ShopAlternatives=nil r.ShopIndex=nil r.ShopStarted=nil
     r.BrowseUntil=nil r.Wander=nil r.TryAt=os.clock()+2
     self.nav:stop(r)
@@ -547,6 +548,7 @@ function NPCs:step(r,now,think)
         if self.ctx.gear then self.ctx.gear:removeNPC(r) end
         self:restoreSeatState(r)
         self.nav:forget(r) Anim.destroy(r)
+        if r.Machine and ctx.machines then ctx.machines:releaseNPC(r.Machine,r) end
         r.StandPreview=nil r.Booth=nil r.Machine=nil
         self:calm(r)
         if r.Panel then r.Panel.NPCs[r]=nil r.Panel=nil r.Seat=nil r.PanelSeat=nil r.PanelArrived=nil end
@@ -639,24 +641,40 @@ function NPCs:step(r,now,think)
         end
     end
     if r.Machine then
-        if r.Machine.Site.Current~=r.Machine or now>r.ShopUntil or not ctx.machines or not self.nav:allows(r,r.Machine.Site.Part.Position)
-            or (think and #ctx.machines:npcOptions(r.Machine,r)==0) then
+        local m=r.Machine
+        if not ctx.machines or m.Site.Current~=m or not m.Site.Part:IsDescendantOf(workspace)
+            or (m.Native and m.NPCVisitor~=r) then
+            self:releaseShop(r,false)
+        elseif m.Vend and m.Vend.NPC==r then
+            -- Stay at the original cabinet until the package actually falls.
+            self:stop(r) return
+        elseif now>r.ShopUntil or not self.nav:allows(r,ctx.machines:npcGoal(m))
+            or (think and #ctx.machines:npcOptions(m,r)==0) then
             self:releaseShop(r,false)
         else
-            local part=r.Machine.Site.Part
-            if (r.Root.Position-part.Position).Magnitude<=8 and U.isClear(r.Root.Position,part.Position,{r.Model,part}) then
-                ctx.machines:npcBuy(r.Machine,r) self:releaseShop(r,false)
-            elseif self:walk(r,part.Position,part)=="Failed" then self:releaseShop(r,false) end
+            local part=m.Site.Part
+            local goal=ctx.machines:npcGoal(m)
+            if ctx.machines:npcArrived(m,r) then
+                self:stop(r)
+                if m.Native then
+                    local delta=m.Native.Screen.Position-r.Root.Position
+                    local flat=Vector3.new(delta.X,0,delta.Z)
+                    if flat.Magnitude>.1 and not r.Root.Anchored then r.Root.CFrame=CFrame.lookAt(r.Root.Position,r.Root.Position+flat) end
+                end
+                local sold,status=ctx.machines:npcBuy(m,r)
+                if status~="Dispensing" then self:releaseShop(r,false) end
+            elseif self:walk(r,goal,part,m.Native and 1.8 or 2.6)=="Failed" then self:releaseShop(r,false) end
             return
         end
     end
-    if think and now>=r.BuyAt and now>=(r.TryAt or 0)
-        and (not r.Ambient or not ctx.soloCrowd or not ctx.soloCrowd.canShop or ctx.soloCrowd:canShop(r,now)) then
-        r.TryAt=now+c.Booth.Tick
-        if ctx.machines then r.Machine=ctx.machines:findFor(r) end
-        if r.Machine and not self.nav:allows(r,r.Machine.Site.Part.Position) then r.Machine=nil end
+    if think and now>=r.BuyAt and now>=(r.TryAt or 0) and not r.ConventionParticipant then
+        -- Hall wanderers may visit a nearby vending cabinet without consuming
+        -- the den's shopping quota or pulling anyone off an active stand.
+        local canShop=not r.Ambient or not ctx.soloCrowd or not ctx.soloCrowd.canShop or ctx.soloCrowd:canShop(r,now)
+        if canShop then r.TryAt=now+c.Booth.Tick end
+        if ctx.machines then r.Machine=ctx.machines:findFor(r,not canShop) end
         if r.Machine then
-            r.ShopUntil=now+T.TripMinSeconds
+            r.ShopUntil=now+(r.Machine.Native and 35 or T.TripMinSeconds)
             r.Model:SetAttribute("WCE_CrowdGoal","Machine")
             return
         end

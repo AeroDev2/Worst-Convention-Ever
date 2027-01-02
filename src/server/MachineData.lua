@@ -71,6 +71,57 @@ function D.room(c,record,id,n)
     return U.integer(n,1,math.min(c.Machines.MaxStock,SAVE_STOCK)) and D.stock(record)+n<=math.min(spec.Capacity,SAVE_STOCK)
         and (record.Listings[id]~=nil or D.count(record.Listings)<math.min(spec.Listings,SAVE_LINES))
 end
+-- Deterministic fill-to-capacity quote. Existing listings (including sold-out
+-- ones) are the assortment; never substitute a different product or price.
+-- Non-wholesale products may use inventory only, declared in the quote.
+function D.restockPlan(c,record,data,defaults,eligible)
+    local spec=c.Machines.Types[record.Type]
+    local free=math.max(0,math.min(spec.Capacity,SAVE_STOCK)-D.stock(record))
+    local ids={}
+    local existing=D.count(record.Listings)>0
+    if existing then
+        for id in pairs(record.Listings) do table.insert(ids,id) end
+        table.sort(ids)
+    else
+        for _,id in ipairs(defaults or {}) do
+            if #ids>=math.min(spec.Listings,SAVE_LINES) then break end
+            if D.product(c,record,id) and eligible(id) then table.insert(ids,id) end
+        end
+    end
+    local rows={}
+    for _,id in ipairs(ids) do
+        local product=D.product(c,record,id)
+        local line=record.Listings[id]
+        if product and eligible(id) then
+            local supply=product.Wholesale and free or (data.Inventory[id] or 0)
+            if supply>0 then
+                table.insert(rows,{Id=id,Quantity=0,Initial=line and line.Stock or 0,
+                    Price=line and line.Price or product.Suggested,UnitCost=product.Wholesale or 0,Supply=supply})
+            end
+        end
+    end
+    local plan={Quantity=0,Cost=0,FromInventory=0,Lines={}}
+    -- Fill the least-stocked eligible lane first, preserving variety and
+    -- respecting the actual per-machine capacity, not a per-product cap.
+    while free>0 do
+        local best
+        for _,row in ipairs(rows) do
+            if row.Quantity<row.Supply and (not best or row.Initial+row.Quantity<best.Initial+best.Quantity) then best=row end
+        end
+        if not best then break end
+        best.Quantity+=1 free-=1 plan.Quantity+=1 plan.Cost+=best.UnitCost
+        if best.UnitCost==0 then plan.FromInventory+=1 end
+    end
+    local signature={}
+    for _,row in ipairs(rows) do
+        if row.Quantity>0 then
+            table.insert(plan.Lines,row)
+            table.insert(signature,table.concat({row.Id,row.Initial,row.Price,row.UnitCost,row.Quantity},":"))
+        end
+    end
+    plan.Signature=table.concat(signature,"|")
+    return plan
+end
 -- One paid-but-not-yet-collected physical delivery per account. This
 -- reservation is included in the same saved snapshot as debit/owner credit.
 function D.cleanPending(value)

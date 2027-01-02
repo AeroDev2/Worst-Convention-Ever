@@ -129,3 +129,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 - [v1.1.41.1 — Cabinet organization, pending native vending integration](docs/v1.1.41.1.md)
 
 - [v1.1.42 — Restored original physical vending machine](docs/v1.1.42.md)
+
+- [v1.1.43 — Owner vending checkout, walking NPC customers and restock all](docs/v1.1.43.md)

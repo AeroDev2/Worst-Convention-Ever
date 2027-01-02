@@ -2086,6 +2086,13 @@ render=function()
                     end
                 else
                     label(content,"Stock and pricing",35,17,colors.Accent)
+                    if data.Restock then
+                        local q=data.Restock
+                        local title=q.Quantity>0 and ("Restock all • +"..q.Quantity.." • $"..q.Cost) or (data.Stock>=data.Capacity and "Machine fully stocked" or "No restock supply")
+                        if q.FromInventory>0 then title=title.." • "..q.FromInventory.." from inventory" end
+                        button(content,title,function() send("RestockAll") end,not data.Busy and q.Quantity>0 and q.Affordable,true)
+                        if not q.Affordable then label(content,"Not enough cash for a full restock.",30,13,colors.Muted) end
+                    end
                     label(content,"Items in your inventory that fit this machine, plus available wholesale supply.",44,13,colors.Muted)
                     local listed={}
                     for _,v in ipairs(data.Listings) do

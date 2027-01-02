@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.42
+-- Worst Convention Ever | v1.1.43
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.42",
+    Version = "v1.1.43",
     TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36,CustomerCommentChance=.08,CustomerShowSeconds=1.1},
     StartingMoney = 400,
     MaxMoney = 100000000,
@@ -117,7 +117,7 @@ local C = {
     Machines = {
         MaxOwned=4, MaxSites=60, MaxStock=60, MaxListings=9, MaxPrice=500,
         SessionSeconds=90, NPCMode="Simulated", NPCMinSeconds=40, NPCMaxSeconds=75,
-        NPCShopRadius=75, NPCProbability=0.80, PublicRefillSeconds=90,
+        NPCShopRadius=75, MaxNPCVendingVisits=2, NPCProbability=0.80, PublicRefillSeconds=90,
         ClawCooldown=2, ClawAimSeconds=45, MaxActiveClaws=6, BrandMaxBytes=32, BrandCooldown=12,
         Types={
             Vending={Name="Vending machine",Cost=180,Capacity=24,Listings=9,Template="Vending",Brand="bureau"},
