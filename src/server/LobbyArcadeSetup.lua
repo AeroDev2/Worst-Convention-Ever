@@ -467,6 +467,49 @@ local function addSpot(spots,kind,at,size,index,room)
     m.Parent=spots
     return m
 end
+-- Public cabinet organization is independent of the mechanism. Move
+-- already registered art only; never activate, rename, rebuild or relocate
+-- the original unconverted imported machine while its scripts await review.
+function A.organize()
+    assert(RunService:IsStudio() and not RunService:IsRunning(),"Use Studio Edit mode")
+    local canonical=folder(folder(workspace,"WCEMap"),"Machines")
+    local candidates,seen={},{}
+    local function add(o)
+        if o:IsA("Model") and o:IsDescendantOf(workspace) and o.Parent~=canonical and not seen[o]
+            and o:FindFirstChild("Interaction") and (o:GetAttribute("Preset")=="Prizes"
+                or o:GetAttribute("Preset")=="Snacks" or o:GetAttribute("Preset")=="Souvenirs") then
+            seen[o]=true table.insert(candidates,o)
+        end
+    end
+    for _,o in ipairs(Tags:GetTagged("WCE_PublicMachine")) do add(o) end
+    local relocated=U.sceneFolder("Machines")
+    if relocated and relocated~=canonical then
+        for _,o in ipairs(relocated:GetChildren()) do add(o) end
+    end
+    pcall(History.SetWaypoint,History,"Before WCE machine organization")
+    local n=0
+    for _,o in ipairs(candidates) do
+        -- Imported originals may depend on sibling/group paths. Only move
+        -- registered cabinets with no active legacy scripts and no outside weld.
+        local active=false
+        for _,d in ipairs(o:GetDescendants()) do
+            if d:IsA("BaseScript") and d.Enabled then active=true break end
+        end
+        if active or not independent(o) then
+            warn("[WCE Arcade] Kept original hierarchy pending script/connection review: "..o:GetFullName())
+        elseif o.Name=="Convention vending (editable)" and canonical:FindFirstChild(o.Name) then
+            warn("[WCE Arcade] Reserved replacement vending name is occupied: "..o:GetFullName())
+        else
+            o.Parent=canonical
+            Tags:AddTag(o,"WCE_PublicMachine")
+            n+=1
+            print("[WCE Arcade] Organized "..o:GetFullName())
+        end
+    end
+    pcall(History.SetWaypoint,History,"Organize WCE machines")
+    print(string.format("[WCE Arcade] Organized %d existing registered cabinets; no art or mechanisms changed.",n))
+    return n
+end
 function A.install()
     assert(RunService:IsStudio() and not RunService:IsRunning(),"Use Studio Edit mode")
     local room,why=A.room()
@@ -482,17 +525,12 @@ function A.install()
         end
         if #plans==0 then warn("[WCE Arcade] No separate named claw cabinets detected in "..root:GetFullName()) reportTree(root) end
     else warn("[WCE Arcade] Missing Workspace[\""..ROOT.."\"]") end
-    local vending=A.venders()
-    -- The builder requested the existing example, singular. Do not relocate
-    -- other named vending machines throughout the convention.
-    table.sort(vending,function(a,b)
-        local da=(a:GetPivot().Position-room.CFrame.Position).Magnitude
-        local db=(b:GetPivot().Position-room.CFrame.Position).Magnitude
-        if da~=db then return da<db end
-        return a:GetFullName()<b:GetFullName()
-    end)
-    if vending[1] then table.insert(plans,{Art=vending[1],Kind="Vending"})
-    else warn("[WCE Arcade] No original vending cabinet with a recognizable name found. Existing spill prop left alone.") end
+    -- Do not automatically adopt/disable a working vending asset. The
+    -- actual original code needs a dedicated, reviewed native-button adapter.
+    -- Already installed vending cabinets remain exactly as saved.
+    if #A.venders()>0 then
+        warn("[WCE Arcade] Original vending machine kept unchanged pending native-script integration.")
+    end
     if #plans==0 then warn("[WCE Arcade] No existing recognizable machines. Nothing changed.") return 0,0 end
     pcall(History.SetWaypoint,History,"Before WCE lobby arcade setup")
     local reserved=doorReservations(room)

@@ -1,4 +1,4 @@
--- Worst Convention Ever | owned and public vending & claw machines | v1.1.41
+-- Worst Convention Ever | owned and public vending & claw machines | v1.1.41.1
 local HttpService=game:GetService("HttpService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local ServerStorage=game:GetService("ServerStorage")
@@ -798,4 +798,4 @@ function Machines:remove(p)
     end
 end
 return Machines
--- Worst Convention Ever v1.1.41
+-- Worst Convention Ever v1.1.41.1

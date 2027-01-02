@@ -4047,4 +4047,69 @@ assert 'art:Destroy()' in deploy and 'No money spent.' in deploy
 assert 'function W.hotelArcade()' in (ROOT/"src/server/WorldSetup.lua").read_text()
 assert 'LobbyArcadeSetup' not in (ROOT/"src/server/Main.server.lua").read_text()
 print("PASS: exact path, detached preflight, original template backup, preserved hierarchy, tag discovery, and validated pre-debit installation; no startup relocation")
+
+# Folder-only organization: preserve the model instance and disabled scripts;
+# do not relocate art that still has active legacy logic or external joints.
+load(r'''
+local function object(name,class,parent)
+    local o={Name=name,ClassName=class,Parent=parent,children={},attrs={}}
+    if parent then table.insert(parent.children,o) end
+    function o:IsA(c) return self.ClassName==c or c=="BaseScript" and self.ClassName=="Script" end
+    function o:FindFirstChild(n) for _,x in ipairs(self.children) do if x.Parent==self and x.Name==n then return x end end end
+    function o:GetChildren() return self.children end
+    function o:GetDescendants()
+        local t={}
+        local function walk(a)
+            for _,x in ipairs(a.children) do if x.Parent==a then table.insert(t,x) walk(x) end end
+        end
+        walk(self)
+        return t
+    end
+    function o:IsDescendantOf(a)
+        local p=self.Parent
+        while p do if p==a then return true end p=p.Parent end
+        return false
+    end
+    function o:GetAttribute(n) return self.attrs[n] end
+    function o:GetFullName() return self.Name end
+    function o:GetConnectedParts() return self.connections or {} end
+    return o
+end
+workspace=object("Workspace","Workspace")
+local map=object("WCEMap","Folder",workspace)
+local canonical=object("Machines","Folder",map)
+local outside=object("HQ1's claw machines","Folder",workspace)
+local function cabinet(name,parent)
+    local m=object(name,"Model",parent)
+    m.attrs.Preset="Prizes"
+    object("Interaction","BasePart",m)
+    return m
+end
+local first=cabinet("Claw",outside)
+local second=cabinet("Claw",outside)
+local legacy=cabinet("Legacy",outside)
+local active=object("Script","Script",legacy) active.Enabled=true
+local attached=cabinet("Attached",outside)
+attached:FindFirstChild("Interaction").connections={object("Wall","BasePart",workspace)}
+local existing=cabinet("Already there",canonical)
+local unknown=object("Unregistered", "Model",outside)
+local tagged={first,first,second,legacy,attached,existing,unknown}
+local svc={
+    RunService={IsStudio=function()return true end,IsRunning=function()return false end},
+    ServerStorage={},
+    CollectionService={GetTagged=function()return tagged end,AddTag=function()end},
+    ChangeHistoryService={SetWaypoint=function()end}
+}
+game={GetService=function(_,k)return svc[k]end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k) if k=="Util" then return {sceneFolder=function() return outside end} end return {} end
+warn=function()end
+local A=''' + module("LobbyArcadeSetup") + r'''
+assert(A.organize()==2)
+assert(first.Parent==canonical and second.Parent==canonical)
+assert(legacy.Parent==outside and active.Enabled)
+assert(attached.Parent==outside and unknown.Parent==outside)
+assert(existing.Parent==canonical and A.organize()==0)
+print("PASS: cabinet folder organization is idempotent; duplicate names preserved; connected/unreviewed mechanisms and unregistered art left alone")
+''')
 lib.lua_close(st)

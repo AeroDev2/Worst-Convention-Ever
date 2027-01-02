@@ -58,3 +58,16 @@ Test whether the action remains compelling without sound or reward feedback.
 Do not inflate rewards or add logistics to substitute for satisfying actions.
 Keep presentation opt-out, local and bounded; no additional startup workload
 or unnecessary input delays. Extend the design rules as the user provides them.
+
+## Builder-supplied functional assets
+
+When the builder supplies an already working model or interaction, inspect the
+real asset hierarchy and original Script/LocalScript/ModuleScript source before
+changing how it works. Extend its existing physical controls, animation,
+mechanism and delivery/collection behavior instead of replacing them with a
+generic WCE GUI, placeholder geometry or substitute mechanism. Preserve a
+recoverable copy. Connect payment, ownership and inventory on the authoritative
+server, with equivalent touch/controller access. Only replace a working
+mechanism at the builder's explicit request. If the actual source/art is not
+available, request the export rather than guessing part names or rewriting
+unknown scripts. Do not enable unreviewed imported scripts as purchase handlers.

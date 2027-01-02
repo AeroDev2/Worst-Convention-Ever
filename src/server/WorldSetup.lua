@@ -285,6 +285,10 @@ function W.hotelArcade()
     assertEdit()
     return require(script.Parent.LobbyArcadeSetup).install()
 end
+function W.organizeMachines()
+    assertEdit()
+    return require(script.Parent.LobbyArcadeSetup).organize()
+end
 function W.hotelArcadeReport()
     assertEdit()
     return require(script.Parent.LobbyArcadeSetup).report()
