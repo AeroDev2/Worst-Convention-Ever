@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.39
+-- Worst Convention Ever | v1.1.40
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.39",
+    Version = "v1.1.40",
     TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36,CustomerCommentChance=.08,CustomerShowSeconds=1.1},
     StartingMoney = 400,
     MaxMoney = 100000000,
@@ -15,6 +15,10 @@ local C = {
     Startup={StudioProbeTimeout=8,JoinTimeout=55,ReadyRetry=2},
     -- Journal-backed trading: enable in a private published test place first.
     AllowPersistentPeerSales = false,
+    -- Machine-only live checkout can be enabled independently after a two-player
+    -- private published test verifies the existing durable transaction journal.
+    -- Studio test profiles / session-only games already support it.
+    AllowPersistentMachineSales = false,
     TradeJournalName = "WorstConventionEver_Trades_v1",
     TradeDecisionSeconds = 75,
     TradeMaxLines = 5,
@@ -114,8 +118,7 @@ local C = {
         MaxOwned=4, MaxSites=60, MaxStock=60, MaxListings=8, MaxPrice=500,
         SessionSeconds=90, NPCMode="Simulated", NPCMinSeconds=40, NPCMaxSeconds=75,
         NPCShopRadius=75, NPCProbability=0.80, PublicRefillSeconds=90,
-        ClawPeriod=3.8, ClawWidth=0.24, ClawGrace=0.035, ClawStageSeconds=9,
-        ClawMinSeconds=0.55, ClawCooldown=3, BrandMaxBytes=32, BrandCooldown=12,
+        ClawCooldown=2, ClawAimSeconds=45, MaxActiveClaws=6, BrandMaxBytes=32, BrandCooldown=12,
         Types={
             Vending={Name="Vending machine",Cost=180,Capacity=24,Listings=5,Template="Vending",Brand="bureau"},
             Claw={Name="Claw machine",Cost=260,Capacity=16,Listings=4,Template="Claw",Brand="grabbag"},

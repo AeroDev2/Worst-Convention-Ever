@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.39
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.40
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.39 | config="..tostring(config.Version))
-if config.Version~="v1.1.39" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.40 | config="..tostring(config.Version))
+if config.Version~="v1.1.40" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -42,7 +42,7 @@ local timerLabel
 local jobTimer,jobFill,jobGate,jobTimingLabel
 local jobLastSent=-math.huge
 local machineTab="Stock"
-local machineChoice,machinePending,clawMarker,clawTimer
+local machineChoice,machinePending,clawTimer
 local boothPrices={}
 local bulkQuantity=5
 local boothEditing
@@ -450,6 +450,11 @@ local function closePanel()
         return
     end
     leaveJob() leaveMachine()
+    if current=="Machine" then
+        view.ClawHold=nil view.ClawMove=nil
+        local gs=game:GetService("GuiService")
+        if gs.SelectedObject and gs.SelectedObject:IsDescendantOf(panel) then gs.SelectedObject=nil end
+    end
     current=nil panelData=nil panel.Visible=false
     playerGui:SetAttribute("WCE_MapOpen",false)
     playerGui:SetAttribute("WCE_ConventionCalendarOpen",false)
@@ -498,6 +503,15 @@ local function fitPanel()
         panel.Size=UDim2.fromScale(.94,.94)
         panelLimit.MaxSize=gui.AbsoluteSize.Y>=700 and Vector2.new(650,620) or Vector2.new(510,520)
         panel.BackgroundTransparency=0
+    elseif current=="Machine" and panelData and panelData.Attempt then
+        if gui.AbsoluteSize.X>=730 then
+            panel.AnchorPoint=Vector2.new(1,.5) panel.Position=UDim2.new(1,-12,.54,0)
+            panel.Size=UDim2.new(0,280,0,305) panelLimit.MaxSize=Vector2.new(280,305)
+        else
+            panel.AnchorPoint=Vector2.new(.5,1) panel.Position=UDim2.new(.5,0,1,-90)
+            panel.Size=UDim2.new(.86,0,.48,0) panelLimit.MaxSize=Vector2.new(380,265)
+        end
+        panel.BackgroundTransparency=.08
     elseif current=="Booth" then
         if gui.AbsoluteSize.X>=730 then
             panel.AnchorPoint=Vector2.new(1,.5) panel.Position=UDim2.new(1,-12,.53,0)
@@ -519,7 +533,9 @@ local function open(kind,data)
     close.Text="×"
     if placement and stopPlacement then stopPlacement(false) end
     if current=="Job" and (kind~="Job" or not panelData or panelData.Shift~=data.Shift) then leaveJob() end
-    if current=="Machine" and kind~="Machine" then leaveMachine() end
+    if current=="Machine" and kind~="Machine" then
+        leaveMachine() view.ClawHold=nil view.ClawMove=nil
+    end
     if kind=="Machine" then machineTab="Stock" machineChoice=nil machinePending=nil end
     if kind=="Mirror" and current~="Mirror" then mirrorAngle=0 end
     if current=="Inventory" and kind~="Inventory" and playerGui:GetAttribute("WCE_InventoryOpen") then playerGui:SetAttribute("WCE_InventoryOpen",false) end
@@ -1912,7 +1928,8 @@ render=function()
         end
     elseif current=="Machine" then
         header.Text=data.Name
-        clawMarker=nil clawTimer=nil
+        clawTimer=nil view.ClawStatus=nil view.ClawMove=nil view.ClawHold=nil view.ClawDirections={}
+        fitPanel()
         local function send(action,fields)
             if current~="Machine" or panelData~=data or machinePending==data.Session then return end
             machinePending=data.Session
@@ -1935,8 +1952,8 @@ render=function()
             end
             label(content,"Buy a new machine",38,18,colors.Accent)
             for _,m in ipairs(data.Types) do
-                button(content,m.Name.." • $"..m.Cost,function() send("BuyMachine",{Kind=m.Id,Price=m.Cost}) end,
-                    state.Money>=m.Cost and data.OwnedCount<data.MaxOwned,true)
+                button(content,m.Name.." • $"..m.Cost..(m.Ready and "" or " • not configured"),function() send("BuyMachine",{Kind=m.Id,Price=m.Cost}) end,
+                    m.Ready and state.Money>=m.Cost and data.OwnedCount<data.MaxOwned,true)
             end
             label(content,"Machine ownership, design and stock are saved. Start with an empty machine, then restock and set prices.",62,15,colors.Muted)
         elseif not data.Available then
@@ -1944,20 +1961,53 @@ render=function()
             button(content,"Refresh",function() send("Refresh") end)
         elseif data.Attempt then
             local a=data.Attempt
-            label(content,(a.Axis==1 and "1 / 2 · Align left to right" or "2 / 2 · Align front to back"),40,17,colors.Accent)
-            clawTimer=label(content,"",28,16,colors.Muted)
-            local meter=make("Frame",content,{Size=UDim2.new(1,0,0,54),BackgroundColor3=colors.Surface,ClipsDescendants=true})
-            corner(meter)
-            make("Frame",meter,{Position=UDim2.fromScale(a.Target-a.Width/2,0),Size=UDim2.fromScale(a.Width,1),
-                BackgroundColor3=colors.Green,BorderSizePixel=0})
-            clawMarker=make("Frame",meter,{AnchorPoint=Vector2.new(0.5,0),Position=UDim2.fromScale(0,0),Size=UDim2.new(0,7,1,0),
-                BackgroundColor3=colors.Ink,BorderSizePixel=0,ZIndex=2})
-            button(content,"Lock claw position",function()
-                if workspace:GetServerTimeNow()>=a.Start+config.Machines.ClawMinSeconds then send("Lock",{Attempt=a.Id,Axis=a.Axis}) end
-            end,true,true)
-            label(content,a.Item.." • $"..a.Price.." on successful grab only",45,16,colors.Green)
-            label(content,"Tap when the indicator enters the green target. Misses are free.",56,15,colors.Muted)
-            button(content,"Cancel attempt",function() send("CancelClaw") end)
+            header.Text="Claw controls"
+            clawTimer=label(content,"",23,13,colors.Muted)
+            view.ClawStatus=label(content,a.Status or "Aim at a prize",38,15,colors.Accent)
+            if a.Phase=="Aim" then
+                local function move(x,z)
+                    if current~="Machine" or panelData~=data or machinePending==data.Session then return end
+                    if os.clock()-(view.ClawMoveAt or 0)<.21 then return end
+                    view.ClawMoveAt=os.clock()
+                    remote:FireServer("MachineAction",{Session=data.Session,Action="MoveClaw",Attempt=a.Id,X=x,Z=z})
+                end
+                view.ClawMove=move
+                local controls=make("Frame",content,{Size=UDim2.new(1,0,0,48),BackgroundTransparency=1})
+                make("UIGridLayout",controls,{CellSize=UDim2.new(.25,-4,1,0),CellPadding=UDim2.fromOffset(5,0),FillDirectionMaxCells=4})
+                local function direction(text,x,z)
+                    local b=button(controls,text,nil)
+                    local rec={X=x,Z=z,Button=b}
+                    view.ClawDirections[b]=rec
+                    b.InputBegan:Connect(function(input)
+                        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+                            view.ClawHold={Input=input,Direction=rec,At=os.clock()+.28}
+                        end
+                    end)
+                    b.Activated:Connect(function()
+                        if current~="Machine" or panelData~=data then return end
+                        if not rec.Repeated then move(x,z) end
+                        rec.Repeated=false
+                    end)
+                    return b
+                end
+                local first=direction("←",-1,0)
+                direction("↑",0,1)
+                direction("↓",0,-1)
+                direction("→",1,0)
+                if UIS.PreferredInput==Enum.PreferredInput.Gamepad then
+                    task.defer(function()
+                        if current=="Machine" and panelData==data and first.Parent then game:GetService("GuiService").SelectedObject=first end
+                    end)
+                end
+                button(content,"Drop claw",function() send("DropClaw",{Attempt=a.Id}) end,true,true)
+                if UIS.PreferredInput==Enum.PreferredInput.KeyboardAndMouse then
+                    label(content,"Arrow keys also move the claw.",22,12,colors.Muted)
+                end
+                label(content,"Only pay if the prize reaches the chute.",28,13,colors.Muted)
+            else
+                label(content,a.Phase=="Checkout" and "Completing checkout…" or "Watch the claw grab and deliver your prize.",46,15,colors.Ink)
+            end
+
         elseif data.Owns then
             label(content,data.Stock.."/"..data.Capacity.." stock • "..data.Sold.." sold • $"..data.Revenue.." lifetime revenue",48,16,colors.Green)
             if data.Busy then label(content,"A customer is using this machine. Refresh when finished.",55,15,colors.Muted) end
@@ -1975,6 +2025,7 @@ render=function()
                 local brand=""
                 field("",function(v) brand=v end)
                 button(content,"Apply custom name",function() send("CustomBrand",{Value=brand}) end,not data.Busy)
+                if data.HasColorAreas then
                 label(content,"Machine colors",36,17,colors.Accent)
                 for id,scheme in pairs(config.Machines.Palettes) do
                     local b=button(content,scheme.Name..(data.Palette==id and " • Selected" or ""),function() send("Palette",{Value=id}) end,not data.Busy)
@@ -1987,6 +2038,7 @@ render=function()
                 label(content,"Body color",25,14) field("#"..main,function(v) main=v end)
                 label(content,"Accent color",25,14) field("#"..accent,function(v) accent=v end)
                 button(content,"Apply custom colors",function() send("CustomColors",{Main=main,Accent=accent}) end,not data.Busy)
+                end
                 label(content,"Approved logo designs",36,17,colors.Accent)
                 for id,logo in pairs(config.Machines.Logos) do
                     button(content,logo.Name..(data.Logo==id and " • Selected" or ""),function() send("Logo",{Value=id}) end,not data.Busy)
@@ -2034,6 +2086,7 @@ render=function()
                     end
                 else
                     label(content,"Stock and pricing",35,17,colors.Accent)
+                    label(content,"Items in your inventory that fit this machine, plus available wholesale supply.",44,13,colors.Muted)
                     local listed={}
                     for _,v in ipairs(data.Listings) do
                         listed[v.Id]=true
@@ -2049,19 +2102,41 @@ render=function()
             button(content,"Refresh machine",function() send("Refresh") end)
         else
             label(content,data.Owner and ("Operated by "..data.Owner) or "Convention-operated machine",36,15,colors.Muted)
-            if data.Type=="Claw" then label(content,"Choose a prize. Align the claw on two axes; pay only if you successfully grab it.",62,15) end
+            if data.Type=="Claw" then
+                label(content,data.ClawReady and ("Move the claw over a prize. Misses are free."..((data.VisiblePrizes or 0)>0 and " "..data.VisiblePrizes.." on display." or "")) or "Claw mechanism not installed.",48,15)
+                local canPlay=false
+                for _,line in ipairs(data.Listings) do
+                    if line.Valid and line.Stock>0 and state.Money>=line.Price and (state.Inventory[line.Id] or 0)<config.MaxItemCount then canPlay=true break end
+                end
+                button(content,"Play claw machine",function() send("StartClaw") end,
+                    canPlay and data.ClawReady and (data.VisiblePrizes or 0)>0 and not data.Busy and not data.PeerBusy and (not data.Owner or data.PeerEnabled),true)
+            end
             if data.Owner and not data.PeerEnabled then label(content,"Player-machine checkout disabled or unavailable for your account.",54,15,colors.Muted) end
             if data.Busy then label(content,"Another customer is currently using this machine.",42,15,colors.Muted) end
             if data.PeerBusy then label(content,"The owner or customer is working or hosting a panel. Refresh shortly.",48,15,colors.Muted) end
             if #data.Listings==0 then label(content,"No products stocked yet.",42,15,colors.Muted) end
             for _,line in ipairs(data.Listings) do
                 local text=line.Name.." • $"..line.Price..(line.Stock>0 and " • "..line.Stock.." left" or " • SOLD OUT")
-                if data.Type=="Claw" and line.Stock>0 then text="Grab "..text end
-                button(content,text,function() send(data.Type=="Claw" and "StartClaw" or "Purchase",{Id=line.Id,Price=line.Price}) end,
-                    not data.Busy and not data.PeerBusy and line.Valid and line.Stock>0 and state.Money>=line.Price and (not data.Owner or data.PeerEnabled)
-                    and (state.Inventory[line.Id] or 0)<config.MaxItemCount,true)
+                if not line.Valid then text=text.." • Unavailable" end
+                if data.Type=="Claw" then label(content,text,35,14,line.Valid and colors.Ink or colors.Muted)
+                else
+                    button(content,text,function() send("Purchase",{Id=line.Id,Price=line.Price}) end,
+                        not data.Busy and not data.PeerBusy and line.Valid and line.Stock>0 and state.Money>=line.Price and (not data.Owner or data.PeerEnabled)
+                        and (state.Inventory[line.Id] or 0)<config.MaxItemCount,true)
+                end
             end
             button(content,"Refresh stock",function() send("Refresh") end)
+        end
+        if UIS.PreferredInput==Enum.PreferredInput.Gamepad and not data.Attempt then
+            task.defer(function()
+                if current~="Machine" or panelData~=data then return end
+                local gs=game:GetService("GuiService")
+                if gs.SelectedObject and gs.SelectedObject:IsDescendantOf(panel) and gs.SelectedObject.Visible then return end
+                for _,obj in ipairs(content:GetDescendants()) do
+                    if obj:IsA("GuiButton") and obj.Active and obj.Selectable and obj.Visible then gs.SelectedObject=obj return end
+                end
+                gs.SelectedObject=close
+            end)
         end
     elseif current=="Job" then
         header.Text=data.Name
@@ -2629,6 +2704,11 @@ remote.OnClientEvent:Connect(function(kind,data)
     elseif kind=="Announcement" then announce(data)
     elseif kind=="ElevatorUpdate" then
         if current=="Elevator" and panelData.Token==data.Token then panelData=data render() end
+    elseif kind=="ClawStatus" then
+        if current=="Machine" and panelData and panelData.Attempt and panelData.Attempt.Id==data.Attempt then
+            panelData.Attempt.Status=data.Text
+            if view.ClawStatus and view.ClawStatus.Parent then view.ClawStatus.Text=data.Text end
+        end
     elseif kind=="MachineUpdate" then
         if current=="Machine" and panelData.Session==data.Previous then
             if panelData.Vacant~=data.Vacant or data.Attempt or panelData.Attempt then content.CanvasPosition=Vector2.zero end
@@ -2788,19 +2868,62 @@ RunService.RenderStepped:Connect(function()
         jobGate.TextColor3=ready and colors.Ink or colors.Muted
     end
 end)
+-- Active-only repeat; touch and gamepad use the same four directional buttons.
+do
+    local cas=game:GetService("ContextActionService")
+    local gs=game:GetService("GuiService")
+    cas:BindActionAtPriority("WCE_ClawBack",function(_,inputState)
+        if current~="Machine" or gs.MenuIsOpen or UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+        if inputState==Enum.UserInputState.Begin then closePanel() end
+        return Enum.ContextActionResult.Sink
+    end,false,Enum.ContextActionPriority.High.Value+110,Enum.KeyCode.ButtonB)
+    cas:BindActionAtPriority("WCE_ClawArrowKeys",function()
+        if current=="Machine" and panelData and panelData.Attempt and panelData.Attempt.Phase=="Aim"
+            and not gs.MenuIsOpen and not UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Sink end
+        return Enum.ContextActionResult.Pass
+    end,false,Enum.ContextActionPriority.High.Value+110,Enum.KeyCode.Left,Enum.KeyCode.Right,Enum.KeyCode.Up,Enum.KeyCode.Down)
+    UIS.InputBegan:Connect(function(input)
+        if current~="Machine" or not view.ClawMove or input.KeyCode~=Enum.KeyCode.ButtonA then return end
+        local dir=view.ClawDirections and view.ClawDirections[gs.SelectedObject]
+        if dir then view.ClawHold={Input=input,Direction=dir,At=os.clock()+.28} end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        local hold=view.ClawHold
+        if hold and hold.Input==input then
+            view.ClawHold=nil
+            -- If a held press was released outside, don't suppress the next tap.
+            task.delay(.08,function() hold.Direction.Repeated=false end)
+        end
+    end)
+    UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+        view.ClawHold=nil
+        if current=="Machine" and panelData and UIS.PreferredInput==Enum.PreferredInput.Gamepad then
+            local b
+            for _,obj in ipairs(content:GetDescendants()) do
+                if obj:IsA("GuiButton") and obj.Active and obj.Selectable and obj.Visible then b=obj break end
+            end
+            gs.SelectedObject=b or close
+        end
+    end)
+    player.CharacterRemoving:Connect(function() if current=="Machine" then closePanel() end end)
+end
 RunService.RenderStepped:Connect(function()
-    if current~="Machine" or not panelData or not panelData.Attempt or not clawMarker or not clawMarker.Parent then return end
+    if current~="Machine" or not panelData or not panelData.Attempt then return end
     local a=panelData.Attempt
-    local t=workspace:GetServerTimeNow()
-    local phase=((math.max(0,t-a.Start)%a.Period)/a.Period)*2
-    local position=phase<=1 and phase or 2-phase
-    clawMarker.Position=UDim2.fromScale(position,0)
     if clawTimer and clawTimer.Parent then
-        local left=math.max(0,math.ceil(a.Deadline-t))
-        local hit=math.abs(position-a.Target)<=a.Width/2
-        clawTimer.Text=(hit and "NOW! " or "Aim… ")..left.."s"
-        clawTimer.TextColor3=hit and colors.Green or colors.Muted
+        clawTimer.Text=a.Phase=="Aim" and ("Aim • "..math.max(0,math.ceil(a.Deadline-workspace:GetServerTimeNow())).."s") or "Delivery"
     end
+    if a.Phase~="Aim" or not view.ClawMove or UIS:GetFocusedTextBox() or game:GetService("GuiService").MenuIsOpen then return end
+    local hold=view.ClawHold
+    if hold and hold.Direction.Button.Parent and os.clock()>=hold.At then
+        hold.Direction.Repeated=true
+        view.ClawMove(hold.Direction.X,hold.Direction.Z)
+        hold.At=os.clock()+.23
+    end
+    if UIS:IsKeyDown(Enum.KeyCode.Left) then view.ClawMove(-1,0)
+    elseif UIS:IsKeyDown(Enum.KeyCode.Right) then view.ClawMove(1,0)
+    elseif UIS:IsKeyDown(Enum.KeyCode.Up) then view.ClawMove(0,1)
+    elseif UIS:IsKeyDown(Enum.KeyCode.Down) then view.ClawMove(0,-1) end
 end)
 playerGui:SetAttribute("WCE_HUDConnected",true)
 account:bind(applyAccount)

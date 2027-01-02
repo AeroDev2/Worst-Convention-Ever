@@ -200,6 +200,14 @@
           "$path": "src/server/MachineData.lua",
           "$ignoreUnknownInstances": true
         },
+        "MachineMechanics": {
+          "$path": "src/server/MachineMechanics.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "MachineSetup": {
+          "$path": "src/server/MachineSetup.lua",
+          "$ignoreUnknownInstances": true
+        },
         "Machines": {
           "$path": "src/server/Machines.lua",
           "$ignoreUnknownInstances": true

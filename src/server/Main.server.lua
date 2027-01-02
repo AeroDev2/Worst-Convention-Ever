@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.39
+-- Worst Convention Ever | bootstrap v1.1.40
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.39 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.39" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.40 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.40" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -724,7 +724,11 @@ local recoveryOK,recoveryErr=pcall(MerchantArt.repairStudio,ctx,function(key)
     if (key=="TerribleHat" or key=="Wizard" or key=="Knight") and ctx.miniEvents and ctx.miniEvents.mobiles then
         ctx.miniEvents.mobiles:refreshCache()
     end
-    if key=="SuspiciousSoda" and ctx.machines then ctx.machines:assetRecovered("suspicious_soda") end
+    if ctx.machines then
+        for id,item in pairs(Config.Items) do
+            if item.Template==key then ctx.machines:assetRecovered(id) end
+        end
+    end
     for _,p in ipairs(Players:GetPlayers()) do
         if ctx.profiles:get(p) then pcall(ctx.state,ctx,p) end
     end

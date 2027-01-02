@@ -54,9 +54,17 @@ end
 function D.product(c,record,id)
     if not U.str(id) then return nil end
     local product=c.Machines.Products[id]
-    if type(product)=="table" and product[record.Type]==true and c.Items[id] and not (c.Items[id].EarlyReward or c.Items[id].AttendanceReward or c.Items[id].AvatarReplica)
+    local item=c.Items[id]
+    if not item or item.EarlyReward or item.AttendanceReward or item.AvatarReplica then return nil end
+    if type(product)=="table" and product[record.Type]==true
         and U.integer(product.Suggested,1,c.Machines.MaxPrice) and U.integer(product.Demand,1,c.Machines.MaxPrice)
         and (product.Wholesale==nil or U.integer(product.Wholesale,1,c.Machines.MaxPrice)) then return product end
+    -- Catalog merchandise already owned by the player; actual art/fit and
+    -- selling permits are checked by Machines, not trusted from the client.
+    if item.Template and (record.Type=="Vending" or record.Type=="Claw") then
+        local price=item.ShopPrice or item.SellPrice
+        if U.integer(price,1,c.Machines.MaxPrice) then return {Suggested=price,Demand=math.min(c.Machines.MaxPrice,math.ceil(price*1.3))} end
+    end
 end
 function D.room(c,record,id,n)
     local spec=c.Machines.Types[record.Type]
@@ -67,17 +75,5 @@ function D.stats(c,record,price)
     record.Sold=math.min(c.MaxMoney,record.Sold+1)
     record.Revenue=math.min(c.MaxMoney,record.Revenue+price)
 end
--- A triangle wave from 0 to 1 and back. Client draws the identical
--- sweep, but only the server's receipt time is used to score a grab.
-function D.sweep(t,start,period)
-    local phase=((math.max(0,t-start)%period)/period)*2
-    return phase<=1 and phase or 2-phase
-end
-function D.hit(c,attempt,t)
-    local cfg=c.Machines
-    local elapsed=t-attempt.Start
-    return elapsed>=cfg.ClawMinSeconds and elapsed<=cfg.ClawStageSeconds
-        and math.abs(D.sweep(t,attempt.Start,cfg.ClawPeriod)-attempt.Target)<=cfg.ClawWidth/2+cfg.ClawGrace
-end
 return D
--- Worst Convention Ever v0.10.0
+-- Worst Convention Ever v1.1.40

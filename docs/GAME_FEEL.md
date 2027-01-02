@@ -35,3 +35,6 @@ and existing workflows. Make cosmetic effects bounded, removable and optional.
 projectile/attack feedback, and a hitmarker only on health loss. Floor money
 has a nearby motion cue, confirmed pickup motion, and its existing wallet
 receipt. Test both with music muted and avoid payout or spawn-rate changes.
+
+### Arcade commerce (v1.1.40)
+The physical prize position and player-controlled carriage provide anticipation; jaw closure, lift, return and gravity delivery are the action; the receipt resolves only after chute entry and authoritative settlement. Misses resolve with clear feedback, not a hidden random fee. Vending reuses the existing button press and payment feedback plus a physical dispense. Limit active mechanisms and preserve all authored map artwork.

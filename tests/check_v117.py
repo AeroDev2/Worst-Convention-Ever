@@ -3833,4 +3833,122 @@ assert collect.index("drops[id] = nil")<collect.index("data.Money += drop.Value"
 assert '"MoneyCollected"' not in cash_source[:cash_source.index("function Commerce:collect(player")]
 assert 'elseif kind=="MoneyCollected" then view.CashFeel:collect(data)' in (ROOT/"src/client/WCE_Client.client.lua").read_text()
 print("PASS: authored crosshair/hitmarker/touch hold UI, paired charge input/cancellation, and successful-only floor collection feedback routing")
+# v1.1.40: real machine rules and guarded economy (no Roblox physics emulator).
+load(r'''
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+local U={}
+function U.str(v)return type(v)=="string" and #v>0 and #v<=80 end
+function U.integer(v,a,b)return type(v)=="number" and v==v and v>=a and v<=b and v%1==0 end
+function U.canInteract()return true end
+function U.warn()end
+local t=100
+workspace={GetServerTimeNow=function()return t end}
+local guid=0
+game={GetService=function(_,k)
+    return k=="HttpService" and {GenerateGUID=function()guid=guid+1 return tostring(guid)end} or {}
+end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)if k=="Util" then return U end return {} end
+local D='''+module("MachineData")+r'''
+local M='''+module("MachineMechanics")+r'''
+local function vec(x,y,z)
+    local v={X=x,Y=y,Z=z}
+    function v:Lerp(b,f)return vec(x+(b.X-x)*f,y+(b.Y-y)*f,z+(b.Z-z)*f)end
+    return v
+end
+Vector2={new=function(x,y)return {Magnitude=math.sqrt(x*x+y*y)}end}
+assert(M.crossesChute(vec(.4,3,.1),vec(.4,-4,.1),vec(2,.2,2)))
+assert(not M.crossesChute(vec(2,3,0),vec(2,-4,0),vec(2,.2,2)))
+assert(not M.crossesChute(vec(0,-1,0),vec(0,1,0),vec(2,.2,2)))
+assert(not M.crossesChute(vec(0,1,0),vec(0,.5,0),vec(2,.2,2)))
+local x,z=M.nudge(0,0,1,0,vec(5,1,7))
+assert(math.abs(x-.088)<1e-9 and z==0)
+for i=1,100 do x,z=M.nudge(x,z,1,1,vec(5,1,7)) end
+assert(x==.88 and z==.88)
+local u={Art={Parent=true},Center=vec(0,1,0),Size=vec(.6,1,.6),Id="duck"}
+assert(M.nearest({u},vec(.1,5,.1))==u)
+assert(M.nearest({u},vec(.8,5,0))==nil)
+u.Art.Parent=nil assert(M.nearest({u},vec(0,5,0))==nil) u.Art.Parent=true
+
+local c={MaxItemCount=100,MaxMoney=10000,Items={duck={Name="Duck",Template="Duck",ShopPrice=20},
+    forbidden={Template="Reward",ShopPrice=20,EarlyReward=true},replica={Template="UGC",ShopPrice=10,AvatarReplica=true}},
+    Machines={MaxPrice=500,MaxStock=60,MaxOwned=4,MaxListings=8,ClawCooldown=2,
+    Types={Vending={Brand="a",Capacity=24,Listings=5},Claw={Brand="a",Capacity=16,Listings=4}},
+    Products={},Brands={a="Test"},Palettes={cherry={}},Logos={none={}},BrandMaxBytes=32}}
+local rec=D.make(c,"Claw")
+assert(D.product(c,rec,"duck").Suggested==20 and D.product(c,rec,"duck").Wholesale==nil)
+assert(not D.product(c,rec,"forbidden") and not D.product(c,rec,"replica"))
+assert(D.room(c,rec,"duck",16) and not D.room(c,rec,"duck",17))
+local buyer,seller={Character={}},{Character={}}
+local dB={Money=100,Inventory={}}
+local dS={Money=100,Inventory={duck=4},Machines={a=rec}}
+local profiles={data={[buyer]=dB,[seller]=dS}}
+function profiles:get(p)return self.data[p]end
+function profiles:peerAllowed(scope)return scope=="Machine" end
+local function copy(x)
+    if type(x)~="table" then return x end
+    local y={} for k,v in pairs(x)do y[k]=copy(v)end return y
+end
+function profiles:clean(x)return copy(x)end
+function profiles:transaction(a,b,aa,bb,scope)
+    assert(scope=="Machine")
+    self.data[a]=aa self.data[b]=bb
+    return true
+end
+local notices,receipts=0,0
+require=function(k)
+    if k=="Util" then return U elseif k=="MachineData" then return D elseif k=="MachineMechanics" then return M
+    elseif k=="AchievementData" then return {add=function()end}
+    elseif k=="TransactionFeel" then return {receipt=function()receipts=receipts+1 end} end return {}
+end
+local Machines='''+module("Machines")+r'''
+local ctx={config=c,profiles=profiles,permits={canSell=function(_,_,id)return id=="duck" end},
+    state=function()end,notice=function()notices=notices+1 end}
+local obj=setmetatable({ctx=ctx,cfg=c.Machines,attempts={},sessions={},clawAt={}},Machines)
+function obj:productReady(_,id)return id=="duck"end
+function obj:visual()end
+function obj:saleVisual()end
+function obj:clawStatus()end
+function obj:show()end
+local site={Generation=1,Part={Parent=true}}
+local mach={Site=site,Owner=seller,Id="a",Rig={Bay={Size=vec(5,1,5)}}}
+site.Current=mach
+assert(obj:stock(seller,mach,"duck",4,"Inventory"))
+assert(dS.Inventory.duck==nil and rec.Listings.duck.Stock==4)
+assert(not obj:stock(seller,mach,"duck",1,"Inventory"))
+assert(not obj:stock(buyer,mach,"duck",1,"Withdraw"))
+assert(obj:stock(seller,mach,"duck",1,"Withdraw") and dS.Inventory.duck==1 and rec.Listings.duck.Stock==3)
+local a={Player=buyer,Machine=mach,Id="a1",Phase="Aim",X=0,Z=0,LastMove=0,Character=buyer.Character}
+obj.attempts[buyer]=a mach.Attempt=a
+obj:moveClaw(buyer,mach,{Attempt="bad",X=1,Z=0}) assert(a.X==0)
+obj:moveClaw(buyer,mach,{Attempt="a1",X=1,Z=1}) assert(a.X==0)
+obj:moveClaw(buyer,mach,{Attempt="a1",X=1,Z=0}) assert(a.X>0)
+local old=a.X obj:moveClaw(buyer,mach,{Attempt="a1",X=1,Z=0}) assert(a.X==old)
+assert(obj:dropClaw(buyer,mach,{Attempt="a1"}) and a.Phase=="Grab")
+assert(not obj:dropClaw(buyer,mach,{Attempt="a1"}))
+obj:cancel(buyer) assert(not mach.Attempt and not obj.attempts[buyer] and dB.Money==100 and rec.Listings.duck.Stock==3)
+-- Price and stock are checked from the actual saved record, not an advertised client value.
+assert(not obj:pay(buyer,mach,"duck",1))
+assert(obj:pay(buyer,mach,"duck",20))
+assert(profiles:get(buyer).Money==80 and profiles:get(buyer).Inventory.duck==1)
+assert(profiles:get(seller).Money==120 and profiles:get(seller).Machines.a.Listings.duck.Stock==2)
+assert(profiles:get(seller).Machines.a.Revenue==20 and receipts==1)
+-- Public vending cash goes to the convention, and one unit is delivered per request.
+local publicRecord=D.make(c,"Vending") publicRecord.Listings.duck={Stock=1,Price=10}
+local s2={} local pub={Site=s2,Record=publicRecord} s2.Current=pub
+assert(obj:pay(buyer,pub,"duck",10))
+assert(not obj:pay(buyer,pub,"duck",10))
+assert(profiles:get(buyer).Money==70 and profiles:get(buyer).Inventory.duck==2 and publicRecord.Listings.duck.Stock==0)
+print("PASS: actual claw spatial targeting, swept chute entry, bounded nudges, stock conservation, cancel/duplicate drop/price guards and durable owned/public machine checkout")
+''')
+machine_src=(ROOT/"src/server/Machines.lua").read_text()
+mechanics_src=(ROOT/"src/server/MachineMechanics.lua").read_text()
+machine_ui=(ROOT/"src/client/WCE_Client.client.lua").read_text()
+assert 'a.Phase="Checkout"' in machine_src and 'self:pay(p,m,u.Id,a.Price)' in machine_src
+assert mechanics_src.index("M.crossesChute(prev,p,chute.Size)") < mechanics_src.index("if alive() then finish(u) end")
+assert 'root.Anchored=false' in mechanics_src and 'root.SetNetworkOwner,root,nil' in mechanics_src
+assert 'if req.Action=="MoveClaw" then' in machine_src and 's.Used=true' in machine_src
+assert '"DropClaw"' in machine_ui and '"WCE_ClawBack"' in machine_ui and 'view.ClawHold' in machine_ui
+assert all(k in (ROOT/"src/server/WorldSetup.lua").read_text() for k in ('W.adoptMachine','W.machineSpot','W.machineClawDemo'))
+print("PASS: real delivery path, bounded physical assembly, Edit-mode authoring hooks, touch/keyboard/controller controls and server session guards")
 lib.lua_close(st)

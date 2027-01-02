@@ -269,4 +269,16 @@ function W.setup()
     if not boardReady then warn("[WCE Setup] Insert exact Creator Store asset 5352156968, select its Model and run WorldSetup.useSelectedLeaderboard().") end
     return elevatorCount>0 and boardReady
 end
+function W.adoptMachine(kind,public)
+    assertEdit()
+    return require(script.Parent.MachineSetup).adopt(kind,public)
+end
+function W.machineSpot(kind)
+    assertEdit()
+    return require(script.Parent.MachineSetup).spot(kind)
+end
+function W.machineClawDemo()
+    assertEdit()
+    return require(script.Parent.MachineSetup).demo()
+end
 return W

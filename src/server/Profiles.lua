@@ -82,8 +82,9 @@ function Profiles:checkStudio()
     self.StudioChecked=true self.StudioChecking=false
 end
 
-function Profiles:peerAllowed()
+function Profiles:peerAllowed(scope)
     return not self.persistent or (self.studio and self.testStore) or self.config.AllowPersistentPeerSales
+        or (scope=="Machine" and self.config.AllowPersistentMachineSales==true)
 end
 
 -- One-time migration; cleaning/saving/trading cannot replenish sold stock.
@@ -254,7 +255,7 @@ function Profiles:abandon(record)
         end)
     end)
 end
-function Profiles:transaction(a,b,afterA,afterB)
+function Profiles:transaction(a,b,afterA,afterB,scope)
     local ra,rb=self.records[a],self.records[b]
     if not ra or not rb or ra==rb or not self:get(a) or not self:get(b) or ra.Busy or rb.Busy then
         return false,"Account busy; please try again."
@@ -264,7 +265,7 @@ function Profiles:transaction(a,b,afterA,afterB)
         ra.Data=self:clean(afterA) rb.Data=self:clean(afterB)
         return true
     end
-    if not self:peerAllowed() then return false,"Persistent trading is disabled." end
+    if not self:peerAllowed(scope) then return false,"Persistent trading is disabled." end
     ra.Busy=true rb.Busy=true ra.Frozen=true rb.Frozen=true
     local id=HttpService:GenerateGUID(false)
     local known=false
