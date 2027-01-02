@@ -11,11 +11,36 @@ local function pose(model,name)
     return {Base=base,Handle=handle}
 end
 function D.find(rooms)
-    local hotel=workspace:FindFirstChild("Hotel")
-    local container=hotel and hotel:FindFirstChild("Doors")
-    local candidates={}
-    for _,m in ipairs(container and container:GetDescendants() or {}) do
-        if m:IsA("Model") then
+    local hotel=U.sceneFolder("Hotel")
+    local container=hotel and (hotel:FindFirstChild("Doors") or hotel:FindFirstChild("Doors",true))
+        or U.sceneFolder("HotelDoors")
+    local candidates,seen={},{}
+    local structure=workspace:FindFirstChild("Structure")
+    local models=container and container:GetDescendants() or hotel and hotel:GetDescendants() or {}
+    -- If the builder removed the Hotel/Doors container, search only the
+    -- consolidated scene's containers, and only admit exact three-pose rigs.
+    -- The scan is one-time and bounded; no physics or map parts are copied.
+    if #models==0 and structure then
+        local queue,index={structure},1
+        while index<=#queue and index<=5000 do
+            for _,o in ipairs(queue[index]:GetChildren()) do
+                if o:IsA("Model") or o:IsA("Folder") then
+                    if o:IsA("Model") and o:FindFirstChild("Default") and o:FindFirstChild("Closed") and o:FindFirstChild("Opened") then
+                        models[#models+1]=o
+                    elseif #queue<5000 then queue[#queue+1]=o end
+                end
+            end
+            index+=1
+        end
+    end
+    -- Explicit links survive a move even outside the old Hotel/Doors tree.
+    for _,room in ipairs(rooms and rooms:GetChildren() or {}) do
+        local ref=room:FindFirstChild("DoorArt")
+        if ref and ref:IsA("ObjectValue") and ref.Value and ref.Value:IsDescendantOf(workspace) then models[#models+1]=ref.Value end
+    end
+    for _,m in ipairs(models) do
+        if m:IsA("Model") and not seen[m] then
+            seen[m]=true
             local live,closed,opened=pose(m,"Default"),pose(m,"Closed"),pose(m,"Opened")
             if live and closed and opened and live.Base.Anchored and live.Handle.Anchored
                 and (closed.Base.Position-opened.Base.Position).Magnitude<=12 then
@@ -23,16 +48,21 @@ function D.find(rooms)
             end
         end
     end
+    print("[WCE Hotel] Found "..#candidates.." physical door pose rigs")
     return setmetatable({Candidates=candidates,Used={},Doors={}},D)
 end
 function D.choose(candidates,used,position,explicit)
-    local best,distance
+    local best,distance,second
     for _,candidate in ipairs(candidates) do
         if not used[candidate.Model] and (not explicit or candidate.Model==explicit) then
             local dist=(candidate.Closed.Base.Position-position).Magnitude
-            if dist<=4 and (not distance or dist<distance) then best,distance=candidate,dist end
+            if dist<=4 then
+                if not distance or dist<distance then second=distance best,distance=candidate,dist
+                elseif not second or dist<second then second=dist end
+            end
         end
     end
+    if not explicit and second and second-distance<.15 then return nil end
     return best
 end
 local function oldMechanics(c)

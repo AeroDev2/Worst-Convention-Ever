@@ -82,6 +82,7 @@ function Staff:register(model)
         local root = U.part(model,"HumanoidRootPart")
         if model:IsA("Model") and hum and root then
             pcall(function() root:SetNetworkOwner(nil) end)
+            U.scaleNPCHealth(hum,c.AttendeeCombat.HealthMultiplier)
             local npc = {Model = model, Hum = hum, Root = root, Home = root.Position, AttackAt = 0,
                 PathAt = 0, Index = 1, Generation = 0, PatrolIndex = 1, Patrol = {}}
             local route = ctx.map.StaffPatrols:FindFirstChild(tostring(model:GetAttribute("PatrolId") or model.Name))

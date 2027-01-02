@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.38
+-- Worst Convention Ever | v1.1.39
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.38",
+    Version = "v1.1.39",
     TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36,CustomerCommentChance=.08,CustomerShowSeconds=1.1},
     StartingMoney = 400,
     MaxMoney = 100000000,
@@ -248,9 +248,9 @@ local C = {
     -- health-damage policy is unchanged by default; a hit can still react.
     Punch={Enabled=true,Range=6,MinDot=.15,VerticalRange=3,Cooldown=.75,Windup=.10,NPCDamage=6,PlayerDamage=0,
         AttackSeconds=.54,HitSeconds=.30},
-    AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5},
+    AttendeeCombat={RetaliationSeconds=28,LoseDistance=85,PunchRange=5.5,HealthMultiplier=.5,AimSpreadDegrees=7},
     Drops={Lifetime=90,MaxDrops=40,ClickRange=10,HintRange=4,HintCooldown=10},
-    Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500},
+    Projectiles={MaxActive=48, GunRange=425, LaserRange=425, MagicRange=425, LaserSpeed=230, AimDistance=500, ChargeSeconds=1.4, MaxChargeHold=15, ChargedDamage=1.8, ChargedSize=1.7, IcicleDelay=.55},
     CeilingLights={OnHour=18,OffHour=6,SearchAbove=8},
     Music={MasterGain=.45,RangeMultiplier=1.12,MaxSpeakers=24, MaxRooms=256, UpdateSeconds=.16, FadeSeconds=.48,
         DefaultVolume=.65, MinDistance=60, MaxDistance=260, MaxRoomReach=730, LeakDistance=155,

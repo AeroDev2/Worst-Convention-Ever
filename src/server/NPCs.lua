@@ -39,6 +39,7 @@ function NPCs:register(model,fixed,role,panelExtra)
     if not hum or not root then return nil end
     if root.Anchored then U.warn("Anchored shopper HumanoidRootPart: "..model.Name.." (unanchor the rig to enable walking).") end
     pcall(function() root:SetNetworkOwner(nil) end)
+    if role~="Tutorial" then U.scaleNPCHealth(hum,self.ctx.config.AttendeeCombat.HealthMultiplier) end
     local booth=self.ctx.config.Booth
     self.Registered=(self.Registered or 0)+1
     local premium=booth.NPCPremiumEvery and self.Registered%booth.NPCPremiumEvery==0
@@ -56,6 +57,7 @@ end
 -- second simultaneous path by the ordinary shopping loop.
 function NPCs:registerEvent(r)
     if self.byModel[r.Model] then return false end
+    U.scaleNPCHealth(r.Hum,self.ctx.config.AttendeeCombat.HealthMultiplier)
     r.Event=true r.Owned=r.Owned or {} r.LastPurchase=r.LastPurchase or {}
     self.events[r.Model]=r self.byModel[r.Model]=r
     if not r.Root.Anchored then r.Model:AddTag("WCE_RageBaitTarget") end

@@ -1,3 +1,4 @@
+local U=require(script.Parent.Util)
 -- WCE v1.1.2 | Table registration; edit-time helpers never move map tables.
 local S={}
 local function live(o)
@@ -34,7 +35,7 @@ end
 function S.registerNamedLarge()
     local base=workspace:FindFirstChild("WCEMap")
     local folder=base and base:FindFirstChild("DealerStands")
-    local props=workspace:FindFirstChild("DealersDenProps")
+    local props=U.sceneFolder("DealersDenProps")
     if not folder or not props then return 0 end
     local registered={}
     for _,node in ipairs(folder:GetChildren()) do

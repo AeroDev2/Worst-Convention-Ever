@@ -1,3 +1,4 @@
+local U=require(script.Parent.Util)
 -- v1.1.25 | Studio Edit-only. Imported models remain movable map instances.
 -- No third-party Lua, embedded audio, or other behavior is ever executed.
 local Run=game:GetService("RunService")
@@ -191,7 +192,7 @@ local function region(base,s)
     if not s.Region then return nil end -- free placement, no reserved zone
     local list
     if s.Region=="Dealers" then list=base:FindFirstChild("DealerZones")
-    else list=workspace:FindFirstChild("PanelRooms") end
+    else list=U.sceneFolder("PanelRooms") end
     if not list then return end
     if s.Region~="Dealers" then
         local expected=s.Region=="Panel1" and "panelroom1" or "panelroom2"

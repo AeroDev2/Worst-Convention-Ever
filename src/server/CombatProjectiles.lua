@@ -14,7 +14,7 @@ P.Spells={
     Meteor={Speed=37,Range=45,Damage=16,Radius=10,Cooldown=3.8,Arc=48,Color={255,107,34},Size=1.55},
     Woodland={Speed=170,Range=425,Damage=4,Grove=5,Heal=5,Cooldown=2.5,Color={86,231,83},Size=.85},
     Ice={Speed=195,Range=425,Damage=10,Freeze=2,Cooldown=3,Color={115,209,255},Size=.8},
-    Wind={Speed=215,Range=425,Damage=7,Push=52,Cooldown=2.2,Color={211,242,255},Size=1.25},
+    Wind={Speed=215,Range=425,Damage=7,Push=90,Cooldown=2.2,Color={211,242,255},Size=1.25},
 }
 function P.spec(kind,cfg,damage)
     if kind=="Laser" then return {Speed=cfg.LaserSpeed,Range=cfg.LaserRange,Damage=damage,Cooldown=.72,Color={59,248,226},Size=.18} end
@@ -23,6 +23,16 @@ function P.spec(kind,cfg,damage)
     local copy={} for k,v in pairs(spell) do copy[k]=v end
     copy.Range=cfg.MagicRange
     return copy
+end
+function P.chargedSpec(spec,cfg,fraction)
+    local result={} for k,v in pairs(spec) do result[k]=v end
+    local f=math.clamp(fraction or 0,0,1)
+    result.Damage=spec.Damage*(1+((cfg.ChargedDamage or 1.8)-1)*f)
+    result.Size=spec.Size*(1+((cfg.ChargedSize or 1.7)-1)*f)
+    if spec.Radius then result.Radius=spec.Radius*(1+.25*f) end
+    if spec.Push then result.Push=spec.Push*(1+.3*f) end
+    if spec.Heal then result.Heal=spec.Heal*(1+.35*f) end
+    return result
 end
 function P.lifetime(kind,spec)
     return kind=="Meteor" and 6 or spec.Range/spec.Speed+1.5
@@ -73,10 +83,11 @@ function P:eligible(rec,target)
     if not self.gear:canHit(target,rec.Player,rec.Character,rec.Target,rec.Ambient) then return end
     return hum,root
 end
-function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
+function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition,charge)
     if self.count>=self.cfg.MaxActive then return false end
     local cfg=P.spec(kind,self.cfg,self.ctx.config.Gear.LaserDamage)
     if not cfg or aim.Magnitude<.05 then return false end
+    if kind~="Laser" and charge then cfg=P.chargedSpec(cfg,self.cfg,charge) end
     local color=Color3.fromRGB(table.unpack(cfg.Color))
     local velocity=aim.Unit*cfg.Speed
     local gravity=cfg.Arc or 0
@@ -95,7 +106,7 @@ function P:shoot(kind,from,aim,character,player,target,ambient,aimPosition)
     trail.Color=ColorSequence.new(color) trail.Lifetime=kind=="Laser" and .12 or .24 trail.LightEmission=1 trail.Parent=bolt
     local light=Instance.new("PointLight") light.Color=color light.Range=8 light.Brightness=kind=="Laser" and 1 or 2 light.Parent=bolt
     if kind=="Meteor" then
-        local fire=Instance.new("Fire") fire.Color=color fire.SecondaryColor=Color3.fromRGB(255,219,115) fire.Size=3 fire.Heat=4 fire.Parent=bolt
+        local fire=Instance.new("Fire") fire.Color=color fire.SecondaryColor=Color3.fromRGB(255,219,115) fire.Size=cfg.Size*1.94 fire.Heat=4 fire.Parent=bolt
     elseif kind~="Laser" then
         local spark=Instance.new("Sparkles") spark.SparkleColor=color spark.Parent=bolt
     end
@@ -214,7 +225,7 @@ function P:trace(rec,delta)
         elseif target and target:GetAttribute("WCE_VisualActor")~=true and target:GetAttribute("WCE_Corpse")~=true then
             -- Worn hats, long staffs and invisible accessory handles must
             -- not make meteors detonate above the actual body/floor.
-            if rec.Kind~="Meteor" or hit.Instance.Parent==target and hit.Instance.Name~="HumanoidRootPart" then return hit,target end
+            if (rec.Kind~="Meteor" and rec.Kind~="Icicle") or hit.Instance.Parent==target and hit.Instance.Name~="HumanoidRootPart" then return hit,target end
             excluded[#excluded+1]=hit.Instance
         else
             if hit.Instance==workspace.Terrain or hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then return hit,nil end
@@ -222,12 +233,33 @@ function P:trace(rec,delta)
         end
     end
 end
+function P.isCeiling(rec,hit,target)
+    return rec.Kind=="Ice" and not target and rec.Velocity.Y>0 and hit.Normal.Y<-.65
+        and hit.Instance:IsA("BasePart") and hit.Instance.Anchored and hit.Instance.CanCollide
+end
+function P:hangIcicle(rec,hit,now)
+    local size=rec.Spec.Size
+    -- Built-in transient ice wedge; no imported models or additional physics bodies.
+    local height=math.clamp(size*3.4,1.9,4.6)
+    rec.Part.Shape=Enum.PartType.Block
+    rec.Part.Size=V(size*.8,height,size*.8)
+    rec.Part.Material=Enum.Material.Ice
+    local mesh=Instance.new("SpecialMesh") mesh.MeshType=Enum.MeshType.Wedge mesh.Parent=rec.Part
+    local origin=hit.Position-V(0,.08+height/2,0)
+    rec.Part.CFrame=CFrame.new(origin)*CFrame.Angles(math.pi,0,0)
+    for _,obj in ipairs(rec.Part:GetChildren()) do if obj:IsA("Trail") or obj:IsA("Sparkles") then obj.Enabled=false end end
+    rec.Kind="Icicle" rec.Position=origin-V(0,height/2,0) rec.Velocity=V(0,-8,0) rec.Gravity=workspace.Gravity
+    rec.Distance=0 rec.Expires=now+5 rec.WaitUntil=now+(self.cfg.IcicleDelay or .55)
+    rec.Spec=table.clone(rec.Spec) rec.Spec.Range=175
+    -- Track the visual's point near the bottom so floor contact is visible.
+    rec.IcicleTip=height/2
+end
 function P:tick(dt,now)
     if dt<=0 then return end
     self:tickGroves(now)
     for rec in pairs(self.records) do
         if not rec.Part.Parent or now>=rec.Expires then self:remove(rec)
-        else
+        elseif not rec.WaitUntil or now>=rec.WaitUntil then
             local nextPos,nextVelocity=P.advance(rec.Position,rec.Velocity,rec.Gravity,dt)
             local delta=nextPos-rec.Position
             local remaining=rec.Spec.Range-rec.Distance
@@ -243,7 +275,11 @@ function P:tick(dt,now)
             local hit,target
             if delta.Magnitude>.001 then hit,target=self:trace(rec,delta) end
             if hit then
-                self:remove(rec) self:hit(rec,target,hit.Position+hit.Normal*.04)
+                if P.isCeiling(rec,hit,target) then
+                    self:hangIcicle(rec,hit,now)
+                else
+                    self:remove(rec) self:hit(rec,target,hit.Position+hit.Normal*.04)
+                end
             else
                 rec.Distance+=(meteor and V(delta.X,0,delta.Z).Magnitude or delta.Magnitude)
                 rec.Position+=delta rec.Velocity=nextVelocity
@@ -251,7 +287,7 @@ function P:tick(dt,now)
                     self:remove(rec)
                 elseif delta.Magnitude>.001 then
                     local direction=rec.Velocity.Magnitude>.001 and rec.Velocity or delta
-                    rec.Part.CFrame=CFrame.lookAt(rec.Position,rec.Position+direction)
+                    rec.Part.CFrame=rec.Kind=="Icicle" and CFrame.new(rec.Position+V(0,rec.IcicleTip or 0,0))*CFrame.Angles(math.pi,0,0) or CFrame.lookAt(rec.Position,rec.Position+direction)
                 end
             end
         end

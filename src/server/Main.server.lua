@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.38
+-- Worst Convention Ever | bootstrap v1.1.39
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.38 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.38" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.39 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.39" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -523,6 +523,7 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
         return
     end
     if action=="ExtinguisherSpray" then ctx.chaos:spray(player,a)
+    elseif action=="StaffCharge" then ctx.gear:staffCharge(player,a,b,d)
     elseif action=="LaserFire" then ctx.gear:fireLaser(player,a)
     elseif action=="PunchSwing" then if ctx.punch then ctx.punch:request(player,a) end
     elseif action=="FastTravel" then if ctx.travel then ctx.travel:go(player,a) end

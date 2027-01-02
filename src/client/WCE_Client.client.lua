@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.38
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.39
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.38 | config="..tostring(config.Version))
-if config.Version~="v1.1.38" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.39 | config="..tostring(config.Version))
+if config.Version~="v1.1.39" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -2366,9 +2366,8 @@ do
     topbar()
 end
 local folder=make("Folder",workspace,{Name="WCE_LocalCash_"..player.UserId})
-local function removeDrop(id)
-    if drops[id] then drops[id]:Destroy() drops[id]=nil end
-end
+view.CashFeel=require(script.Parent.CashFeel).new(drops,not config.TransactionFeel or config.TransactionFeel.Enabled)
+local function removeDrop(id) view.CashFeel:remove(id) end
 local warnedMissingCash=false
 local function addDrop(data)
     if drops[data.Id] then return end
@@ -2402,7 +2401,7 @@ local function addDrop(data)
         visual:PivotTo(anchor.CFrame*CFrame.new(0,math.max(0,visual.Size.Y/2-.065),0))
     end
     visual.Parent=anchor
-
+    view.CashFeel:attach(data.Id,visual)
 end
 -- Contextual action: centered low, visible and away from the merchandise.
 -- Keyboard F and mobile/controller button still use native ProximityPrompt
@@ -2685,6 +2684,7 @@ remote.OnClientEvent:Connect(function(kind,data)
         if placement then if data then stopPlacement(false) else placement.Waiting=false updateGhost() end end
     elseif kind=="MoneyAdd" then addDrop(data)
     elseif kind=="MoneyRemove" then removeDrop(data)
+    elseif kind=="MoneyCollected" then view.CashFeel:collect(data)
     elseif kind=="TradeOffer" then
         pendingOffer=data inventoryButton.Text="Inventory • Offer" playerGui:SetAttribute("WCE_TradeOffer",true)
         announce(data.Sender.." sent a trade offer. Open Inventory to review.")

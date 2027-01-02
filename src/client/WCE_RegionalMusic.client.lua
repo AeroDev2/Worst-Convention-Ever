@@ -75,9 +75,10 @@ local function scanRooms()
     for _,p in ipairs(Tags:GetTagged("WCE_MusicRoom")) do add(p,30) end
     local base=workspace:FindFirstChild("WCEMap")
     read(base and base:FindFirstChild("MusicRooms"),25)
-    readZones(workspace:FindFirstChild("Zones"))
+    local structure=workspace:FindFirstChild("Structure")
+    readZones(workspace:FindFirstChild("Zones") or structure and structure:FindFirstChild("Zones"))
     readZones(base and base:FindFirstChild("Zones"))
-    read(workspace:FindFirstChild("PanelRooms"),15)
+    read(workspace:FindFirstChild("PanelRooms") or structure and structure:FindFirstChild("PanelRooms"),15)
     read(base and base:FindFirstChild("HotelRooms"),15)
     read(base and base:FindFirstChild("DealerZones"),10,"WCE_DealerDen")
     rooms=result

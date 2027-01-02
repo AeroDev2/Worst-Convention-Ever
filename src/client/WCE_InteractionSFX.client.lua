@@ -14,6 +14,7 @@ local presets={
     Earn={Id="rbxassetid://12221990",Volume=0.22,Speed=1.10},
     Purchase={Id="rbxassetid://12221990",Volume=0.17,Speed=0.86},
     Spend={Id="rbxassetid://12221967",Volume=0.13,Speed=0.82},
+    Hit={Id="rbxassetid://12221967",Volume=0.13,Speed=1.65},
     Pickup={Id="rbxassetid://12221967",Volume=0.15,Speed=1.42},
 }
 local folder=Instance.new("Folder")
@@ -73,6 +74,7 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt,who)
 end)
 local balance,inventory
 remote.OnClientEvent:Connect(function(kind,data)
+    if kind=="CombatHit" then play("Hit") return end
     if kind~="State" or type(data)~="table" or type(data.Money)~="number" then return end
     local nextInventory=type(data.Inventory)=="table" and data.Inventory or {}
     if balance~=nil then

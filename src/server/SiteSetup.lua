@@ -16,7 +16,7 @@ local function marker(parent,name,pos,size,preview)
 end
 local function rooms()
     local out={}
-    local f=workspace:FindFirstChild("PanelRooms")
+    local f=U.sceneFolder("PanelRooms")
     for _,r in ipairs(U.children(f)) do
         if r:IsA("BasePart") and r.Size.X>=12 and r.Size.Z>=16 then table.insert(out,r) end
     end
@@ -65,7 +65,7 @@ end
 function S.panels(base)
     local stages=folder(base,"PanelStages")
     local made=0
-    local roomFolder=workspace:FindFirstChild("PanelRooms")
+    local roomFolder=U.sceneFolder("PanelRooms")
     local clear=floorCheck(base,{roomFolder})
     for _,room in ipairs(rooms()) do
         local existing
@@ -281,7 +281,7 @@ function S.edit(art,config,machines,servicesOnly)
     local volumes=rooms()
     if #volumes==0 then U.warn("No PanelRooms volumes; add sites manually.") return end
     local ref=volumes[1].Position.Y-volumes[1].Size.Y/2
-    local clear=floorCheck(base,{workspace:FindFirstChild("PanelRooms")})
+    local clear=floorCheck(base,{U.sceneFolder("PanelRooms")})
     local reserved={}
     local function public(p)
         for _,room in ipairs(volumes) do if U.inside(room,p+V(0,2.8,0)) then return false end end

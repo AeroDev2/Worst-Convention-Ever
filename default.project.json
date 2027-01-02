@@ -543,6 +543,14 @@
         "FirstPersonViewmodel": {
           "$path": "src/client/FirstPersonViewmodel.lua",
           "$ignoreUnknownInstances": true
+        },
+        "CashFeel": {
+          "$path": "src/client/CashFeel.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "WCE_CombatHUD": {
+          "$path": "src/client/WCE_CombatHUD.client.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -571,6 +579,10 @@
       },
       "WCE_Invite": {
         "$path": "src/ui/WCE_Invite.rbxmx",
+        "$ignoreUnknownInstances": true
+      },
+      "WCE_CombatHUD": {
+        "$path": "src/ui/WCE_CombatHUD.rbxmx",
         "$ignoreUnknownInstances": true
       }
     }

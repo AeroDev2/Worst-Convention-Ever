@@ -245,7 +245,7 @@ function Commerce:collect(player, id)
     drops[id] = nil
     data.Money += drop.Value
     A.add(data,"FloorCash",1)
-    self.ctx:send(player, "MoneyRemove", id)
+    self.ctx:send(player,"MoneyCollected",{Id=id,Position=drop.Position,Value=drop.Value})
     self.ctx:state(player)
     self.ctx:send(player,"FloorCash",drop.Value)
     if self.ctx.attendance then self.ctx.attendance:touch(player) end

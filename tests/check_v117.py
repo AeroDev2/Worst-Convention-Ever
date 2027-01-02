@@ -874,7 +874,7 @@ assert(target.Hum.Health==80 and caster.Hum.Health==50 and grove==1)
 p:hit(record("Ice"),target,target.Root.Position)
 assert(frost==1 and target.Hum.Health==70)
 p:hit(record("Wind"),target,target.Root.Position)
-assert(target.Root.Impulse.X==104 and target.Hum.Health==63 and frost==2)
+assert(target.Root.Impulse.X==180 and target.Hum.Health==63 and frost==2)
 local before=hits
 local ambient=record("Laser") ambient.Ambient=true
 p:hit(ambient,target,target.Root.Position) assert(hits==before)
@@ -1852,7 +1852,7 @@ for _,args in ipairs({{false,4,3,true,true,true},{true,3,3,true,true,true},
 end
 print("PASS: real loading-screen milestones never show 100% without initial replication, server, profile, HUD snapshot and character")
 ''')
-assert 'readZones(workspace:FindFirstChild("Zones"))' in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
+assert 'readZones(workspace:FindFirstChild("Zones") or structure' in (ROOT/"src/client/WCE_RegionalMusic.client.lua").read_text()
 assert 'Key="Extra1"' in setup and 'Key="Extra2"' in setup
 print("PASS: two additional movable Edit-mode slots, new Zones folder recognized; legacy DealerZones retained")
 
@@ -2449,6 +2449,7 @@ Enum={KeyCode={F="F",ButtonX="X"}}
 local root={Position={}}
 local hum={UnequipTools=function(self)self.unequipped=true end}
 local U={
+    sceneFolder=function(name)return workspace:FindFirstChild(name)end,
     str=function(v)return type(v)=="string" and #v>0 and #v<=80 end,
     integer=function(v,a,b)return type(v)=="number" and v%1==0 and v>=a and v<=b end,
     children=function(x)return x or {} end,
@@ -3280,7 +3281,7 @@ script={Parent=setmetatable({},{__index=function(_,k)return k end})}
 require=function(k)
     if k=="ConventionEventRules" then return R end
     if k=="CrowdGround" then return {exclusions=function()return {}end}end
-    return {part=function()end}
+    return {part=function()end,sceneFolder=function(name)return workspace:FindFirstChild(name)end}
 end
 local S='''+module("ConventionEventSites")+r'''
 local ctx={profiles={},config={ConventionEvents={MaxParticipants=4,MaxSiteSamples=144}},
@@ -3681,4 +3682,155 @@ q,n=view.standStockQuote(ready,50) assert(n==1 and q.Cost==100)
 assert(view.standStockQuote(nil,100)==nil)
 print("PASS: actual UI category status distinguishes switch, permit, missing assets, stocked/sold out and affordable quote selection")
 ''')
+# v1.1.39: real utility functions are present immediately (not lazily after a
+# raycast), and moved folders/health are resolved without touching the map.
+load(r'''
+local U='''+module("Util")+r'''
+local function node(name,class,children)
+    local n={Name=name,Class=class,Children=children or {}}
+    function n:IsA(k)return self.Class==k end
+    function n:GetChildren()return self.Children end
+    function n:FindFirstChild(k,recurse)
+        for _,c in ipairs(self.Children)do if c.Name==k then return c end end
+        if recurse then for _,c in ipairs(self.Children)do local x=c:FindFirstChild(k,true) if x then return x end end end
+    end
+    function n:FindFirstChildWhichIsA(k)for _,c in ipairs(self.Children)do if c:IsA(k) then return c end end end
+    return n
+end
+local zones=node("Zones","Folder")
+local h=node("Hotel","Model",{node("Doors","Folder")})
+local inside=node("Interior","Folder",{h,zones})
+local struct=node("Structure","Folder",{inside})
+workspace=node("Workspace","Workspace",{struct})
+assert(U.sceneFolder("Hotel")==h and U.sceneFolder("Zones")==zones)
+local other=node("Zones","Folder")
+inside.Children[#inside.Children+1]=other
+assert(U.sceneFolder("Zones")==nil)
+workspace.Children[#workspace.Children+1]=zones
+assert(U.sceneFolder("Zones")==zones)
+local hum={Health=80,MaxHealth=120,A={}}
+function hum:GetAttribute(k)return self.A[k]end
+function hum:SetAttribute(k,v)self.A[k]=v end
+U.scaleNPCHealth(hum,.5) assert(hum.MaxHealth==60 and hum.Health==40)
+U.scaleNPCHealth(hum,.5) assert(hum.MaxHealth==60 and hum.Health==40)
+local fresh={Health=0,MaxHealth=100,A={},GetAttribute=hum.GetAttribute,SetAttribute=hum.SetAttribute}
+U.scaleNPCHealth(fresh,.5) assert(fresh.Health==0 and fresh.MaxHealth==50)
+print("PASS: real consolidated map folder discovery, direct precedence, ambiguous rejection and idempotent NPC health scaling")
+''')
+load(r'''
+-- Test actual server charge validation and health-confirmed feedback.
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+local now=10
+local oldClock=os.clock os.clock=function()return now end
+workspace={GetServerTimeNow=function()return now end}
+local function signal()
+    local s={}
+    function s:Connect(f) self.F=f return {Disconnect=function()self.F=nil end} end
+    return s
+end
+local h={Health=100,Died=signal()}
+local char={Root={}}
+function char:FindFirstChildOfClass()return h end
+function char:IsDescendantOf()return true end
+local player={Character=char}
+local tool={Parent=char,Unequipped=signal(),Attrs={}}
+function tool:SetAttribute(k,v)self.Attrs[k]=v end
+local e={Model=tool,Character=char,Id="ice",Next=0}
+local U={part=function(c)return c.Root end,isDown=function()return false end}
+game={GetService=function()return {}end}
+Vector3={new=function()end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)if k=="Util" then return U end return {} end
+local G='''+module("MerchGear")+r'''
+local events,shots={},{}
+local ctx={config={Items={ice={GearKind="Magic"}},Projectiles={ChargeSeconds=1.4,MaxChargeHold=15}},
+    send=function(_,p,kind,data)assert(p==player) events[#events+1]={kind,data}end}
+local r={Player=player,Tools={ice=e}}
+local g=setmetatable({ctx=ctx,players={[player]=r}},G)
+function g:fireLaser(p,point,fraction)shots[#shots+1]=fraction return true end
+assert(not g:staffCharge(player,{},"Start"))
+assert(not g:staffCharge(player,tool,"Release",{}))
+assert(g:staffCharge(player,tool,"Start") and tool.Attrs.WCE_ChargeAt==10)
+assert(not g:staffCharge(player,tool,"Start"))
+now=10.7
+assert(g:staffCharge(player,tool,"Release",{}) and math.abs(shots[1]-.5)<.00001)
+assert(not r.Charge and not tool.Attrs.WCE_ChargeAt and not tool.Unequipped.F)
+assert(not g:staffCharge(player,tool,"Release",{}))
+now=12 e.Next=13 assert(not g:staffCharge(player,tool,"Start"))
+now=14 assert(g:staffCharge(player,tool,"Start"))
+now=17 assert(g:staffCharge(player,tool,"Release",{}) and shots[2]==1)
+assert(g:staffCharge(player,tool,"Start")) tool.Unequipped.F()
+assert(not r.Charge and not g:staffCharge(player,tool,"Release",{}))
+assert(g:staffCharge(player,tool,"Start")) now=33
+assert(not g:staffCharge(player,tool,"Release",{}) and #shots==2)
+assert(g:staffCharge(player,tool,"Start")) h.Died.F()
+assert(not r.Charge)
+local victim={Health=50}
+function victim:TakeDamage(d) if not self.Protected then self.Health=math.max(0,self.Health-d) end end
+victim.Protected=true assert(not g:damage({},victim,10,player,char) and #events==0)
+victim.Protected=false assert(g:damage({},victim,10,player,char) and #events==1 and events[1][1]=="CombatHit" and not events[1][2].Defeated)
+assert(g:damage({},victim,10,player,char) and #events==1)
+now=now+1 assert(g:damage({},victim,999,player,char) and #events==2 and events[2][2].Defeated)
+player.Character={} assert(not g:damage({},victim,1,player,char) and #events==2)
+os.clock=oldClock
+print("PASS: actual server staff charge start/release, tap/half/full, duplicate/cooldown/wrong-tool rejection, expiry, death/unequip cancellation, real damage-only hit confirmations and AOE coalescing")
+''')
+load(r'''
+math.clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+table.clone=function(t)local c={} for k,v in pairs(t)do c[k]=v end return c end
+local v,mt
+mt={__add=function(a,b)return v(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end,
+    __sub=function(a,b)return v(a.X-b.X,a.Y-b.Y,a.Z-b.Z)end,
+    __mul=function(a,b)return v(a.X*b,a.Y*b,a.Z*b)end,
+    __index=function(a,k)
+        local n=math.sqrt(a.X*a.X+a.Y*a.Y+a.Z*a.Z)
+        if k=="Magnitude" then return n elseif k=="Unit" then return v(a.X/n,a.Y/n,a.Z/n)end
+    end}
+v=function(x,y,z)return setmetatable({X=x,Y=y,Z=z},mt)end
+Vector3={new=v}
+CFrame={new=function(p)return {P=p}end,Angles=function()return {}end}
+local fmt={__mul=function(a,b)return a end}
+CFrame.new=function(p)return setmetatable({P=p},fmt)end
+CFrame.lookAt=function(a,b)return CFrame.new(a)end
+Enum={PartType={Block=1},Material={Ice=1},MeshType={Wedge=1}}
+Instance={new=function()return {}end}
+workspace={Gravity=196.2}
+game={GetService=function()return {}end}
+script={Parent={Util="Util",EventAudio="Audio"}} require=function()return {}end
+local P='''+module("CombatProjectiles")+r'''
+local base=P.spec("Ice",{MagicRange=425},8)
+local c=P.chargedSpec(base,{ChargedDamage=1.8,ChargedSize=1.7},1)
+assert(c.Damage==18 and math.abs(c.Size/base.Size-1.7)<1e-6 and base.Damage==10 and c.Range==425)
+local wind=P.chargedSpec(P.Spells.Wind,{},1)
+assert(wind.Push==117 and P.Spells.Wind.Push==90)
+local part={Parent=workspace,GetChildren=function()return {}end,Destroy=function(self)self.Parent=nil end}
+local rec={Kind="Ice",Part=part,Spec=c,Position=v(0,5,0),Velocity=v(0,30,0),Distance=0,Gravity=0,Expires=10}
+local ceiling={Instance={IsA=function(_,k)return k=="BasePart"end,Anchored=true,CanCollide=true},Normal=v(0,-1,0),Position=v(0,6,0)}
+assert(P.isCeiling(rec,ceiling,nil) and not P.isCeiling(rec,ceiling,{}))
+local p=setmetatable({records={[rec]=true},count=1,cfg={IcicleDelay=.55},groves={}},P)
+local impacts=0
+function p:hit(r,target,pos)impacts=impacts+1 assert(r.Kind=="Icicle" and target=="attendee" and r.Spec.Damage==18)end
+function p:trace(r,d)
+    if r.Kind=="Ice" then return ceiling end
+    if d.Y<0 then return {Position=r.Position+d,Normal=v(0,1,0)},"attendee" end
+end
+p:tick(.04,1) assert(p.count==1 and rec.Kind=="Icicle" and impacts==0 and rec.WaitUntil==1.55)
+p:tick(.05,1.3) assert(p.count==1 and impacts==0)
+p:tick(.05,1.6) assert(p.count==0 and impacts==1 and not part.Parent)
+assert(c.Range==425 and base.Range==425)
+print("PASS: real charged spell scaling, stronger wind, upward ceiling-only icicle transition, bounded same-record delay/fall/impact, no shared spec mutation")
+''')
+# Structural checks for the authored UI and the live server cash transition.
+hud=ET.parse(ROOT/"src/ui/WCE_CombatHUD.rbxmx").getroot()
+names={p.text for p in hud.findall(".//string[@name='Name']")}
+assert {"WCE_CombatHUD","Reticle","Cross","Hit","NW","NE","SW","SE","ChargeButton","Charge","Fill"}<=names
+assert paths["StarterGui/WCE_CombatHUD"]==ROOT/"src/ui/WCE_CombatHUD.rbxmx"
+input_source=(ROOT/"src/client/WCE_Extinguisher.client.lua").read_text()
+assert all(x in input_source for x in ('"StaffCharge",tool,"Start"','"StaffCharge",current,"Release"','"StaffCharge",current,"Cancel"','PreferredInput','button.InputBegan','UIS.InputEnded'))
+cash_source=(ROOT/"src/server/Commerce.lua").read_text()
+collect=cash_source[cash_source.index("function Commerce:collect(player"):cash_source.index("function Commerce:batchQuantity")]
+assert collect.index("drops[id] = nil")<collect.index("data.Money += drop.Value")<collect.index('"MoneyCollected"')
+assert '"MoneyCollected"' not in cash_source[:cash_source.index("function Commerce:collect(player")]
+assert 'elseif kind=="MoneyCollected" then view.CashFeel:collect(data)' in (ROOT/"src/client/WCE_Client.client.lua").read_text()
+print("PASS: authored crosshair/hitmarker/touch hold UI, paired charge input/cancellation, and successful-only floor collection feedback routing")
 lib.lua_close(st)

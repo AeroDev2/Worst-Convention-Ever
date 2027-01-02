@@ -51,7 +51,7 @@ function T:candidates(id)
     local override=explicit and explicit:FindFirstChild(id)
     local result={}
     if override and override:IsA("BasePart") and override.Anchored then result[#result+1]=override end
-    local panelFolder=workspace:FindFirstChild("PanelRooms")
+    local panelFolder=U.sceneFolder("PanelRooms")
     local room=panelFolder and U.part(panelFolder,id)
     local ranked={}
     for _,m in ipairs(U.children(self.ctx.map.SoloWalkPoints)) do

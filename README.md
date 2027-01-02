@@ -119,3 +119,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 [v1.1.37 customer reactions and merchandise](docs/v1.1.37.md) — brief NPC handoffs and speech, upright real-size staff displays, laser demand improvements and calendar guard.
 
 [v1.1.38 dealer category hotfix](docs/v1.1.38.md) — distinguish occupied slots from unavailable assets, safely replace categories, and offer affordable stock orders.
+
+[v1.1.39 combat and floor cash feel](docs/v1.1.39.md) — confirmed hit feedback, charged spells, falling icicles, weaker/less precise NPCs, responsive floor pickups and moved-map folder recovery.

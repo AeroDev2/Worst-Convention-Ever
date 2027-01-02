@@ -14,7 +14,8 @@ local function mainZones()
     local names={mainarea=true,main=true,mainhall=true,mainroom=true,mainconventionhall=true,mainconvention=true,
         mainlobby=true,mainconventionspace=true,mainconventionarea=true,conventionhall=true,atrium=true,lobby=true,entrancehall=true}
     local folders={}
-    if workspace:FindFirstChild("Zones") then folders[#folders+1]=workspace.Zones end
+    local zones=U.sceneFolder("Zones")
+    if zones then folders[#folders+1]=zones end
     if map and map:FindFirstChild("Zones") then folders[#folders+1]=map.Zones end
     for _,folder in ipairs(folders) do
         for index,node in ipairs(folder:GetChildren()) do

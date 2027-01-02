@@ -77,6 +77,7 @@ function P:attack(player,r,tool)
     local now=os.clock()
     if now-(r.Last or -math.huge)<self.cfg.Cooldown then return false end
     r.Last=now
+    if self.ctx.send then self.ctx:send(player,"CombatShot",{}) end
     self.anim:play(char,"Punch",function() return self:active(player,r,tool,char)~=nil end)
     -- Recheck live position/facing after the windup; walking is allowed and
     -- a target can walk out of reach. Exactly one strike, not an overlap loop.
@@ -93,6 +94,12 @@ function P:attack(player,r,tool)
             local verdict=event and event:policy(char,target.Model)
             if verdict~=nil then
                 if verdict then self.ctx.gear:damage(target.Model,target.Hum,self.cfg.NPCDamage,player,char) Audio.play(self.ctx,"Punch",target.Root,2) end
+                return
+            end
+            if damage>0 and self.ctx.gear and self.ctx.gear.damage then
+                if self.ctx.gear:damage(target.Model,target.Hum,damage,player,char) then
+                    Audio.play(self.ctx,"Punch",target.Root,2)
+                end
                 return
             end
             local before=target.Hum.Health

@@ -79,6 +79,7 @@ function G.new(ctx)
 end
 function G:clear(r,slot,finishAttack)
     local e=r[slot] if not e then return end
+    if slot=="Tool" and r.Charge and r.Charge.Entry==e then self:cancelCharge(r) end
     r[slot]=nil
     if r.Player and slot=="Tool" and r.Tools and r.Tools[e.Id]==e then r.Tools[e.Id]=nil end
     if e.EventLoan and r.EventTool==e then r.EventTool=nil end
@@ -151,6 +152,7 @@ function G:giveEventWeapon(p,id,char)
     return true
 end
 function G:clearPlayer(r)
+    self:cancelCharge(r)
     self:clearEventWeapon(r.Player)
     for id,e in pairs(r.Tools or {}) do
         if e.Conn then e.Conn:Disconnect() end
@@ -203,7 +205,7 @@ function G:sync(p,data)
                         tool.Grip=WeaponAnim.gunGrip(tool,rig)
                         tool:AddTag("WCE_GunAim")
                     end
-                    tool.ToolTip=item.GearKind=="Gun" and "Aim and click to fire • 3.5s reload" or "Select and click to use"
+                    tool.ToolTip=item.GearKind=="Gun" and "Aim and click to fire • 3.5s reload" or item.GearKind=="Magic" and "Hold to charge • release to cast" or "Select and click to use"
                     local e={Model=tool,Id=id,Character=character,Next=0}
                     r.Tools[id]=e
                     if not aimed then e.Conn=tool.Activated:Connect(function()
@@ -401,7 +403,7 @@ function G:equip(r,id,character)
         if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end
         if item.GearKind=="Laser" or item.GearKind=="Magic" then
             tool:SetAttribute("WCE_LaserGun",true)
-            tool.ToolTip=item.GearKind=="Magic" and "Aim and click to cast" or "Aim and click to fire"
+            tool.ToolTip=item.GearKind=="Magic" and "Hold to charge • release to cast" or "Aim and click to fire"
         end
         tool.Parent=backpack hum:EquipTool(tool)
         if item.GearKind~="Laser" and item.GearKind~="Magic" then e.Conn=tool.Activated:Connect(function()
@@ -671,6 +673,15 @@ function G:damage(target,hum,damage,player,character)
     local before=hum.Health
     hum:TakeDamage(damage)
     if hum.Health>=before then return false end
+    -- Only actual health loss earns a marker. Coalesce simultaneous area hits.
+    if player and player.Character==character and self.ctx.send then
+        local r=self.players and self.players[player]
+        local now=os.clock()
+        if not r or now-(r.HitFeedbackAt or -math.huge)>=.075 then
+            if r then r.HitFeedbackAt=now end
+            self.ctx:send(player,"CombatHit",{Defeated=hum.Health<=0})
+        end
+    end
     if self.ctx.specialNPCs then self.ctx.specialNPCs:observeFight(target,character) end
     if hum.Health>0 then
         if self.ctx.punch then self.ctx.punch:react(target) end
@@ -804,7 +815,48 @@ function G:fishTick(now)
         end
     end
 end
-function G:fireLaser(p,point)
+function G.chargeFraction(elapsed,cfg)
+    if elapsed<0 or elapsed>(cfg.MaxChargeHold or 15) then return nil end
+    return math.clamp(elapsed/(cfg.ChargeSeconds or 1.4),0,1)
+end
+function G:cancelCharge(r)
+    local c=r and r.Charge
+    if not c then return end
+    r.Charge=nil
+    if c.Entry.Model.Parent then c.Entry.Model:SetAttribute("WCE_ChargeAt",nil) end
+    if c.Unequip then c.Unequip:Disconnect() end
+    if c.Death then c.Death:Disconnect() end
+end
+function G:staffCharge(p,tool,action,point)
+    local r=self.players[p]
+    if not r then return false end
+    if action=="Cancel" then
+        if r.Charge and r.Charge.Entry.Model==tool then self:cancelCharge(r) end
+        return false
+    end
+    local e=self:playerActive(r)
+    local item=e and self.ctx.config.Items[e.Id]
+    if not e or e.Model~=tool or e.Character~=p.Character or not item or item.GearKind~="Magic" then return false end
+    local hum=living(e.Character)
+    if not hum or self.ctx.jobs and self.ctx.jobs.shifts[p] or self.ctx.panels and self.ctx.panels:blocksEquipment(p) then
+        self:cancelCharge(r) return false
+    end
+    if action=="Start" then
+        if r.Charge or os.clock()<(e.Next or 0) then return false end
+        local c={Entry=e,Started=os.clock()} r.Charge=c
+        c.Unequip=tool.Unequipped:Connect(function() if r.Charge==c then self:cancelCharge(r) end end)
+        c.Death=hum.Died:Connect(function() if r.Charge==c then self:cancelCharge(r) end end)
+        tool:SetAttribute("WCE_ChargeAt",workspace:GetServerTimeNow())
+        return true
+    elseif action=="Release" and r.Charge and r.Charge.Entry==e then
+        local fraction=G.chargeFraction(os.clock()-r.Charge.Started,self.ctx.config.Projectiles)
+        self:cancelCharge(r)
+        if fraction==nil then return false end
+        return self:fireLaser(p,point,fraction)
+    end
+    return false
+end
+function G:fireLaser(p,point,charge)
     if self.ctx.jobs and self.ctx.jobs.shifts[p] then return false end
     local r=self.players[p]
     local e=r and self:playerActive(r)
@@ -812,14 +864,15 @@ function G:fireLaser(p,point)
     local item=e and self.ctx.config.Items[e.Id]
     if not item or (item.GearKind~="Gun" and item.GearKind~="Laser" and item.GearKind~="Magic" and item.GearKind~="Grenade") or e.Character~=p.Character or typeof(point)~="Vector3"
         or point.X~=point.X or point.Y~=point.Y or point.Z~=point.Z or point.Magnitude>1000000 then return false end
+    if item.GearKind=="Magic" and charge==nil then return false end
     if not e.Loaded then
         local hum=living(e.Character)
         if not hum then return false end
         e.Loaded=true WeaponAnim.load(self.ctx,e,item,hum)
     end
-    return self:use(r,nil,false,point)
+    return self:use(r,nil,false,point,charge)
 end
-function G:use(r,npcTarget,ambient,aimPoint)
+function G:use(r,npcTarget,ambient,aimPoint,charge)
     if r.Player and self.ctx.jobs and self.ctx.jobs.shifts[r.Player] then return false end
     if r.Player and self.ctx.panels and self.ctx.panels:blocksEquipment(r.Player) then return false end
     local e=r.Tool if not e or e.Inspection then return false end
@@ -838,6 +891,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if kind=="Potion" or kind=="Coil" or kind=="Toy" or kind=="Grenade" then
         local used,consumed=self.actions:use(r,e,item,hum,root,npcTarget,ambient,aimPoint)
         if not used then return false end
+        if kind=="Grenade" and r.Player and self.ctx.send then self.ctx:send(r.Player,"CombatShot",{}) end
         if kind=="Grenade" and r.Player and not ambient and self.ctx.specialNPCs then self.ctx.specialNPCs:observeWeapon(r.Player,character) end
         WeaponAnim.play(e)
         if consumed then
@@ -903,11 +957,21 @@ function G:use(r,npcTarget,ambient,aimPoint)
         if not th or (tr.Position-from).Magnitude>limit or (tr.Position-from).Magnitude<.05 or self.ctx.hotel:anyRoomAt(tr.Position) then return false end
         aim=(tr.Position-from).Unit aimPoint=tr.Position
     end
+    if r.NPC and npcTarget and (kind=="Gun" or kind=="Laser" or kind=="Magic") then
+        local spread=math.rad(self.ctx.config.AttendeeCombat.AimSpreadDegrees or 7)
+        local aimFrame=CFrame.lookAt(Vector3.zero,aim)
+        local angle=math.random()*2*math.pi
+        local radius=math.sqrt(math.random())*math.tan(spread)
+        aim=(aim+aimFrame.RightVector*(math.cos(angle)*radius)+aimFrame.UpVector*(math.sin(angle)*radius)).Unit
+        aimPoint=from+aim*(aimPoint-from).Magnitude
+    end
     if spec then
-        if not self.bolts or not self.bolts:shoot(kind=="Magic" and item.Spell or kind,from,aim,character,r.Player,npcTarget,ambient,aimPoint) then return false end
+        if not self.bolts or not self.bolts:shoot(kind=="Magic" and item.Spell or kind,from,aim,character,r.Player,npcTarget,ambient,aimPoint,charge) then return false end
         e.Next=os.clock()+spec.Cooldown
+        if r.Player then e.Model:SetAttribute("WCE_CombatReadyAt",workspace:GetServerTimeNow()+spec.Cooldown) end
         WeaponAnim.play(e)
         Audio.play(self.ctx,"Laser",root,2)
+        if r.Player and self.ctx.send then self.ctx:send(r.Player,"CombatShot",{Charged=(charge or 0)>=.8}) end
         -- Projectile tracing reports the observation only after establishing
         -- whether the actual shot was aimed at the venue owner.
         if r.Player and not ambient and self.ctx.specialNPCs then
@@ -918,6 +982,7 @@ function G:use(r,npcTarget,ambient,aimPoint)
     if kind=="Fish" then
         if not self:launchFish(r,e,root,aim,npcTarget,ambient) then return false end
         e.Next=os.clock()+1.1
+        if r.Player and self.ctx.send then self.ctx:send(r.Player,"CombatShot",{}) end
         WeaponAnim.play(e)
         owned[e.Id]-=1
         if owned[e.Id]<=0 then owned[e.Id]=nil self:clear(r,"Tool",true) end
@@ -940,12 +1005,14 @@ function G:use(r,npcTarget,ambient,aimPoint)
     local target=hit and targetModel(hit.Instance)
     local finish=hit and hit.Position or from+aim*limit
     e.Next=os.clock()+(kind=="Gun" and 3.5 or kind=="Polearm" and 1.35 or kind=="Sword" and .95 or kind=="Fish" and 1.1 or .72)
+    if r.Player then e.Model:SetAttribute("WCE_CombatReadyAt",workspace:GetServerTimeNow()+math.max(0,e.Next-os.clock())) end
     if kind=="Gun" then
         e.Model:SetAttribute("WCE_GunShotAt",workspace:GetServerTimeNow())
         if r.NPC then e.Model:SetAttribute("WCE_GunAimPitch",math.asin(math.clamp(aim.Y,-1,1))) end
     end
     if weapons[kind] then WeaponAnim.play(e) end
     self:effect(kind,root,finish,hit,e,kind=="Gun" and from or nil)
+    if r.Player and weapons[kind] and self.ctx.send then self.ctx:send(r.Player,"CombatShot",{}) end
     local special=self.ctx.specialNPCs
     if special and not e.EventLoan and not (r.NPC and r.NPC.ConventionParticipant) and (kind=="Sword" or kind=="Polearm") and target and special:meleeContact(target,r.Player,character,e) then return true end
     if special and r.Player and not ambient and not dodged and weapons[kind] then special:observeWeapon(r.Player,character) end
@@ -1092,6 +1159,8 @@ function G:tick(t)
         if not ok and t>=(self.DropWarnAt or 0) then self.DropWarnAt=t+10 U.warn("Dropped gear tick: "..tostring(err)) end
     end
     for p,r in pairs(self.players) do
+        if r.Charge and (self:playerActive(r)~=r.Charge.Entry or not living(r.Charge.Entry.Character)
+            or t-r.Charge.Started>(self.ctx.config.Projectiles.MaxChargeHold or 15)) then self:cancelCharge(r) end
         local d=self.ctx.profiles:get(p)
         if d then
             if self:sync(p,d) then self.ctx:state(p) end

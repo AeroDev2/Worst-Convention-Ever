@@ -217,7 +217,7 @@ function O.setup(ctx)
         if p:IsA("BasePart") and p:GetAttribute("WCE_Wholesale")==true and not p:GetAttribute("ItemId") and not p:GetAttribute("Category") then general=true break end
     end
     if not general then U.warn("Wholesale desk missing: run v1.1.3 Edit setup.") end
-    if ctx.EditSetup and #map.PanelStages:GetChildren()==0 and not workspace:FindFirstChild("PanelRooms") then
+    if ctx.EditSetup and #map.PanelStages:GetChildren()==0 and not U.sceneFolder("PanelRooms") then
         for _,p in ipairs(points) do
             if spread(reserved,p,14) and clear(p,7,7,4,true) then
                 local m=folder(map.PanelStages,"Temporary demonstration area","Model")

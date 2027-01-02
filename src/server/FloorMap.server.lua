@@ -1,3 +1,4 @@
+local U=require(script.Parent.Util)
 -- v1.1.31 | Read-only replicated schematic, independent of account bootstrap.
 -- Server supplies the zones even when a streaming client cannot see them.
 local RS=game:GetService("ReplicatedStorage")
@@ -8,7 +9,7 @@ if not module then warn("[WCE Map] FloorMapRules not synced") return end
 local Rules=require(module)
 local function collect()
     local entries,seen={},{}
-    local zones=workspace:FindFirstChild("Zones")
+    local zones=U.sceneFolder("Zones")
     local map=workspace:FindFirstChild("WCEMap")
     local hasDealer=false
     local function add(p,kind)
@@ -35,10 +36,10 @@ local function collect()
     end
     -- Known ground-floor panel volumes establish the floor datum; preserve
     -- other room names from the builder's Zones folder.
-    scan(workspace:FindFirstChild("PanelRooms"),"panel")
+    scan(U.sceneFolder("PanelRooms"),"panel")
     scan(zones)
     scan(map and map:FindFirstChild("Zones"))
-    if not hasDealer then scan(map and map:FindFirstChild("DealerZones"),"dealer") scan(workspace:FindFirstChild("DealerZones"),"dealer") end
+    if not hasDealer then scan(map and map:FindFirstChild("DealerZones"),"dealer") scan(U.sceneFolder("DealerZones"),"dealer") end
     local floor=zones and zones:GetAttribute("WCE_MapGroundY")
     return Rules.build(entries,floor)
 end

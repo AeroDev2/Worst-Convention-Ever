@@ -62,7 +62,7 @@ function Jobs.validMenu(menu,cfg)
 end
 function Jobs.new(ctx,menus)
     local self=setmetatable({ctx=ctx,menus=menus,cfg=ctx.config.Jobs,stations={},shifts={}},Jobs)
-    local zoneFolder=workspace:FindFirstChild("Zones")
+    local zoneFolder=U.sceneFolder("Zones")
     local cafeZone=zoneFolder and U.part(zoneFolder,"Cafe")
     -- Optional authored counter/customer rigs are purely visual. No rig scripts are run by this module.
     for _,site in ipairs(U.children(ctx.map.JobSites)) do

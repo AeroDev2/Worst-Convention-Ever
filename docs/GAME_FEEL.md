@@ -30,3 +30,8 @@ deliberate waiting on the player, extra steps, visual clutter, and expensive
 effects. Feedback should stay coherent on phone, PC and controller, and should
 never report success before the server confirms it. Use actual game assets
 and existing workflows. Make cosmetic effects bounded, removable and optional.
+
+**v1.1.39:** Combat now has an aim/windup cue (including charge), actual
+projectile/attack feedback, and a hitmarker only on health loss. Floor money
+has a nearby motion cue, confirmed pickup motion, and its existing wallet
+receipt. Test both with music muted and avoid payout or spawn-rate changes.

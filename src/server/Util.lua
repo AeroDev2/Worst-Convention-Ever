@@ -93,4 +93,38 @@ end
 function U.warn(message)
     warn("[WCE] " .. message)
 end
+-- Prefer the original map path, then the builder's consolidated Structure.
+-- Only named containers (not loose parts or unrelated art) are accepted.
+function U.sceneFolder(name)
+    local function valid(o) return o and (o:IsA("Folder") or o:IsA("Model")) end
+    local direct=workspace:FindFirstChild(name)
+    if valid(direct) then return direct end
+    local structure=workspace:FindFirstChild("Structure")
+    if not valid(structure) then return nil end
+    local found=structure:FindFirstChild(name)
+    if valid(found) then return found end
+    local match,queue,index=nil,{structure},1
+    while index<=#queue and index<=512 do
+        for _,o in ipairs(queue[index]:GetChildren()) do
+            if valid(o) then
+                if o.Name==name then
+                    if match then return nil end -- never guess among duplicates
+                    match=o
+                elseif o:IsA("Folder") or not o:FindFirstChildWhichIsA("BasePart") then
+                    if #queue>=512 then return nil end
+                    queue[#queue+1]=o
+                end
+            end
+        end
+        index+=1
+    end
+    return match
+end
+function U.scaleNPCHealth(hum,multiplier)
+    if not hum or hum:GetAttribute("WCE_HealthScaled") then return end
+    local ratio=hum.Health/math.max(1,hum.MaxHealth)
+    hum.MaxHealth=math.max(1,hum.MaxHealth*(multiplier or .5))
+    hum.Health=hum.MaxHealth*ratio
+    hum:SetAttribute("WCE_HealthScaled",true)
+end
 return U

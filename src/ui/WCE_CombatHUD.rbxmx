@@ -1,0 +1,526 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4">
+  <Item class="ScreenGui" referent="RBX00000001">
+    <Properties>
+      <string name="Name">WCE_CombatHUD</string>
+      <bool name="ResetOnSpawn">false</bool>
+      <int name="DisplayOrder">15</int>
+      <bool name="Enabled">true</bool>
+      <bool name="IgnoreGuiInset">true</bool>
+      <bool name="ClipToDeviceSafeArea">false</bool>
+      <token name="ScreenInsets">0</token>
+    </Properties>
+    <Item class="Frame" referent="RBX00000002">
+      <Properties>
+        <string name="Name">Reticle</string>
+        <UDim2 name="Position">
+          <XS>0.5</XS>
+          <XO>0</XO>
+          <YS>0.5</YS>
+          <YO>0</YO>
+        </UDim2>
+        <UDim2 name="Size">
+          <XS>0</XS>
+          <XO>50</XO>
+          <YS>0</YS>
+          <YO>50</YO>
+        </UDim2>
+        <Color3 name="BackgroundColor3">
+          <R>0.11764705882352941</R>
+          <G>0.0</G>
+          <B>0.11764705882352941</B>
+        </Color3>
+        <float name="BackgroundTransparency">1</float>
+        <int name="BorderSizePixel">0</int>
+        <Vector2 name="AnchorPoint">
+          <X>0.5</X>
+          <Y>0.5</Y>
+        </Vector2>
+        <bool name="Visible">false</bool>
+      </Properties>
+      <Item class="Frame" referent="RBX00000003">
+        <Properties>
+          <string name="Name">Cross</string>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>0</XO>
+            <YS>0</YS>
+            <YO>0</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>1</XS>
+            <XO>0</XO>
+            <YS>1</YS>
+            <YO>0</YO>
+          </UDim2>
+          <Color3 name="BackgroundColor3">
+            <R>0.11764705882352941</R>
+            <G>0.0</G>
+            <B>0.11764705882352941</B>
+          </Color3>
+          <float name="BackgroundTransparency">1</float>
+          <int name="BorderSizePixel">0</int>
+        </Properties>
+        <Item class="Frame" referent="RBX00000004">
+          <Properties>
+            <string name="Name">Left</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>-11</XO>
+              <YS>0.5</YS>
+              <YO>0</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>7</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000005">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.15</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000006">
+          <Properties>
+            <string name="Name">Right</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>11</XO>
+              <YS>0.5</YS>
+              <YO>0</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>7</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000007">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.15</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000008">
+          <Properties>
+            <string name="Name">Up</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>0</XO>
+              <YS>0.5</YS>
+              <YO>-11</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>2</XO>
+              <YS>0</YS>
+              <YO>7</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000009">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.15</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000010">
+          <Properties>
+            <string name="Name">Down</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>0</XO>
+              <YS>0.5</YS>
+              <YO>11</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>2</XO>
+              <YS>0</YS>
+              <YO>7</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000011">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.15</float>
+            </Properties>
+          </Item>
+        </Item>
+      </Item>
+      <Item class="Frame" referent="RBX00000012">
+        <Properties>
+          <string name="Name">Hit</string>
+          <UDim2 name="Position">
+            <XS>0</XS>
+            <XO>0</XO>
+            <YS>0</YS>
+            <YO>0</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>1</XS>
+            <XO>0</XO>
+            <YS>1</YS>
+            <YO>0</YO>
+          </UDim2>
+          <Color3 name="BackgroundColor3">
+            <R>0.11764705882352941</R>
+            <G>0.0</G>
+            <B>0.11764705882352941</B>
+          </Color3>
+          <float name="BackgroundTransparency">1</float>
+          <int name="BorderSizePixel">0</int>
+          <bool name="Visible">false</bool>
+          <int name="ZIndex">3</int>
+        </Properties>
+        <Item class="Frame" referent="RBX00000013">
+          <Properties>
+            <string name="Name">NW</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>-9</XO>
+              <YS>0.5</YS>
+              <YO>-9</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>9</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+            <float name="Rotation">45</float>
+            <int name="ZIndex">3</int>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000014">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.1</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000015">
+          <Properties>
+            <string name="Name">NE</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>9</XO>
+              <YS>0.5</YS>
+              <YO>-9</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>9</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+            <float name="Rotation">-45</float>
+            <int name="ZIndex">3</int>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000016">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.1</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000017">
+          <Properties>
+            <string name="Name">SW</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>-9</XO>
+              <YS>0.5</YS>
+              <YO>9</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>9</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+            <float name="Rotation">-45</float>
+            <int name="ZIndex">3</int>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000018">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.1</float>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX00000019">
+          <Properties>
+            <string name="Name">SE</string>
+            <UDim2 name="Position">
+              <XS>0.5</XS>
+              <XO>9</XO>
+              <YS>0.5</YS>
+              <YO>9</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>9</XO>
+              <YS>0</YS>
+              <YO>2</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.9019607843137255</R>
+              <G>0.9019607843137255</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <Vector2 name="AnchorPoint">
+              <X>0.5</X>
+              <Y>0.5</Y>
+            </Vector2>
+            <float name="Rotation">45</float>
+            <int name="ZIndex">3</int>
+          </Properties>
+          <Item class="UIStroke" referent="RBX00000020">
+            <Properties>
+              <string name="Name">Contrast</string>
+              <Color3 name="Color">
+                <R>0.11764705882352941</R>
+                <G>0.0</G>
+                <B>0.11764705882352941</B>
+              </Color3>
+              <float name="Thickness">1</float>
+              <float name="Transparency">0.1</float>
+            </Properties>
+          </Item>
+        </Item>
+      </Item>
+      <Item class="Frame" referent="RBX00000021">
+        <Properties>
+          <string name="Name">Charge</string>
+          <UDim2 name="Position">
+            <XS>0.5</XS>
+            <XO>0</XO>
+            <YS>1</YS>
+            <YO>4</YO>
+          </UDim2>
+          <UDim2 name="Size">
+            <XS>0</XS>
+            <XO>48</XO>
+            <YS>0</YS>
+            <YO>4</YO>
+          </UDim2>
+          <Color3 name="BackgroundColor3">
+            <R>0.11764705882352941</R>
+            <G>0.0</G>
+            <B>0.11764705882352941</B>
+          </Color3>
+          <float name="BackgroundTransparency">0.15</float>
+          <int name="BorderSizePixel">0</int>
+          <Vector2 name="AnchorPoint">
+            <X>0.5</X>
+            <Y>0</Y>
+          </Vector2>
+          <bool name="Visible">false</bool>
+        </Properties>
+        <Item class="Frame" referent="RBX00000022">
+          <Properties>
+            <string name="Name">Fill</string>
+            <UDim2 name="Position">
+              <XS>0</XS>
+              <XO>0</XO>
+              <YS>0</YS>
+              <YO>0</YO>
+            </UDim2>
+            <UDim2 name="Size">
+              <XS>0</XS>
+              <XO>0</XO>
+              <YS>1</YS>
+              <YO>0</YO>
+            </UDim2>
+            <Color3 name="BackgroundColor3">
+              <R>0.5882352941176471</R>
+              <G>0.8627450980392157</G>
+              <B>1.0</B>
+            </Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class="TextButton" referent="RBX00000023">
+      <Properties>
+        <string name="Name">ChargeButton</string>
+      <bool name="Selectable">false</bool>
+        <UDim2 name="Position">
+          <XS>0.83</XS>
+          <XO>0</XO>
+          <YS>0.57</YS>
+          <YO>0</YO>
+        </UDim2>
+        <UDim2 name="Size">
+          <XS>0</XS>
+          <XO>84</XO>
+          <YS>0</YS>
+          <YO>54</YO>
+        </UDim2>
+        <Vector2 name="AnchorPoint">
+          <X>0.5</X>
+          <Y>0.5</Y>
+        </Vector2>
+        <Color3 name="BackgroundColor3">
+          <R>0.17254901960784313</R>
+          <G>0.1450980392156863</G>
+          <B>0.23529411764705882</B>
+        </Color3>
+        <float name="BackgroundTransparency">0.18</float>
+        <Color3 name="TextColor3">
+          <R>0.9019607843137255</R>
+          <G>0.9019607843137255</G>
+          <B>1.0</B>
+        </Color3>
+        <int name="TextSize">16</int>
+        <string name="Text">Hold cast</string>
+        <bool name="TextWrapped">true</bool>
+        <bool name="Visible">false</bool>
+        <bool name="AutoButtonColor">true</bool>
+        <int name="BorderSizePixel">0</int>
+        <token name="Font">4</token>
+      </Properties>
+      <Item class="UIStroke" referent="RBX00000024">
+        <Properties>
+          <string name="Name">Outline</string>
+          <Color3 name="Color">
+            <R>0.11764705882352941</R>
+            <G>0.0</G>
+            <B>0.11764705882352941</B>
+          </Color3>
+          <float name="Thickness">1.5</float>
+          <float name="Transparency">0.2</float>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

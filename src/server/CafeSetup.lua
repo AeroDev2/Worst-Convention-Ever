@@ -1,3 +1,4 @@
+local U=require(script.Parent.Util)
 -- v1.1.30 | One-time Edit-mode café installation. No map or asset download in Play.
 local Run=game:GetService("RunService")
 local Storage=game:GetService("ServerStorage")
@@ -19,7 +20,7 @@ local function folder(parent,name)
     f=Instance.new("Folder") f.Name=name f.Parent=parent return f
 end
 function C.zone()
-    local zones=workspace:FindFirstChild("Zones")
+    local zones=U.sceneFolder("Zones")
     local z=zones and zones:FindFirstChild("Cafe")
     return z and z:IsA("BasePart") and z or nil
 end
