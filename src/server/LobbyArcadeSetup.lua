@@ -415,7 +415,7 @@ local function prepare(art,kind,at,size)
         end
     end
 end
-local function doorReservations(room)
+function A.doorReservations(room)
     local out={}
     for _,v in ipairs(workspace:GetDescendants()) do
         if v:IsA("BasePart") and P.doorPart(v) then
@@ -453,7 +453,7 @@ local function savedSpots()
     local base=folder(workspace,"WCEMap")
     return folder(base,"MachineSpots")
 end
-local function addSpot(spots,kind,at,size,index,room)
+function A.addSpot(spots,kind,at,size,index,room)
     local m=Instance.new("Model") m.Name="Lobby "..kind.." space "..index
     m:SetAttribute("MachineType",kind) m:SetAttribute("WCE_LobbyMachineSpot",true)
     m:SetAttribute("WCE_CabinetSize",size)
@@ -477,7 +477,7 @@ function A.organize()
     local function add(o)
         if o:IsA("Model") and o:IsDescendantOf(workspace) and o.Parent~=canonical and not seen[o]
             and o:FindFirstChild("Interaction") and (o:GetAttribute("Preset")=="Prizes"
-                or o:GetAttribute("Preset")=="Snacks" or o:GetAttribute("Preset")=="Souvenirs") then
+                or o:GetAttribute("Preset")=="Snacks" or o:GetAttribute("Preset")=="Souvenirs" or o:GetAttribute("Preset")=="OriginalSnacks") then
             seen[o]=true table.insert(candidates,o)
         end
     end
@@ -533,7 +533,7 @@ function A.install()
     end
     if #plans==0 then warn("[WCE Arcade] No existing recognizable machines. Nothing changed.") return 0,0 end
     pcall(History.SetWaypoint,History,"Before WCE lobby arcade setup")
-    local reserved=doorReservations(room)
+    local reserved=A.doorReservations(room)
     local spots=savedSpots()
     -- Existing editor spots, including old manually authored sites, reserve
     -- their footprint. Do not delete or relocate them.
@@ -658,7 +658,7 @@ function A.install()
                 local target=P.find(room,t.Size,reserved,nil,t.Art:GetPivot().Position)
                 if not target then warn("[WCE Arcade] No more safe wall bays for "..kind.." purchase spots.") break end
                 counts[kind]+=1
-                addSpot(spots,kind,target,t.Size,counts[kind],room)
+                A.addSpot(spots,kind,target,t.Size,counts[kind],room)
                 table.insert(reserved,P.reserve(target,t.Size))
                 made+=1
             end

@@ -198,6 +198,15 @@ end
 -- shopping/navigation loops. Import/prepare performs full structural validation.
 local verified={}
 function A.template(name)
+    if type(name)=="string" and name:match("^WCE_NativeSnack_%w[%w_]*$") then
+        local base=SS:FindFirstChild("WCEAssets")
+        local tools=base and base:FindFirstChild("Tools")
+        local x=tools and tools:FindFirstChild(name)
+        local h=x and x:FindFirstChild("Handle")
+        if x and x:IsA("Tool") and x.Archivable and x:GetAttribute("WCE_NativeSnack")==true
+            and h and h:IsA("BasePart") then return x end
+        return nil
+    end
     local d=byName[name]
     if not d and type(name)=="string" and name:match("^kit_weapon_%d+_%d+$") then
         d={Name=name,Id=927060151,Kind="Tool"}
@@ -240,6 +249,13 @@ function A.productReady(item,x)
 end
 function A.itemReady(item)
     if not item then return false end
+    if item.NativeSnack then
+        local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
+        local f=assets and assets:FindFirstChild("MachineProducts")
+        local display=f and f:FindFirstChild(item.Template)
+        return A.template(item.Template)~=nil and display~=nil and display:GetAttribute("WCE_NativeSnack")==true
+            and A.productReady(item,display)
+    end
     if item.HatKit==true then
         local w=RS:FindFirstChild("WCE") local assets=w and w:FindFirstChild("Assets")
         local wear=assets and assets:FindFirstChild("Wearables")
@@ -1126,6 +1142,7 @@ function A.prepare(ctx)
 end
 function A.tool(name)
     local def=byName[name]
+    if type(name)=="string" and name:match("^WCE_NativeSnack_%w[%w_]*$") then def={Kind="Tool"} end
     if not def and type(name)=="string" and name:match("^kit_weapon_%d+_%d+$") then def={Name=name,Id=927060151,Kind="Tool"} end
     if not def and type(name)=="string" and name:match("^kit_laser_%d+_%d+$") then def={Name=name,Id=LASER_PACK,Kind="Tool"} end
     if not def and type(name)=="string" and name:match("^kit_toy_%d+_%d+$") then def={Name=name,Id=TOY_PACK,Kind="Tool"} end

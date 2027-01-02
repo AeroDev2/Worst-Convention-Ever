@@ -293,4 +293,8 @@ function W.hotelArcadeReport()
     assertEdit()
     return require(script.Parent.LobbyArcadeSetup).report()
 end
+function W.nativeVending()
+    assertEdit()
+    return require(script.Parent.NativeVendingSetup).install()
+end
 return W

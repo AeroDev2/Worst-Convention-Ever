@@ -127,3 +127,5 @@ Treat these source files as authoritative once the migration is verified. Avoid 
 - [v1.1.41 — Existing hotel-lobby cabinets and clear installation spaces](docs/v1.1.41.md)
 
 - [v1.1.41.1 — Cabinet organization, pending native vending integration](docs/v1.1.41.1.md)
+
+- [v1.1.42 — Restored original physical vending machine](docs/v1.1.42.md)

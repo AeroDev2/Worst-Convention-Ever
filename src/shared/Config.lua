@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.41.1
+-- Worst Convention Ever | v1.1.42
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.41.1",
+    Version = "v1.1.42",
     TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36,CustomerCommentChance=.08,CustomerShowSeconds=1.1},
     StartingMoney = 400,
     MaxMoney = 100000000,
@@ -115,12 +115,12 @@ local C = {
     },
     -- Machines use in-game dollars ONLY. No Robux purchases or random paid prizes.
     Machines = {
-        MaxOwned=4, MaxSites=60, MaxStock=60, MaxListings=8, MaxPrice=500,
+        MaxOwned=4, MaxSites=60, MaxStock=60, MaxListings=9, MaxPrice=500,
         SessionSeconds=90, NPCMode="Simulated", NPCMinSeconds=40, NPCMaxSeconds=75,
         NPCShopRadius=75, NPCProbability=0.80, PublicRefillSeconds=90,
         ClawCooldown=2, ClawAimSeconds=45, MaxActiveClaws=6, BrandMaxBytes=32, BrandCooldown=12,
         Types={
-            Vending={Name="Vending machine",Cost=180,Capacity=24,Listings=5,Template="Vending",Brand="bureau"},
+            Vending={Name="Vending machine",Cost=180,Capacity=24,Listings=9,Template="Vending",Brand="bureau"},
             Claw={Name="Claw machine",Cost=260,Capacity=16,Listings=4,Template="Claw",Brand="grabbag"},
         },
         Brands={
@@ -141,6 +141,15 @@ local C = {
         -- Wholesale cost is per unit; nil = owner supplies items from inventory.
         -- Suggested is the default selling price. Demand is the highest NPC price.
         Products={
+            rochip_classic={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            rochip_bbq={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            rochip_cheddar={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            rochip_nacho={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            rochip_ranch={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            rochip_hot={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            robar_chocolate={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            robar_caramel={Vending=true,Wholesale=4,Suggested=8,Demand=11},
+            robar_pb={Vending=true,Wholesale=4,Suggested=8,Demand=11},
             suspicious_soda={Vending=true,Wholesale=4,Suggested=8,Demand=11},
             convention_water={Vending=true,Wholesale=3,Suggested=6,Demand=9},
             mystery_chips={Vending=true,Wholesale=5,Suggested=10,Demand=13},
@@ -153,6 +162,8 @@ local C = {
             convention_poster={Vending=true,Suggested=15,Demand=20},
         },
         Presets={
+            OriginalSnacks={Type="Vending",Brand="bureau",Palette="cherry",Order={"rochip_classic","rochip_bbq","rochip_cheddar","rochip_nacho","rochip_ranch","rochip_hot","robar_chocolate","robar_caramel","robar_pb"},Stock={
+                rochip_classic={Price=8,Stock=2},rochip_bbq={Price=8,Stock=2},rochip_cheddar={Price=8,Stock=2},rochip_nacho={Price=8,Stock=2},rochip_ranch={Price=8,Stock=2},rochip_hot={Price=8,Stock=2},robar_chocolate={Price=8,Stock=2},robar_caramel={Price=8,Stock=2},robar_pb={Price=8,Stock=2}}},
             Snacks={Type="Vending",Brand="bureau",Palette="cherry",Stock={
                 suspicious_soda={Price=8,Stock=8}, convention_water={Price=6,Stock=8}, mystery_chips={Price=10,Stock=8}}},
             Souvenirs={Type="Vending",Brand="misc",Palette="ocean",Stock={
@@ -196,6 +207,15 @@ local C = {
     },
     SpecialNPCs = {VenueOwner={Enabled=true, RespawnSeconds=8, WalkSpeed=10, ObserveRadius=45, SpeakCooldown=7, InspectionSeconds=3}},
     Items = {
+        rochip_classic={Name="ROChips Classic",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_classic",GearKind="Soda",NativeSnack=true},
+        rochip_bbq={Name="ROChips BBQ",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_bbq",GearKind="Soda",NativeSnack=true},
+        rochip_cheddar={Name="ROChips Cheddar",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_cheddar",GearKind="Soda",NativeSnack=true},
+        rochip_nacho={Name="ROChips Nacho",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_nacho",GearKind="Soda",NativeSnack=true},
+        rochip_ranch={Name="ROChips Ranch",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_ranch",GearKind="Soda",NativeSnack=true},
+        rochip_hot={Name="ROChips Hot",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_rochip_hot",GearKind="Soda",NativeSnack=true},
+        robar_chocolate={Name="Chocolate ROBar",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_robar_chocolate",GearKind="Soda",NativeSnack=true},
+        robar_caramel={Name="Caramel ROBar",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_robar_caramel",GearKind="Soda",NativeSnack=true},
+        robar_pb={Name="PB ROBar",Category="Snack",SellPrice=4,ShopPrice=8,Template="WCE_NativeSnack_robar_pb",GearKind="Soda",NativeSnack=true},
         stock_red_cap={Name="Red Roblox Cap",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockRedCap",AssetId=48474313,SellPrice=32,ShopPrice=32,DisplayLimit=2},
         stock_visor={Name="Roblox Visor",Category="Hat",WearSlot="Hat",Permit="garments",Template="StockVisor",AssetId=2646473721,SellPrice=36,ShopPrice=36,DisplayLimit=2},
         suspicious_soda={Name="Suspicious soda",Category="Snack",SellPrice=4,ShopPrice=8,Template="SuspiciousSoda",GearKind="Soda",AssetId=38858219},

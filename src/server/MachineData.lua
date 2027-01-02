@@ -71,6 +71,26 @@ function D.room(c,record,id,n)
     return U.integer(n,1,math.min(c.Machines.MaxStock,SAVE_STOCK)) and D.stock(record)+n<=math.min(spec.Capacity,SAVE_STOCK)
         and (record.Listings[id]~=nil or D.count(record.Listings)<math.min(spec.Listings,SAVE_LINES))
 end
+-- One paid-but-not-yet-collected physical delivery per account. This
+-- reservation is included in the same saved snapshot as debit/owner credit.
+function D.cleanPending(value)
+    if type(value)=="table" and U.str(value.Token) and U.str(value.Item) then
+        return {Token=value.Token,Item=value.Item}
+    end
+end
+function D.reserve(data,id,token)
+    if data.PendingVending then return false end
+    data.PendingVending={Token=token,Item=id}
+    return true
+end
+function D.claim(c,data,token)
+    local q=data.PendingVending
+    if not q or q.Token~=token or not c.Items[q.Item] then return nil end
+    if (data.Inventory[q.Item] or 0)>=c.MaxItemCount then return nil end
+    data.Inventory[q.Item]=(data.Inventory[q.Item] or 0)+1
+    data.PendingVending=nil
+    return q.Item
+end
 function D.stats(c,record,price)
     record.Sold=math.min(c.MaxMoney,record.Sold+1)
     record.Revenue=math.min(c.MaxMoney,record.Revenue+price)

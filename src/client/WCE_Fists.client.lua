@@ -14,6 +14,20 @@ local function stop(tool)
         active=nil serial+=1 mouseHeld=false
     end
 end
+local mouse=player:GetMouse()
+local function vendingTarget()
+    if UIS.PreferredInput==Enum.PreferredInput.Gamepad then
+        local camera=workspace.CurrentCamera
+        if not camera then return false end
+        local center=camera.ViewportSize/2
+        local ray=camera:ViewportPointToRay(center.X,center.Y)
+        local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances=player.Character and {player.Character} or {}
+        local hit=workspace:Raycast(ray.Origin,ray.Direction*16,params)
+        return hit and hit.Instance:GetAttribute("WCE_NativeVendingKey")==true
+    end
+    return mouse.Target and mouse.Target:GetAttribute("WCE_NativeVendingKey")==true
+end
 local function eligible(tool)
     local char=player.Character
     local hum=char and char:FindFirstChildOfClass("Humanoid")
@@ -22,7 +36,7 @@ local function eligible(tool)
         and not (player.FindFirstChild and player:FindFirstChild("PlayerGui") and player.PlayerGui:GetAttribute("WCE_MenuOpen"))
 end
 local function start(tool,mouse)
-    if not eligible(tool) then return end
+    if not eligible(tool) or vendingTarget() then return end
     if active==tool then
         mouseHeld=mouseHeld or mouse==true
         return
@@ -30,7 +44,7 @@ local function start(tool,mouse)
     stop() active=tool mouseHeld=mouse==true
     serial+=1 local token=serial
     task.spawn(function()
-        while active==tool and serial==token and eligible(tool) do
+        while active==tool and serial==token and eligible(tool) and not vendingTarget() do
             -- Check the physical button too, in case focus changed and a
             -- Deactivated/InputEnded event was lost.
             if mouseHeld and not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then break end

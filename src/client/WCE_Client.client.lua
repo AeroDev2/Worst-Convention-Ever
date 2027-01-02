@@ -2053,7 +2053,7 @@ render=function()
                 if machineChoice and (chosen or line) then
                     button(content,"‹ All products",function() machineChoice=nil render() end)
                     label(content,(chosen and chosen.Name or line.Name),38,19,colors.Accent)
-                    label(content,"Machine stock: "..(line and line.Stock or 0).." • In inventory: "..(state.Inventory[machineChoice] or 0),38,15)
+                    label(content,(line and line.Code and "Slot "..line.Code.." • " or "").."Machine stock: "..(line and line.Stock or 0).." • In inventory: "..(state.Inventory[machineChoice] or 0),38,15)
                     if chosen then label(content,"NPCs pay up to $"..chosen.Demand..(chosen.Allowed and "" or " • Merchandise permit required"),40,15,colors.Muted) end
                     local quantity="1"
                     label(content,"Units to add or withdraw",26,14)
@@ -2090,7 +2090,7 @@ render=function()
                     local listed={}
                     for _,v in ipairs(data.Listings) do
                         listed[v.Id]=true
-                        button(content,v.Name.." • "..v.Stock.." in stock • $"..v.Price,function() machineChoice=v.Id render() end)
+                        button(content,(v.Code and v.Code.."  •  " or "")..v.Name.." • "..v.Stock.." in stock • $"..v.Price,function() machineChoice=v.Id render() end)
                     end
                     for _,v in ipairs(data.Catalog) do
                         if not listed[v.Id] then

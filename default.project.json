@@ -475,6 +475,14 @@
         "ConventionEvents": {
           "$path": "src/server/ConventionEvents.lua",
           "$ignoreUnknownInstances": true
+        },
+        "NativeVending": {
+          "$path": "src/server/NativeVending.lua",
+          "$ignoreUnknownInstances": true
+        },
+        "NativeVendingSetup": {
+          "$path": "src/server/NativeVendingSetup.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -567,6 +575,10 @@
         "WCE_CombatHUD": {
           "$path": "src/client/WCE_CombatHUD.client.lua",
           "$ignoreUnknownInstances": true
+        },
+        "WCE_VendingPrompts": {
+          "$path": "src/client/WCE_VendingPrompts.client.lua",
+          "$ignoreUnknownInstances": true
         }
       }
     },
@@ -599,6 +611,14 @@
       },
       "WCE_CombatHUD": {
         "$path": "src/ui/WCE_CombatHUD.rbxmx",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "WCE_NativeVendingSource": {
+        "$path": "assets/OriginalVendingMachine.rbxm",
         "$ignoreUnknownInstances": true
       }
     }

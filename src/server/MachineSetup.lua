@@ -44,6 +44,7 @@ end
 -- legacy purchase callbacks are disabled. Never execute third-party scripts.
 function S.adoptModel(art,kind,public,options)
     edit() validateKind(kind)
+    assert(kind~="Vending","Use WorldSetup.nativeVending() for the original physical keypad vending machine")
     options=options or {}
     assert(art and art:IsA("Model"),"Machine must be a Model")
     assert(art:IsDescendantOf(workspace) and art.Archivable,"Select an Archivable machine Model in Workspace")
@@ -105,6 +106,7 @@ function S.adoptModel(art,kind,public,options)
 end
 function S.saveTemplate(art,kind)
     edit() validateKind(kind)
+    assert(kind~="Vending","Use WorldSetup.nativeVending() to save the empty native template")
     local templates=folder(folder(SS,"WCEAssets"),"Machines")
     local clone=art:Clone() assert(clone,"Machine must be Archivable")
     clone.Name=kind clone:SetAttribute("Preset",nil) clone:SetAttribute("WCE_SpillEnabled",nil)

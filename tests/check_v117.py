@@ -47,9 +47,10 @@ def nodes(node,prefix=()):
     for name,child in node.items():
         if not name.startswith("$"): nodes(child,(*prefix,name))
 nodes(project["tree"])
-assert set(paths.values())==set(files)|set(ROOT.glob("src/ui/*.rbxmx"))
+assert set(paths.values())==set(files)|set(ROOT.glob("src/ui/*.rbxmx"))|{ROOT/"assets/OriginalVendingMachine.rbxm"}
+assert paths["ServerStorage/WCE_NativeVendingSource"]==ROOT/"assets/OriginalVendingMachine.rbxm"
 assert paths["StarterGui/WCE_Topbar"]==ROOT/"src/ui/WCE_Topbar.rbxmx"
-assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui"}
+assert {s.split("/")[0] for s in paths}=={"ReplicatedStorage","ServerScriptService","StarterPlayer","ReplicatedFirst","StarterGui","ServerStorage"}
 print(f"PASS: {len(files)} script syntax proxies, exact map-safe Rojo file mappings")
 # XML well-formedness alone is insufficient: Rojo parses UDim offsets
 # as signed i32 pixel values, unlike the fractional scale components.
@@ -759,13 +760,14 @@ function char:GetAttribute()return self.Down end
 function char:GetAttributeChangedSignal()return self.down end
 tool.Parent=char
 local player={Character=char,CharacterAdded=signal(),CharacterRemoving=signal()}
+local mouse={} function player:GetMouse()return mouse end
 local calls=0
 local remote={FireServer=function(_,action,t)assert(action=="PunchSwing" and t==tool) calls=calls+1 end}
 local shared={WaitForChild=function(_,n)if n=="Gameplay" then return remote else return n end end}
 local UIS={InputBegan=signal(),InputEnded=signal(),WindowFocusReleased=signal(),Pressed=false,
     IsMouseButtonPressed=function(self)return self.Pressed end,GetFocusedTextBox=function()return nil end}
 game={GetService=function(_,n)if n=="Players" then return {LocalPlayer=player} elseif n=="ReplicatedStorage" then return {WaitForChild=function()return shared end} else return UIS end end}
-Enum={UserInputType={MouseButton1="mouse1"},KeyCode={ButtonR2="r2"}}
+Enum={UserInputType={MouseButton1="mouse1"},KeyCode={ButtonR2="r2"},PreferredInput={Gamepad="pad"}}
 require=function()return {Punch={Cooldown=.75}}end
 local runners={}
 task={spawn=function(fn)local c=coroutine.create(fn) local ok,e=coroutine.resume(c) assert(ok,e) runners[#runners+1]=c end,
@@ -797,6 +799,9 @@ UIS.Pressed=true UIS.InputBegan:Fire(click,false)
 assert(calls==8)
 UIS.WindowFocusReleased:Fire() step() assert(calls==8)
 UIS.InputBegan:Fire(click,true) step() assert(calls==8)
+mouse.Target={GetAttribute=function(_,k)return k=="WCE_NativeVendingKey" end}
+UIS.InputBegan:Fire(click,false) tool.Activated:Fire() assert(calls==8)
+mouse.Target=nil
 UIS.InputBegan:Fire(click,false) assert(calls==9)
 tool.Parent={} char.ChildRemoved:Fire(tool)
 step() assert(calls==9 and #runners==0)
@@ -3940,6 +3945,29 @@ assert(obj:pay(buyer,pub,"duck",10))
 assert(not obj:pay(buyer,pub,"duck",10))
 assert(profiles:get(buyer).Money==70 and profiles:get(buyer).Inventory.duck==2 and publicRecord.Listings.duck.Stock==0)
 print("PASS: actual claw spatial targeting, swept chute entry, bounded nudges, stock conservation, cancel/duplicate drop/price guards and durable owned/public machine checkout")
+-- Paid native checkout debits once, leaves a recoverable pending unit,
+-- and only grants on physical collection (or saved recovery).
+local saved=profiles:get(buyer)
+publicRecord.Listings.duck.Stock=2
+assert(obj:pay(buyer,pub,"duck",10,"native-one"))
+assert(saved.Money==60 and saved.Inventory.duck==2 and saved.PendingVending.Item=="duck")
+assert(publicRecord.Listings.duck.Stock==1)
+assert(not obj:pay(buyer,pub,"duck",10,"native-repeat") and saved.Money==60)
+assert(D.claim(c,saved,"wrong")==nil)
+assert(D.cleanPending(saved.PendingVending).Token=="native-one")
+assert(D.claim(c,saved,"native-one")=="duck" and saved.Inventory.duck==3 and not saved.PendingVending)
+assert(D.claim(c,saved,"native-one")==nil)
+assert(obj:pay(buyer,mach,"duck",20,"native-owned"))
+saved=profiles:get(buyer)
+assert(saved.PendingVending.Token=="native-owned" and saved.Inventory.duck==3 and saved.Money==40)
+assert(profiles:get(seller).Money==140 and profiles:get(seller).Machines.a.Listings.duck.Stock==1)
+saved.Inventory.duck=100
+assert(D.claim(c,saved,"native-owned")==nil and saved.PendingVending)
+saved.Inventory.duck=99
+assert(D.claim(c,saved,"native-owned")=="duck" and saved.Inventory.duck==100)
+assert(D.cleanPending({Token="",Item="duck"})==nil)
+print("PASS: native physical delivery debit and owned revenue, pending recovery, duplicate/foreign-token protection and full inventory preservation")
+
 ''')
 machine_src=(ROOT/"src/server/Machines.lua").read_text()
 mechanics_src=(ROOT/"src/server/MachineMechanics.lua").read_text()
@@ -4112,4 +4140,37 @@ assert(attached.Parent==outside and unknown.Parent==outside)
 assert(existing.Parent==canonical and A.organize()==0)
 print("PASS: cabinet folder organization is idempotent; duplicate names preserved; connected/unreviewed mechanisms and unregistered art left alone")
 ''')
+
+# Native export was binary-inspected: only the Disabled property of the
+# original 19 Script/LocalScript instances changed. Pin the audited artifact.
+import hashlib
+assert hashlib.sha256((ROOT/"assets/OriginalVendingMachine.rbxm").read_bytes()).hexdigest()=="53a52fba31415dbfc93e0549a39790262c05bf922e05fa1b984f7e42e7c4e55d"
+load(r"""
+game={GetService=function() return {} end}
+script={Parent=setmetatable({}, {__index=function(_,key)return key end})}
+require=function()return {}end
+"""+"local N="+module("NativeVending")+r"""
+local slots=N.assign({}, {a={},b={},c={}}, {"c","a","b"})
+assert(slots["1A"]=="c" and slots["1B"]=="a" and slots["1C"]=="b")
+slots=N.assign(slots,{a={Stock=0},b={},d={}})
+assert(slots["1A"]=="d" and slots["1B"]=="a" and slots["1C"]=="b")
+assert(N.code("1","")=="1" and N.code("A","1")=="1A")
+assert(N.code("B","1A")==nil and N.code("A","")==nil and N.code("2","1A")=="2")
+local all={} for i=1,12 do all[tostring(i)]={} end
+local assigned=N.assign({},all)
+local count=0 for k,v in pairs(assigned) do count=count+1 end
+assert(count==9)
+print("PASS: nine actual keypad lanes, stable codes through sellout/restocking, bounded slot allocation and row-letter input")
+""")
+native=(ROOT/"src/server/NativeVending.lua").read_text()
+setup=(ROOT/"src/server/NativeVendingSetup.lua").read_text()
+assert 'lane.Rest*CFrame.Angles(0,0,alpha*2*math.pi)' in native
+assert 'lane.Shelf.CFrame.LookVector*(travel*alpha)' in native
+assert 'root.Anchored=false' in native and 'root.SetNetworkOwner,root,nil' in native
+assert 'n.Bottom.AssemblyLinearVelocity=n.Bottom.CFrame.LookVector*10' in native
+assert 'stock:ClearAllChildren()' in setup and 'stock["Chips"..j].CFrame' in setup
+assert 'm.Native then' in machine_src and 'Use the physical keypad to buy.' in machine_src
+assert 'MachineData.cleanPending(value.PendingVending)' in (ROOT/"src/server/Profiles.lua").read_text()
+assert 'WorldSetup.nativeVending' in machine_src
+print("PASS: audited source checksum, original spring/conveyor path, empty native template, buyer GUI blocked, pending profile migration")
 lib.lua_close(st)

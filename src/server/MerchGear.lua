@@ -398,7 +398,7 @@ function G:equip(r,id,character)
     if p then
         tool:SetAttribute("WCE_ItemId",id)
         tool:SetAttribute("WCE_WeaponKind",item.GearKind)
-        tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and "Click to drink one soda" or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
+        tool.ToolTip=item.GearKind=="Gun" and "Click to fire • 3.5s reload" or item.GearKind=="Soda" and (item.NativeSnack and "Use to eat one snack" or "Click to drink one soda") or item.GearKind=="Fish" and "Click to throw one fish" or "Face your target and click"
         local backpack=p:FindFirstChildOfClass("Backpack")
         if not backpack then self:clear(r,"Tool") return false,"Backpack unavailable." end
         if item.GearKind=="Laser" or item.GearKind=="Magic" then
@@ -922,7 +922,7 @@ function G:use(r,npcTarget,ambient,aimPoint,charge)
             if stock[e.Id]<=0 then stock[e.Id]=nil self:clear(r,"Tool") if r.NPC then self:restoreNPCGear(r) end end
             h.Health=math.min(h.MaxHealth,h.Health+(self.ctx.config.Gear.SodaHeal or 10))
             Audio.play(self.ctx,"Drink",root,2)
-            if r.Player then self.ctx:state(r.Player) self.ctx:notice(r.Player,"Refreshed! One soda consumed.") end
+            if r.Player then self.ctx:state(r.Player) self.ctx:notice(r.Player,item.NativeSnack and "Snack eaten!" or "Refreshed! One soda consumed.") end
         end)
         return true
     end

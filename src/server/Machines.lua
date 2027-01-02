@@ -1,4 +1,4 @@
--- Worst Convention Ever | owned and public vending & claw machines | v1.1.41.1
+-- Worst Convention Ever | owned and public vending & claw machines | v1.1.42
 local HttpService=game:GetService("HttpService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local ServerStorage=game:GetService("ServerStorage")
@@ -10,6 +10,8 @@ local A=require(script.Parent.AchievementData)
 local Feel=require(script.Parent.TransactionFeel)
 local Mechanic=require(script.Parent.MachineMechanics)
 local Placement=require(script.Parent.ArcadePlacement)
+local Native=require(script.Parent.NativeVending)
+local Players=game:GetService("Players")
 local Machines={}
 Machines.__index=Machines
 local function token() return HttpService:GenerateGUID(false) end
@@ -22,7 +24,7 @@ local function hexColor(v)
     return Color3.fromRGB(tonumber(v:sub(1,2),16),tonumber(v:sub(3,4),16),tonumber(v:sub(5,6),16))
 end
 local function compatible(site,kind) return site.Allowed=="Any" or site.Allowed==kind end
-local function sanitize(model,limit,display)
+local function sanitize(model,limit,display,native)
     local objects=model:GetDescendants()
     local count=model:IsA("BasePart") and 1 or 0
     for _,o in ipairs(objects) do if o:IsA("BasePart") then count+=1 end end
@@ -34,13 +36,15 @@ local function sanitize(model,limit,display)
         end
     end
     for _,o in ipairs(objects) do
-        if o:IsA("LuaSourceContainer") or o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then o:Destroy() else clean(o) end
+        if o:IsA("LuaSourceContainer") or o:IsA("ProximityPrompt") or o:IsA("RemoteEvent") or o:IsA("RemoteFunction")
+            or o:IsA("BindableEvent") or o:IsA("BindableFunction")
+            or (o:IsA("ClickDetector") and not (native and o:IsDescendantOf(model.Keypad.Buttons))) then o:Destroy() else clean(o) end
     end
     clean(model)
     return true
 end
 function Machines.new(ctx)
-    local self=setmetatable({ctx=ctx,cfg=ctx.config.Machines,sites={},active={},sessions={},attempts={},clawAt={},brandAt={},rng=Random.new()},Machines)
+    local self=setmetatable({ctx=ctx,cfg=ctx.config.Machines,sites={},active={},sessions={},attempts={},vends={},clawAt={},brandAt={},rng=Random.new()},Machines)
     local function scenes(name)
         local list,seen={},{}
         local map=ctx.map[name]
@@ -70,6 +74,10 @@ function Machines.new(ctx)
             record.Palette=self.cfg.Palettes[preset.Palette] and preset.Palette or record.Palette
             record.Logo=self.cfg.Logos[preset.Logo] and preset.Logo or "none"
             site.Current={Site=site,Token=token(),Art=model,Record=record,RefillAt=now()+self.cfg.PublicRefillSeconds,BrandEpoch=0,Rig=Mechanic.inspect(model,preset.Type)}
+            if preset.Type=="Vending" then
+                site.Current.Native=Native.inspect(model)
+                assert(site.Current.Native,"Native vending rig missing; run WorldSetup.nativeVending() in Edit mode")
+            end
             for _,key in ipairs(sorted(preset.Stock or {})) do
                 local offer=preset.Stock[key]
                 if D.product(ctx.config,record,key) and self:productReady(site.Current,key) and type(offer)=="table" and U.integer(offer.Price,1,self.cfg.MaxPrice)
@@ -93,6 +101,7 @@ function Machines.new(ctx)
             site.Original={}
             for id,v in pairs(record.Listings) do site.Original[id]=v.Stock end
             self:addSite(site)
+            if site.Current.Native then self:bindNative(site.Current) end
         else U.warn("Public machine needs Model, Interaction Part, valid Preset and available site capacity: "..model.Name) end
         end)
         if not ok then U.warn("Public machine skipped: "..model.Name.." | "..tostring(err)) end
@@ -175,14 +184,12 @@ function Machines:template(kind)
     local templates=assets and assets:FindFirstChild("Machines")
     local template=templates and templates:FindFirstChild(self.cfg.Types[kind].Template)
     if template and template:IsA("Model") and template.Archivable then
+        if kind=="Vending" then return Native.inspect(template) and template or nil end
         local rig=Mechanic.inspect(template,kind)
         if rig and (kind=="Claw" or rig.From) then return template end
     end
-    -- Public examples are valid only when they already have a working mechanism.
-    for _,other in ipairs(self.sites or {}) do
-        local m=other.Public and other.Current
-        if kind=="Vending" and m and other.Allowed==kind and m.Rig and m.Art.Archivable and m.Rig.From then return m.Art end
-    end
+    -- Vending requires the empty, explicitly prepared original template.
+    -- Never clone a stocked public cabinet (or generated placeholder).
 end
 function Machines:build(site,kind)
     local template=self:template(kind)
@@ -196,7 +203,12 @@ function Machines:build(site,kind)
     for _,o in ipairs(model:GetDescendants()) do
         if o.Name=="WCE_ProductDisplay" or o.Name=="WCE_MachineSign" or o.Name=="WCE_MachineDelivery" or o.Name=="WCE_Logo" then o:Destroy() end
     end
-    if not sanitize(model,256,false) then model:Destroy() return nil end
+    local native=kind=="Vending" and Native.inspect(model)
+    if kind=="Vending" and not native then model:Destroy() return nil end
+    if native then
+        for _,lane in pairs(native.Lanes) do lane.Stock:ClearAllChildren() end
+    end
+    if not sanitize(model,256,false,native) then model:Destroy() return nil end
     model:PivotTo(site.Mount.CFrame)
     return model
 end
@@ -216,7 +228,15 @@ function Machines:visual(site)
         part:SetAttribute("WCE_SaleSerial",nil)
     end
     if site.Prompt then
-        site.Prompt.ActionText=m and (r and r.Type=="Claw" and "Play / manage claw" or "Buy / manage merchandise") or "Install a machine"
+        site.Prompt.Enabled=not (m and m.Native and site.Public)
+        if m and m.Native and m.Owner then
+            site.Prompt:SetAttribute("WCE_PromptOwner",m.Owner.UserId)
+            Tags:AddTag(site.Prompt,"WCE_OwnedVendingPrompt")
+        elseif Tags:HasTag(site.Prompt,"WCE_OwnedVendingPrompt") then
+            Tags:RemoveTag(site.Prompt,"WCE_OwnedVendingPrompt")
+            site.Prompt:SetAttribute("WCE_PromptOwner",nil)
+        end
+        site.Prompt.ActionText=m and (m.Native and "Manage machine" or r and r.Type=="Claw" and "Play / manage claw" or "Buy / manage merchandise") or "Install a machine"
         site.Prompt.ObjectText=r and self:brand(m,r) or site.Name
     end
     if site.Pad and site.Pad.Parent then site.Pad.Transparency=m and 1 or site.PadAlpha end
@@ -233,7 +253,10 @@ function Machines:visual(site)
                 if folder:IsA("BasePart") then folder.Color=color end
             end
             for _,o in ipairs(art:GetDescendants()) do
-                if o:IsA("BasePart") and o:GetAttribute("WCE_MachineColorRole")==key then o.Color=color end
+                if o:IsA("BasePart") and o:GetAttribute("WCE_MachineColorRole")==key then
+                    o.Color=color
+                    if o:IsA("UnionOperation") then o.UsePartColor=true end
+                end
             end
         end
     end
@@ -247,6 +270,10 @@ function Machines:visual(site)
             local decal=Instance.new("Decal") decal.Name="WCE_Logo" decal.Face=Enum.NormalId.Front
             decal.Texture="rbxassetid://"..string.format("%.0f",logo.AssetId) decal.Parent=logoPart
         end
+    end
+    if m.Native then
+        Native.refresh(m,r,self.ctx.config,self:brand(m,r))
+        return
     end
     local originalLook=site.Public and art:GetAttribute("WCE_KeepPublicLook")==true
     if not originalLook and not (m.Sign and m.Sign.Parent) then
@@ -301,8 +328,10 @@ end
 function Machines:productReady(m,id)
     local r=self:record(m)
     local item=self.ctx.config.Items[id]
-    return r~=nil and item~=nil and (not self.ctx.assetReady or self.ctx.assetReady(item))
-        and Mechanic.fit(m.Art,r.Type,Mechanic.source(item,id),m.Rig)
+    if not r or not item or (self.ctx.assetReady and not self.ctx.assetReady(item)) then return false end
+    local source=Mechanic.source(item,id)
+    if m.Native then return Native.fit(source)~=nil end
+    return Mechanic.fit(m.Art,r.Type,source,m.Rig)
 end
 -- The public machine may have been registered before the Studio asset repair.
 -- Add a missing preset only once, using the original validated preset stock.
@@ -343,6 +372,9 @@ function Machines:cancel(p)
 end
 function Machines:open(p,site)
     if not self.ctx.profiles:get(p) or not U.canInteract(p,site.Part,self.ctx.config.InteractionDistance+2) then return end
+    if site.Current and site.Current.Native and site.Current.Owner~=p then
+        self.ctx:notice(p,"Use the machine's physical keypad: row, letter, Enter.") return
+    end
     local a=self.attempts[p]
     if a and a.Machine.Site~=site then if a.Phase=="Checkout" then return end self:cancel(p) end
     self:show(p,site,true)
@@ -360,6 +392,7 @@ function Machines:show(p,site,opening,old)
     local d=self.ctx.profiles:get(p)
     if not d or not site.Part.Parent or (old and self.sessions[p]~=old) then return end
     local m=site.Current
+    if m and m.Native and m.Owner~=p then return end
     local r,owner=self:record(m)
     local session={Site=site,Token=token(),Generation=site.Generation,Expires=now()+self.cfg.SessionSeconds,Character=p.Character}
     self.sessions[p]=session
@@ -389,7 +422,8 @@ function Machines:show(p,site,opening,old)
                 end
             end
         end
-        data.Busy=m.Busy==true or m.Attempt~=nil
+        data.Busy=m.Busy==true or m.Attempt~=nil or m.Vend~=nil
+        data.Native=m.Native~=nil
         data.ClawReady=r.Type~="Claw" or m.Rig~=nil
         data.VisiblePrizes=r.Type=="Claw" and #(m.DisplayUnits or {}) or nil
         data.PeerBusy=not data.Owns and self:peerBusy(p,m) or false
@@ -397,7 +431,9 @@ function Machines:show(p,site,opening,old)
             local line=r.Listings[id]
             local item=self.ctx.config.Items[id]
             local canSell=D.product(self.ctx.config,r,id)~=nil and self:productReady(m,id) and (not m.Owner or self.ctx.permits:canSell(owner,id))
-            table.insert(data.Listings,{Id=id,Name=item and item.Name or id,Price=line.Price,Stock=line.Stock,Valid=canSell})
+            local code
+            if m.Native then for k,v in pairs(m.Native.Slots) do if v==id then code=k break end end end
+            table.insert(data.Listings,{Id=id,Name=item and item.Name or id,Price=line.Price,Stock=line.Stock,Valid=canSell,Code=code})
         end
         if data.Owns then
             for _,id in ipairs(sorted(self.ctx.config.Items)) do
@@ -435,7 +471,9 @@ function Machines:deploy(p,s,kind,id,expected)
     local ok,art=pcall(function() return self:build(site,kind) end)
     if not ok or not art then return false,"Machine template invalid. Ask the developer to inspect it." end
     local rig=Mechanic.inspect(art,kind)
-    if not rig or (kind=="Vending" and not rig.From) then art:Destroy() return false,"Machine template needs its physical control markers." end
+    local native=kind=="Vending" and Native.inspect(art) or nil
+    if (kind=="Vending" and not native) or (kind=="Claw" and not rig) then
+        art:Destroy() return false,"Machine template needs its original physical controls." end
     local spot=site.Model
     if spot and spot:GetAttribute("WCE_LobbyMachineSpot")==true then
         local room={CFrame=spot:GetAttribute("WCE_LobbyRoomCF"),Size=spot:GetAttribute("WCE_LobbyRoomSize"),FloorY=spot:GetAttribute("WCE_LobbyFloorY")}
@@ -457,10 +495,12 @@ function Machines:deploy(p,s,kind,id,expected)
         id=token() r=D.make(c,kind)
         d.Money-=expected d.Machines[id]=r
     end
-    local m={Site=site,Owner=p,Id=id,Token=token(),Art=art,Rig=rig,BrandEpoch=0,NextNPC=now()+self.cfg.NPCMinSeconds}
+    local m={Site=site,Owner=p,Id=id,Token=token(),Art=art,Rig=rig,Native=native,BrandEpoch=0,NextNPC=now()+self.cfg.NPCMinSeconds}
     site.Current=m site.Generation+=1 active[id]=m
     art.Name="WCE_Machine_"..id art.Parent=ctx.runtime
-    self:visual(site) self:restoreBrand(m)
+    self:visual(site)
+    if native then self:bindNative(m) end
+    self:restoreBrand(m)
     ctx:state(p)
     return true,"Installed! Restock and customize at this spot."
 end
@@ -469,6 +509,7 @@ function Machines:pack(m)
     local site=m.Site
     if site.Current~=m then return end
     if m.Attempt then self:cancel(m.Attempt.Player) end
+    if m.Vend then self:finishNative(m.Vend,true) end
     local active=self.active[m.Owner] if active then active[m.Id]=nil end
     site.Current=nil site.Generation+=1
     if m.SignGui then m.SignGui:Destroy() end
@@ -483,15 +524,19 @@ function Machines:available(m,id,price)
     if m.Owner and not self.ctx.permits:canSell(d,id) then return nil end
     return r,line,d
 end
-function Machines:pay(p,m,id,price)
+function Machines:pay(p,m,id,price,deliveryToken)
     local ctx,c=self.ctx,self.ctx.config
     local r,line,seller=self:available(m,id,price)
     local buyer=ctx.profiles:get(p)
-    if not r or p==m.Owner or not buyer or buyer.Money<price or (buyer.Inventory[id] or 0)>=c.MaxItemCount then
+    if not r or p==m.Owner or not buyer or buyer.Money<price or (buyer.Inventory[id] or 0)>=c.MaxItemCount
+        or (deliveryToken and buyer.PendingVending) then
         return false,"Stock, cash, price or inventory changed."
     end
     if not m.Owner then
-        buyer.Money-=price buyer.Inventory[id]=(buyer.Inventory[id] or 0)+1 line.Stock-=1
+        if deliveryToken then
+            if not D.reserve(buyer,id,deliveryToken) then return false,"Collect your previous purchase first." end
+        else buyer.Inventory[id]=(buyer.Inventory[id] or 0)+1 end
+        buyer.Money-=price line.Stock-=1
         A.add(buyer,r.Type=="Claw" and "ClawWin" or "VendingPurchase",1)
         ctx:state(p)
     else
@@ -505,7 +550,10 @@ function Machines:pay(p,m,id,price)
         local a,b=ctx.profiles:clean(buyer),ctx.profiles:clean(seller)
         local saved=b.Machines[m.Id] and b.Machines[m.Id].Listings[id]
         if not saved or saved.Stock<1 or saved.Price~=price then return false,"Machine snapshot changed." end
-        a.Money-=price a.Inventory[id]=(a.Inventory[id] or 0)+1
+        if deliveryToken then
+            if not D.reserve(a,id,deliveryToken) then return false,"Collect your previous purchase first." end
+        else a.Inventory[id]=(a.Inventory[id] or 0)+1 end
+        a.Money-=price
         A.add(a,r.Type=="Claw" and "ClawWin" or "VendingPurchase",1)
         saved.Stock-=1 b.Money+=price D.stats(c,b.Machines[m.Id],price)
         m.Busy=true
@@ -520,7 +568,7 @@ function Machines:pay(p,m,id,price)
         local visualOK,err=pcall(self.saleVisual,self,m,id)
         if not visualOK then U.warn("Machine sale display: "..tostring(err)) end
     end
-    return true,"Received "..c.Items[id].Name.." for $"..price.."."
+    return true,(deliveryToken and "Paid $"..price..". Collect from the tray." or "Received "..c.Items[id].Name.." for $"..price..".")
 end
 function Machines:saleVisual(m,id)
     local part=m.Site.Part
@@ -530,8 +578,99 @@ function Machines:saleVisual(m,id)
         part:SetAttribute("WCE_SaleSerial",m.SaleSerial)
     end
     local r=self:record(m)
-    if r and r.Type=="Vending" then pcall(Mechanic.dispense,m,Mechanic.source(self.ctx.config.Items[id],id)) end
+    if r and r.Type=="Vending" and not m.Native then pcall(Mechanic.dispense,m,Mechanic.source(self.ctx.config.Items[id],id)) end
     self:visual(m.Site)
+end
+-- Original mechanical vending checkout, separate from buyer GUI and the
+-- generic claw transaction. Price comes from a server-owned keypad quote.
+function Machines:bindNative(m)
+    Native.bind(m,self,function(p,machine,code,id,price,button)
+        self:beginNative(p,machine,code,id,price,button)
+    end)
+end
+function Machines:claimNative(p,expected,automatic)
+    local data=self.ctx.profiles:get(p)
+    local id=data and D.claim(self.ctx.config,data,expected)
+    if not id then return false end
+    self.ctx:state(p)
+    if not automatic and self.ctx.gear then self.ctx.gear:take(p,id) end
+    if p.Parent==Players then
+        local name=self.ctx.config.Items[id].Name
+        Feel.receipt(self.ctx,p,(automatic and "Purchase saved: " or "Collected: ")..name)
+    end
+    return true
+end
+function Machines:finishNative(a,automatic)
+    local m,p=a.Machine,a.Player
+    if self.vends[p]~=a then return end
+    self.vends[p]=nil
+    if a.Touch then a.Touch:Disconnect() a.Touch=nil end
+    if a.PickTouch then a.PickTouch:Disconnect() end
+    if a.Prompt then a.Prompt:Destroy() end
+    if a.Art then a.Art:Destroy() end
+    if m.Vend==a then
+        m.Vend=nil
+        if m.Site.Current==m and m.Art.Parent then
+            Native.reset(m,a.Code)
+            local ok,err=pcall(self.visual,self,m.Site)
+            if not ok then U.warn("Native vending display reset: "..tostring(err)) end
+        end
+    end
+    -- If closing/frozen or full, the pending record remains saved and the
+    -- scheduler retries later. Never discard an item already paid for.
+    self:claimNative(p,a.Token,automatic)
+end
+function Machines:beginNative(p,m,code,id,price,button)
+    local n=m.Native
+    local d=self.ctx.profiles:get(p)
+    local units=n and n.Units[code]
+    if not n or m.Site.Current~=m or m.Vend or self.vends[p] or not d or d.PendingVending
+        or m.Owner==p or n.Slots[code]~=id or not units or not units[1] or not units[1].Art.Parent
+        or not U.canInteract(p,button,12) or not self:available(m,id,price) then
+        self.ctx:notice(p,"Machine, stock or account unavailable. Try again.") return
+    end
+    local a={Token=token(),Code=code,Player=p,Machine=m,Character=p.Character,Phase="Checkout",Expires=now()+12}
+    self.vends[p]=a m.Vend=a
+    n.Text.Text="Checking..."
+    local executed,paid,msg=pcall(self.pay,self,p,m,id,price,a.Token)
+    if not executed then U.warn("Native vending checkout: "..tostring(paid)) end
+    if self.vends[p]~=a then return end -- player or cabinet left during settlement
+    if not executed or not paid then
+        self:finishNative(a,true)
+        if m.Art.Parent then n.Text.Text="Not available" end
+        self.ctx:notice(p,executed and msg or "Checkout interrupted. Purchase recovery is automatic.")
+        return
+    end
+    a.Phase="Dispensing" a.Expires=now()+12
+    self.ctx:notice(p,msg)
+    local function alive()
+        return self.vends[p]==a and m.Vend==a and m.Site.Current==m and m.Art.Parent~=nil
+            and p.Character==a.Character and now()<a.Expires
+    end
+    local function landed(root)
+        if not alive() then return end
+        a.Phase="Collect" a.Expires=now()+30
+        local function collect(player)
+            if player~=p or not alive() or not U.canInteract(p,n.Delivery,10) then return end
+            if self:claimNative(p,a.Token,false) then self:finishNative(a,false) end
+        end
+        -- Actual collection tray, no purchase screen. Click the physical
+        -- package, touch it, or use the tray's native cross-device prompt.
+        root:SetAttribute("WCE_NativeVendingKey",true)
+        local detector=Instance.new("ClickDetector") detector.MaxActivationDistance=10 detector.Parent=root
+        detector.MouseClick:Connect(collect)
+        a.PickTouch=root.Touched:Connect(function(hit)
+            if p.Character and hit:IsDescendantOf(p.Character) then collect(p) end
+        end)
+        a.Prompt=U.prompt(n.Delivery,"Collect purchase",self.ctx.config.Items[id].Name,collect,9)
+        a.Prompt:SetAttribute("WCE_PromptOwner",p.UserId)
+        Tags:AddTag(a.Prompt,"WCE_OwnedVendingPrompt")
+    end
+    task.spawn(function()
+        local ok,reached=pcall(Native.vend,m,code,a,alive,landed)
+        if not ok then U.warn("Native vending mechanism: "..tostring(reached)) end
+        if self.vends[p]==a and (not ok or not reached) then self:finishNative(a,true) end
+    end)
 end
 function Machines:stock(p,m,id,n,mode)
     local ctx,c=self.ctx,self.ctx.config
@@ -674,7 +813,10 @@ function Machines:act(p,req)
     end
     local r=self:record(m)
     if not r or m.Busy then done(false,"Machine is temporarily unavailable.") return end
-    if action=="Purchase" and r.Type=="Vending" and not m.Attempt then done(self:pay(p,m,req.Id,req.Price)) return end
+    if action=="Purchase" and r.Type=="Vending" and not m.Attempt then
+        done(false,"Use the physical keypad to buy.")
+        return
+    end
     if action=="StartClaw" then done(self:startClaw(p,m)) return end
     if action=="DropClaw" then done(self:dropClaw(p,m,req)) return end
     if action=="CancelClaw" then
@@ -682,7 +824,7 @@ function Machines:act(p,req)
         if a and a.Machine==m and a.Phase~="Checkout" then self:cancel(p) done(true,"Attempt cancelled. No fee.") else done(false,"No cancellable attempt.") end
         return
     end
-    if m.Owner~=p or m.Attempt then done(false,"Owner controls are unavailable during a customer attempt.") return end
+    if m.Owner~=p or m.Attempt or m.Vend then done(false,"Owner controls are unavailable during a customer attempt.") return end
     if action=="Pack" then self:pack(m) done(true,"Machine stored with all stock and earnings history.") return end
     if action=="StockInventory" or action=="StockWholesale" or action=="Withdraw" then
         done(self:stock(p,m,req.Id,req.Quantity,action=="StockInventory" and "Inventory" or action=="StockWholesale" and "Wholesale" or "Withdraw")) return
@@ -713,7 +855,7 @@ function Machines:act(p,req)
         local filtered=self:filter(p,raw) -- yields; never broadcast unfiltered text
         local fresh=self:record(m)
         if not filtered then done(false,"Name filtering unavailable. Use a preset brand.") return end
-        if self.sessions[p]~=s or site.Current~=m or not fresh or m.Busy or m.Attempt or s.Expires<now() or s.Character~=p.Character
+        if self.sessions[p]~=s or site.Current~=m or not fresh or m.Busy or m.Attempt or m.Vend or s.Expires<now() or s.Character~=p.Character
             or not U.canInteract(p,site.Part,self.ctx.config.InteractionDistance+2) then done(false,"Machine or account changed.") return end
         fresh.BrandText=raw m.FilteredBrand=filtered m.BrandEpoch+=1
     else done(false,"Unknown machine action.") return end
@@ -722,7 +864,7 @@ end
 function Machines:npcOptions(m,rNPC)
     local r,d=self:record(m)
     local options={}
-    if not r or not m.Owner or m.Busy or m.Attempt or m.Site.Current~=m or not m.Site.Part:IsDescendantOf(workspace)
+    if not r or not m.Owner or m.Busy or m.Attempt or m.Vend or m.Site.Current~=m or not m.Site.Part:IsDescendantOf(workspace)
         or now()<m.NextNPC then return options end
     for id,line in pairs(r.Listings) do
         local product=D.product(self.ctx.config,r,id)
@@ -761,6 +903,17 @@ function Machines:findFor(rNPC)
 end
 function Machines:tick()
     local t=now()
+    for p,a in pairs(self.vends) do
+        if a.Phase~="Checkout" and (t>=a.Expires or not a.Machine.Art.Parent or a.Machine.Site.Current~=a.Machine or p.Character~=a.Character) then
+            self:finishNative(a,true)
+        end
+    end
+    for _,p in ipairs(Players:GetPlayers()) do
+        if not self.vends[p] then
+            local d=self.ctx.profiles:get(p)
+            if d and d.PendingVending then self:claimNative(p,d.PendingVending.Token,true) end
+        end
+    end
     for p,a in pairs(self.attempts) do
         if a.Phase~="Checkout" and (t>a.Expires or p.Character~=a.Character or not self.ctx.profiles:get(p)
             or a.Machine.Site.Current~=a.Machine or not U.canInteract(p,a.Machine.Site.Part,self.ctx.config.InteractionDistance+2)) then
@@ -777,7 +930,14 @@ function Machines:tick()
         if m and not site.Part:IsDescendantOf(workspace) then
             if m.Owner then self:pack(m) else if m.Attempt then self:cancel(m.Attempt.Player) end site.Current=nil site.Generation+=1 end
         elseif m then
-            if site.Public and not m.Attempt and t>=m.RefillAt then
+            if m.Native and not m.Vend then
+                local r=self:record(m)
+                local input=m.Native.Input
+                if input and (t>=input.Expires or not input.Player.Parent or not U.near(input.Player,site.Part,15)) then
+                    m.Native.Input=nil if r then Native.idle(m,self:brand(m,r)) end
+                end
+            end
+            if site.Public and not m.Attempt and not m.Vend and t>=m.RefillAt then
                 m.RefillAt=t+self.cfg.PublicRefillSeconds
                 for id,n in pairs(site.Original) do m.Record.Listings[id].Stock=n end
                 self:visual(site)
@@ -790,6 +950,7 @@ function Machines:tick()
     end
 end
 function Machines:remove(p)
+    if self.vends[p] then self:finishNative(self.vends[p],true) end
     self:cancel(p) self.sessions[p]=nil self.clawAt[p]=nil self.brandAt[p]=nil
     local active=self.active[p]
     if active then

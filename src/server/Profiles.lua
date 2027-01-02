@@ -173,6 +173,7 @@ function Profiles:clean(value)
     end
     grantStarterStock(data,c,value)
     data.Machines=MachineData.clean(c,value.Machines)
+    data.PendingVending=MachineData.cleanPending(value.PendingVending)
     A.clean(data,value)
     D.clean(data,value)
     M.clean(data,value)
