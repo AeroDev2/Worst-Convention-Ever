@@ -43,12 +43,20 @@ function R.movePlan(cfg,old,destination,keep)
     end
     return {Fee=fee,Choices=choices,Listings=listings,Keep=#choices>0 and keep or nil}
 end
+function R.categorySlotFull(cfg,s,cat,groups)
+    groups=groups or R.categories(cfg,s)
+    if groups[cat] then return false end
+    local n=0 for _ in pairs(groups) do n+=1 end
+    return n>=R.slots(s)
+end
+function R.rentalKey(s)
+    return tostring(s.Id)..":"..tostring(s.RentalSerial or 0)
+end
 function R.block(cfg,s,id)
     if s.Listings[id] then return nil end
     local cat=R.category(cfg.Items[id])
     local groups=R.categories(cfg,s)
     if (groups[cat] or 0)>=(cfg.Booth.MaxListings or 10) then return "This category is full" end
-    local n=0 for _ in pairs(groups) do n+=1 end
-    if not groups[cat] and n>=R.slots(s) then return "No free category slot — clear a category first" end
+    if R.categorySlotFull(cfg,s,cat,groups) then return "No free category slot — switch categories" end
 end
 return R

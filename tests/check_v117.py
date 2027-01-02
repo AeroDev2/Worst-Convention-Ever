@@ -3570,4 +3570,115 @@ row.Parent=nil
 assert(resize(row)==false)
 print("PASS: late calendar resize ignores incomplete/destroyed tiles and still sizes seven valid cards")
 ''')
+# v1.1.38: reproduce the actual stand "Unavailable" state, then take the
+# exact server paths used by the replacement and the Buy & list buttons.
+load(r'''
+math.clamp=function(v,a,b)return math.max(a,math.min(b,v))end
+table.find=function(t,v)for i,x in ipairs(t)do if x==v then return i end end end
+workspace={}
+game={GetService=function()return {}end}
+local rules='''+module("StandRules")+r'''
+local U={str=function(v)return type(v)=="string"end,integer=function(v,a,b)return type(v)=="number" and v%1==0 and v>=a and v<=b end}
+local Feel={receipt=function()end}
+local presentation={available=function(_,_,d,id)return d and d.Inventory[id] or 0 end,snapshot=function()return {Count=0}end}
+script={Parent=setmetatable({},{__index=function(_,k)return k end})}
+require=function(k)
+    if k=="StandRules" then return rules elseif k=="Util" then return U
+    elseif k=="TransactionFeel" then return Feel elseif k=="BoothPresentation" then return presentation end
+    return {}
+end
+local Shops='''+module("Shops")+r'''
+local Permits='''+module("Permits")+r'''
+local B='''+module("Booths")+r'''
+local p,other={DisplayName="Seller"},{DisplayName="Other"}
+local d={Money=125,Inventory={shirt=4,staff=1},Permits={magic="Granted",lasers="Granted",spacegear="Granted",hat="Pending"}}
+local cfg={MaxMoney=100000,MaxItemCount=100,Booth={MaxListings=10,MaxPrice=1000,NPCPriceMultiplier=2,NPCPremiumBudget=320},
+    Wholesale={MinBatch=5,PriceMultiplier=.8},
+    Items={shirt={WearSlot="Shirt",ShopPrice=10,SellPrice=10},
+    staff={Category="Magic",Permit="magic",ShopPrice=120,SellPrice=100},
+    staff2={Category="Magic",Permit="magic",ShopPrice=125,SellPrice=100},
+    laser={Category="Laser",Permit="lasers",ShopPrice=100,SellPrice=90},
+    laser2={Category="Laser",Permit="lasers",ShopPrice=110,SellPrice=90},
+    laser3={Category="Laser",Permit="lasers",ShopPrice=120,SellPrice=90},
+    laser4={Category="Laser",Permit="lasers",ShopPrice=130,SellPrice=90},
+    hat={Category="Hat",Permit="hat",ShopPrice=20,SellPrice=20},
+    helmet={Category="Space",Permit="spacegear",ShopPrice=40,SellPrice=30}}}
+local ctx={config=cfg,profiles={get=function(_,who)if who==p or who==other then return d end end},
+    assetReady=function(item)return item~=cfg.Items.helmet end,
+    clothing={ready=function()return true end},
+    notice=function()end,state=function()end,announce=function()end,commerce={dealerOpen=function()return true end}}
+ctx.permits=setmetatable({ctx=ctx},Permits)
+ctx.shops=setmetatable({ctx=ctx},Shops)
+local attrs={}
+local part={GetAttribute=function(_,k)return attrs[k]end,SetAttribute=function(_,k,v)attrs[k]=v end}
+local s={Id=1,RentalSerial=2,Owner=p,Part=part,Name="Stand",Listings={shirt=44},Announced=true,
+    AutoPending={shirt=true},ManualRemoved={staff=true}}
+local b=setmetatable({ctx=ctx,owned={[p]=s},session=function()return s end,
+    refresh=function()end,show=function()end},B)
+local payload=b:payload(p,s)
+assert(payload.Wholesale.Magic.Ready==2 and payload.Wholesale.Magic.SlotBlocked)
+assert(payload.Groups.Magic.Listable==0 and payload.Groups.Magic.EligibleOwned==1)
+assert(not payload.Wholesale.Laser.Orders["3"] and payload.Wholesale.Laser.Ready==4)
+assert(payload.Wholesale.Hat.Locked==1 and payload.Wholesale.Space.Missing==1)
+-- Wholesale remains independent of stand space.
+assert(ctx.shops:categories(p,d,nil).Laser.Orders["all"].Variants==4)
+local cash=d.Money
+assert(not b:switchCategory(other,"Magic","Clothing",payload.RentalKey))
+assert(not b:switchCategory(p,"Space","Clothing",payload.RentalKey))
+assert(not b:switchCategory(p,"Hat","Clothing",payload.RentalKey))
+assert(not b:switchCategory(p,"bogus","Clothing",payload.RentalKey))
+assert(not b:switchCategory(p,"Magic","Clothing","1:old"))
+assert(not b:switchCategory(p,"Magic","Laser",payload.RentalKey))
+assert(s.Listings.shirt==44 and d.Money==cash)
+assert(b:switchCategory(p,"Magic","Clothing",payload.RentalKey))
+assert(s.Listings.staff and not s.Listings.shirt and not s.AutoPending and not s.ManualRemoved.staff)
+assert(d.Inventory.shirt==4 and d.Inventory.staff==1 and d.Money==cash)
+-- Switch from occupied category to one with no inventory: no debit, no
+-- forced fee, valid stock quote immediately afterwards.
+assert(b:switchCategory(p,"Laser","Magic",payload.RentalKey))
+assert(not next(s.Listings) and d.Inventory.staff==1 and d.Money==cash)
+payload=b:payload(p,s)
+local mixed=payload.Wholesale.Laser.Orders["3"]
+local one=payload.Wholesale.Laser.Orders["1"]
+assert(mixed.Cost>cash and one.Cost<=cash and one.Units==1)
+b:stockCategory(p,"Laser",mixed.Key,1) assert(d.Money==cash and not next(s.Listings))
+b:stockCategory(p,"Laser",mixed.Key,3) assert(d.Money==cash and not next(s.Listings))
+b:stockCategory(p,"Laser",one.Key,1) assert(d.Money==cash-one.Cost and d.Inventory.laser==1 and s.Listings.laser)
+b:stockCategory(p,"Laser",one.Key,1) assert(d.Money==cash-one.Cost and d.Inventory.laser==1)
+-- A large stand has a free second category. It must never remove an old
+-- listing until both slots really are occupied and the seller chooses one.
+s.Large=true
+assert(not b:switchCategory(p,"Magic","Laser",payload.RentalKey))
+assert(s.Listings.laser)
+b:listCategory(p,"Magic") assert(s.Listings.staff and s.Listings.laser)
+assert(b:switchCategory(p,"Clothing","Magic",payload.RentalKey))
+assert(s.Listings.shirt and s.Listings.laser and not s.Listings.staff)
+assert(d.Inventory.shirt==4 and d.Inventory.staff==1 and d.Inventory.laser==1)
+print("PASS: actual stand categories distinguish occupied slots and eligible stock, safe validated switching, affordable single-item purchase, stale quote rejection and large-table capacity")
+''')
+# Test the actual UI's pure status/quote helpers, not a separate mock copy.
+client=(ROOT/"src/client/WCE_Client.client.lua").read_text()
+choice=client[client.index("function view.standCategoryStatus("):client.index("local function permitStatus(")]
+load(r'''
+local view={}
+'''+lower(choice)+r'''
+local data={Categories={"Clothing"},CategorySlots=1}
+local empty={Listed=0,Units=0,Listable=0,EligibleOwned=0}
+local ready={Ready=4,Locked=0,Missing=0,Orders={}}
+local text,full,replace=view.standCategoryStatus(data,empty,ready)
+assert(text=="Switch category" and full and replace)
+local text,full,replace=view.standCategoryStatus(data,empty,{Ready=0,Locked=4,Missing=0,Orders={}})
+assert(text=="Permit needed" and full and not replace)
+assert(view.standCategoryStatus(data,empty,{Ready=0,Locked=0,Missing=1,Orders={}})=="Models unavailable")
+assert(view.standCategoryStatus(data,{Listed=0,Listable=0,EligibleOwned=1,Units=0},nil)=="Switch category")
+assert(view.standCategoryStatus(data,{Listed=1,Listable=0,Units=0},ready)=="0 stocked · 1 listed")
+data.Categories={}
+ready.Orders={["3"]={Cost=330},["1"]={Cost=100}}
+assert(view.standCategoryStatus(data,empty,ready)=="Order stock")
+local q,n=view.standStockQuote(ready,125) assert(n==1 and q.Cost==100)
+q,n=view.standStockQuote(ready,500) assert(n==3 and q.Cost==330)
+q,n=view.standStockQuote(ready,50) assert(n==1 and q.Cost==100)
+assert(view.standStockQuote(nil,100)==nil)
+print("PASS: actual UI category status distinguishes switch, permit, missing assets, stocked/sold out and affordable quote selection")
+''')
 lib.lua_close(st)

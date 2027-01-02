@@ -1,4 +1,4 @@
--- v1.1.37 | ReplicatedFirst: do not require ordinary replicated modules here.
+-- v1.1.38 | ReplicatedFirst: do not require ordinary replicated modules here.
 -- Milestones are observed, never time-simulated. This GUI is initial-join only.
 local Players=game:GetService("Players")
 local First=game:GetService("ReplicatedFirst")
@@ -24,7 +24,7 @@ local player=Players.LocalPlayer
 while not player do task.wait() player=Players.LocalPlayer end
 local playerGui=player:WaitForChild("PlayerGui")
 gui.Parent=playerGui -- the dark cover is available at the first possible UI frame
-print(string.format("[WCE Startup] Opaque loading cover v1.1.37 mounted after %.2fs.",os.clock()-started))
+print(string.format("[WCE Startup] Opaque loading cover v1.1.38 mounted after %.2fs.",os.clock()-started))
 
 -- Build the remaining lightweight text and progress bar after mounting.
 local content=Instance.new("Frame")
@@ -63,7 +63,7 @@ Run.RenderStepped:Wait()
 Run.RenderStepped:Wait()
 if gui.Parent~=playerGui then return end
 First:RemoveDefaultLoadingScreen()
-print("[WCE Startup] Loading screen v1.1.37 visible.")
+print("[WCE Startup] Loading screen v1.1.38 visible.")
 
 local function progress(loaded,boot,join,hud,synced,character)
     -- 5: screen created. 20: initial replication. 20: four server phases.

@@ -1,4 +1,4 @@
--- Worst Convention Ever | bootstrap v1.1.37
+-- Worst Convention Ever | bootstrap v1.1.38
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -14,8 +14,8 @@ end)
 local Config = require(shared:WaitForChild("Config"))
 -- Log the actual script revision, independently of the Config module, so
 -- a mixed or stale Rojo sync can be distinguished from a real startup bug.
-print("[WCE Startup] Server bootstrap v1.1.37 | config="..tostring(Config.Version))
-if Config.Version~="v1.1.37" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Server bootstrap v1.1.38 | config="..tostring(Config.Version))
+if Config.Version~="v1.1.38" then warn("[WCE Startup] Mixed server/config revisions. Reconnect Rojo and verify source.") end
 local U = require(script.Parent.Util)
 local Profiles = require(script.Parent.Profiles)
 local Hotel = require(script.Parent.Hotel)
@@ -539,7 +539,8 @@ remote.OnServerEvent:Connect(function(player,action,a,b,d)
     elseif action=="OpenWholesale" then ctx.shops:openOnline(player)
     elseif action=="BuyCategory" then ctx.shops:buyCategory(player,a,b,d)
     elseif action=="OpenOwnedStand" then ctx.booths:openOwned(player)
-    elseif action=="StockBoothCategory" then ctx.booths:stockCategory(player,a,b)
+    elseif action=="StockBoothCategory" then ctx.booths:stockCategory(player,a,b,d)
+    elseif action=="SwitchBoothCategory" then ctx.booths:switchCategory(player,a,b,d)
     elseif action=="ClaimBooth" then ctx.booths:claim(player,a)
     elseif action=="MoveBooth" then ctx.booths:move(player,a,b,d)
     elseif action=="RestockBooth" then ctx.booths:restock(player,a)

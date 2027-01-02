@@ -118,12 +118,35 @@ function Shops:plan(p,data,part,cat,size,stand)
     local units=0
     if stand and listed>0 then
         -- Refill the actual listings, even sold-out ones. Preserve custom prices.
-        for _,id in ipairs(ids) do
-            local n=math.max(0,math.min(limit,2)-(data.Inventory[id] or 0))
-            if n>0 then qty[id]=n units+=n end
+        -- A separate single-unit quote allows cheaper replenishment without
+        -- forcing the player to purchase every depleted product at once.
+        if size==1 then
+            local chosen
+            for _,id in ipairs(ids) do
+                local n=data.Inventory[id] or 0
+                if n<math.min(limit,2) then
+                    if not chosen or c.Items[id].ShopPrice<c.Items[chosen].ShopPrice
+                        or (c.Items[id].ShopPrice==c.Items[chosen].ShopPrice and id<chosen) then chosen=id end
+                end
+            end
+            if chosen then qty[chosen]=1 units=1 end
+        else
+            for _,id in ipairs(ids) do
+                local n=math.max(0,math.min(limit,2)-(data.Inventory[id] or 0))
+                if n>0 then qty[id]=n units+=n end
+            end
         end
     elseif size=="all" and not stand then
         for _,id in ipairs(ids) do qty[id]=1 units+=1 end
+    elseif stand and size==1 then
+        -- The fallback must actually be the cheapest eligible SKU, not a
+        -- more expensive variant just because the seller owns fewer of it.
+        local chosen
+        for _,id in ipairs(ids) do
+            if not chosen or c.Items[id].ShopPrice<c.Items[chosen].ShopPrice
+                or (c.Items[id].ShopPrice==c.Items[chosen].ShopPrice and id<chosen) then chosen=id end
+        end
+        if chosen then qty[chosen]=1 units=1 end
     else
         -- A small mixed pack, not a shopping cart per SKU. Lowest stock first;
         -- ties favor affordable variants. Each successive pass spreads the order.
@@ -178,8 +201,10 @@ function Shops:categories(p,data,part,stand)
         end
     end
     for cat,g in pairs(groups) do
-        if g.Ready>0 then
-            if stand then g.Orders["3"]=self:summary(self:plan(p,data,part,cat,3,stand))
+        if stand then g.SlotBlocked=Rules.categorySlotFull(self.ctx.config,stand,cat) end
+        if g.Ready>0 and not g.SlotBlocked then
+            if stand then
+                for _,size in ipairs({1,3}) do g.Orders[tostring(size)]=self:summary(self:plan(p,data,part,cat,size,stand)) end
             else for _,size in ipairs({1,3,5,10,"all"}) do g.Orders[tostring(size)]=self:summary(self:plan(p,data,part,cat,size)) end end
         end
     end

@@ -81,8 +81,9 @@ function Booths:payload(p,s)
         for id,count in pairs(data.Inventory) do
             local item=ctx.config.Items[id]
             if item and count>0 and not (item.EarlyReward or item.AttendanceReward) then
-                local reason=self:listReason(data,id) or Rules.block(ctx.config,s,id)
-                offers[id]={CanList=not reason,Blocked=reason,Suggested=self:suggest(item),Category=Rules.category(item),
+                local stockReason=self:listReason(data,id)
+                local reason=stockReason or Rules.block(ctx.config,s,id)
+                offers[id]={CanList=not reason,Eligible=not stockReason,Blocked=reason,Suggested=self:suggest(item),Category=Rules.category(item),
                     NPCMax=item.NPCShop~=false and math.min(math.floor((item.SellPrice or 0)*ctx.config.Booth.NPCPriceMultiplier),
                         ctx.config.Booth.NPCPremiumBudget or ctx.config.Booth.NPCBudget or ctx.config.Booth.MaxPrice) or nil}
             end
@@ -103,7 +104,7 @@ function Booths:payload(p,s)
         local item=ctx.config.Items[id]
         if not item then return nil end
         local category=Rules.category(item)
-        if not totals[category] then totals[category]={Listed=0,Units=0,Listable=0,Owned=0,Restock=0} end
+        if not totals[category] then totals[category]={Listed=0,Units=0,Listable=0,EligibleOwned=0,Owned=0,Restock=0,FreePotential=0} end
         return totals[category]
     end
     if s.Owner==p then
@@ -111,6 +112,7 @@ function Booths:payload(p,s)
             local g=group(id)
             if g then
                 g.Owned+=1
+                if offer.Eligible then g.EligibleOwned+=1 end
                 if not listings[id] and offer.CanList then g.Listable+=1 end
             end
         end
@@ -118,7 +120,17 @@ function Booths:payload(p,s)
             local g=group(id)
             if g then g.Listed+=1 g.Units+=entry.Stock end
         end
-        for id in pairs(restock) do local g=group(id) if g then g.Restock+=1 end end
+        for id,entry in pairs(restock) do
+            local g=group(id)
+            if g then
+                g.Restock+=1
+                -- A full table is a space constraint, not a missing supply.
+                if (entry.Quantity or 0)>0 and (not entry.Blocked or entry.Blocked=="Restocking soon"
+                    or Rules.categorySlotFull(ctx.config,s,entry.Category) and entry.Blocked==Rules.block(ctx.config,s,id)) then
+                    g.FreePotential+=1
+                end
+            end
+        end
     end
     for _,g in pairs(totals) do
         g.Listable=math.min(g.Listable,math.max(0,(ctx.config.Booth.MaxListings or 10)-g.Listed))
@@ -128,7 +140,7 @@ function Booths:payload(p,s)
     local sales=stats and {Gross=stats.Gross,Units=stats.Units,NPCOrders=stats.NPCOrders,PeerOrders=stats.PeerOrders,Rent=stats.Rent} or nil
     local other=self.owned and self.owned[p]
     local move=not s.Owner and other and other~=s and other.Owner==p and Rules.movePlan(ctx.config,other,s) or nil
-    return {Kind="Booth",Name=s.Name,StandId=s.Id,Owner=s.Owner and s.Owner.DisplayName,IsOwner=s.Owner==p,
+    return {Kind="Booth",Name=s.Name,StandId=s.Id,RentalKey=Rules.rentalKey(s),Owner=s.Owner and s.Owner.DisplayName,IsOwner=s.Owner==p,
         MoveFee=move and move.Fee,MoveChoices=move and move.Choices,FromStand=move and other.Name,
         Listings=listings,Offers=offers,StockUnits=snapshot.Count,
         Large=s.Large==true,Rent=Rules.fee(ctx.config,s),CategorySlots=Rules.slots(s),Categories=Rules.order(ctx.config,s),
@@ -388,11 +400,10 @@ function Booths:list(p,id,price)
     self:refresh(s)
     self:show(p,s)
 end
-function Booths:listCategory(p,cat)
-    local s=self:session(p)
+-- Shared, deterministic listing path used for both ordinary listing and an
+-- explicit category replacement. No inventory or money is transferred.
+function Booths:listCategoryItems(s,data,cat)
     local ctx=self.ctx
-    local data=ctx.profiles:get(p)
-    if not s or s.Owner~=p or not data or not U.str(cat) then return end
     local ids={}
     for id,count in pairs(data.Inventory) do
         local item=ctx.config.Items[id]
@@ -408,6 +419,18 @@ function Booths:listCategory(p,cat)
             added+=1
         end
     end
+    return added
+end
+function Booths:listCategory(p,cat)
+    local s=self:session(p)
+    local ctx=self.ctx
+    local data=ctx.profiles:get(p)
+    if not s or s.Owner~=p or not data or not U.str(cat) then return end
+    if Rules.categorySlotFull(ctx.config,s,cat) then
+        ctx:notice(p,"All category slots are occupied. Use Replace category first.")
+        self:show(p,s) return
+    end
+    local added=self:listCategoryItems(s,data,cat)
     if added>0 then
         s.NextApproachProbe=nil s.LastFailure=nil s.LastFailureReason=nil
         if not s.Announced then
@@ -417,9 +440,58 @@ function Booths:listCategory(p,cat)
         if not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Selling merchandise after hours") end
         ctx:notice(p,"Listed "..added.." "..cat.." product(s) at suggested prices.")
     else
-        ctx:notice(p,"No additional eligible "..cat.." products to list. Check stock, category space and permits.")
+        ctx:notice(p,"No additional eligible "..cat.." products to list. Check stock and permits.")
     end
     self:refresh(s) self:show(p,s)
+end
+function Booths:switchCategory(p,cat,old,rentalKey)
+    local s=self:session(p)
+    local ctx=self.ctx
+    local data=ctx.profiles:get(p)
+    if not s or s.Owner~=p or not data or not U.str(cat) or not U.str(old) then return end
+    -- Reject a stale click, forged category, or unnecessary delisting on a table
+    -- with a spare slot. Revalidate the seller and actual target stock first.
+    local groups=Rules.categories(ctx.config,s)
+    if rentalKey~=Rules.rentalKey(s) or cat==old or not groups[old] or groups[cat]
+        or not Rules.categorySlotFull(ctx.config,s,cat) then
+        ctx:notice(p,"Stand categories changed. Select the category again.")
+        self:show(p,s) return
+    end
+    local ready=false
+    for id,item in pairs(ctx.config.Items) do
+        if Rules.category(item)==cat and not (item.EarlyReward or item.AttendanceReward)
+            and ctx.permits:canSell(data,id)
+            and (not ctx.assetReady or ctx.assetReady(item))
+            and (not ctx.clothing or ctx.clothing:ready(item))
+            and ((data.Inventory[id] or 0)>0 or ctx.shops and ctx.shops:eligible(nil,data,id,item,s)
+                or ctx.restock and ctx.restock.stock and ctx.restock.stock[id]) then
+            ready=true break
+        end
+    end
+    if not ready then
+        ctx:notice(p,"This category has no permitted usable merchandise. Existing listings kept.")
+        self:show(p,s) return
+    end
+    s.ManualRemoved=s.ManualRemoved or {}
+    for id in pairs(s.Listings) do
+        if Rules.category(ctx.config.Items[id])==old then s.Listings[id]=nil s.ManualRemoved[id]=true end
+    end
+    -- An explicit choice supersedes delayed claim-time auto-listing. Allow
+    -- free supplies again for this selected category if it was cleared before.
+    s.AutoPending=nil
+    for id in pairs(s.ManualRemoved) do
+        if Rules.category(ctx.config.Items[id])==cat then s.ManualRemoved[id]=nil end
+    end
+    local added=self:listCategoryItems(s,data,cat)
+    s.NextApproachProbe=nil s.LastFailure=nil s.LastFailureReason=nil
+    if added>0 then
+        self:finishRestock(p,s)
+        if not ctx.commerce:dealerOpen() then ctx.staff:report(p,"Selling merchandise after hours") end
+    end
+    ctx:notice(p,added>0 and ("Switched to "..cat..". Listed "..added.." owned varieties; previous stock kept.")
+        or ("Space ready for "..cat..". Buy & list or collect supplies; previous stock kept."))
+    self:refresh(s) self:show(p,s)
+    return true
 end
 function Booths:pickupDisplay(p,unit)
     local s=self.owned[p]
@@ -437,12 +509,18 @@ function Booths:pickupDisplay(p,unit)
         or (root.Position-position).Magnitude>14 or not U.isClear(root.Position,position,{p.Character,unit,s.Part}) then return end
     if ctx.gear:take(p,id) then self:refresh(s) end
 end
-function Booths:stockCategory(p,cat,key)
+function Booths:stockCategory(p,cat,key,size)
     local s=self:session(p)
     local ctx=self.ctx
     local data=ctx.profiles:get(p)
     if not s or s.Owner~=p or not data or not ctx.shops or not U.str(cat) then return end
-    local plan=ctx.shops:plan(p,data,nil,cat,3,s)
+    size=size or 3
+    if size~=1 and size~=3 then return end
+    if Rules.categorySlotFull(ctx.config,s,cat) then
+        ctx:notice(p,"All category slots are occupied. Use Replace category first.")
+        self:show(p,s) return
+    end
+    local plan=ctx.shops:plan(p,data,nil,cat,size,s)
     local ok,why=ctx.shops:commit(p,data,plan,key)
     if not ok then ctx:notice(p,why) self:show(p,s) return end
     -- List only the newly bought products, never overwrite existing prices.

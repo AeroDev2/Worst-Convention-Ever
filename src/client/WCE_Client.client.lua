@@ -1,4 +1,4 @@
--- Worst Convention Ever | client HUD and contextual interactions | v1.1.37
+-- Worst Convention Ever | client HUD and contextual interactions | v1.1.38
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -24,8 +24,8 @@ end)
 remote.OnClientEvent:Connect(function(kind,data)
     if kind=="State" then account:receive(data) end
 end)
-print("[WCE Startup] Client receiver v1.1.37 | config="..tostring(config.Version))
-if config.Version~="v1.1.37" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
+print("[WCE Startup] Client receiver v1.1.38 | config="..tostring(config.Version))
+if config.Version~="v1.1.38" then warn("[WCE Startup] Mixed client/config revisions. Reconnect Rojo and verify source.") end
 if not game:IsLoaded() then game.Loaded:Wait() end
 local state={Money=0,OwnsHotel=false,Inventory={},Equipment={},Wardrobe={},Permits={},PeerEnabled=false}
 local loaded=false
@@ -943,6 +943,28 @@ local function categoryName(cat)
     local names={Weapon="Medieval weapons",Hat="Hats",Armor="Medieval armor",Laser="Laser guns",Magic="Magical staffs",Grenade="Grenades",Toy="Toys",Coil="Coils",Potion="Potions",Fish="Throwable fish",Paint="Spray paint",Space="Space gear",Pet="Pets",Decor="Furnishings",Snack="Snacks",Prize="Prizes"}
     return names[cat] or cat
 end
+-- A missing paid order does not mean unavailable merchandise: the stand
+-- may be full, the inventory stocked, or only its permit may be pending.
+function view.standCategoryStatus(data,g,supply)
+    local full=(g.Listed or 0)==0 and #(data.Categories or {})>=(data.CategorySlots or 1)
+    local ready=(g.EligibleOwned or 0)>0 or (g.FreePotential or 0)>0 or (supply and (supply.Ready or 0)>0)
+    if (g.Listed or 0)>0 then return g.Units.." stocked · "..g.Listed.." listed",false,false end
+    if full and ready then return "Switch category",true,true end
+    if (g.Listable or 0)>0 then return g.Listable.." ready to list",full,false end
+    if supply and supply.Ready>0 and supply.Orders and (supply.Orders["3"] or supply.Orders["1"]) then return "Order stock",full,false end
+    if (g.FreePotential or 0)>0 then return "Free supplies",full,false end
+    if supply and supply.Locked>0 then return "Permit needed",full,false end
+    if supply and supply.Ready>0 then return "Stock already owned",full,false end
+    if supply and supply.Missing>0 then return "Models unavailable",full,false end
+    if (g.Owned or 0)>0 then return "Stock locked",full,false end
+    return "No supply configured",full,false
+end
+function view.standStockQuote(supply,money)
+    local orders=supply and supply.Orders or {}
+    local mixed,single=orders["3"],orders["1"]
+    if single and (not mixed or money<mixed.Cost) then return single,1 end
+    return mixed,3
+end
 local function permitStatus(id)
     local permit=config.Permits[id]
     local status=state.Permits[id]
@@ -1727,7 +1749,7 @@ render=function()
                 local groups={}
                 for cat,g in pairs(data.Groups or {}) do groups[cat]=g end
                 for cat,g in pairs(data.Wholesale or {}) do
-                    if not groups[cat] then groups[cat]={Listed=0,Units=0,Listable=0,Restock=0} end
+                    if not groups[cat] then groups[cat]={Listed=0,Units=0,Listable=0,Restock=0,EligibleOwned=0,FreePotential=0} end
                 end
                 local cats=boothGroupOrder(groups)
                 if not groups[view.StandCategory] then view.StandCategory=(data.Categories or {})[1] or cats[1] end
@@ -1736,31 +1758,46 @@ render=function()
                 for _,name in ipairs(cats) do
                     local g=groups[name]
                     local supply=data.Wholesale and data.Wholesale[name]
-                    local meta=g.Listed>0 and (g.Units.." stocked · "..g.Listed.." listed") or g.Listable>0 and (g.Listable.." ready to list") or supply and supply.Locked>0 and "Permit needed" or supply and supply.Orders and supply.Orders["3"] and "Order stock" or supply and supply.Missing>0 and "Models unavailable" or "Unavailable"
+                    local meta=view.standCategoryStatus(data,g,supply)
                     selectRow(name,categoryName(name),meta,name==cat,function() view.StandCategory=name render() end,g.Listed>0 and colors.Green or nil)
                 end
                 if not group then label(content,"No stock available.",35,14,colors.Muted) return end
                 local supply=data.Wholesale and data.Wholesale[cat]
-                local quote=supply and supply.Orders and supply.Orders["3"]
-                local full=group.Listed==0 and #(data.Categories or {})>=(data.CategorySlots or 1)
+                local status,full,canReplace=view.standCategoryStatus(data,group,supply)
                 local f=actionArea(106)
-                titleAt(f,categoryName(cat).." · "..group.Listed.." listed / "..group.Units.." in stock"..(full and " · No free slot" or ""),0,23,colors.Ink)
+                if full and canReplace then
+                    titleAt(f,categoryName(cat).." · Replace a listed category",0,23,colors.Ink)
+                    local replacements={}
+                    for _,old in ipairs(data.Categories or {}) do
+                        table.insert(replacements,{"Replace "..categoryName(old),function()
+                            remote:FireServer("SwitchBoothCategory",cat,old,data.RentalKey)
+                        end})
+                    end
+                    footerStrip(f,25,replacements)
+                    titleAt(f,"Previous stock stays in your inventory.",67,25,colors.Muted)
+                    return
+                end
+                local quote,size=view.standStockQuote(supply,state.Money)
+                if quote and state.Money<quote.Cost then status="Need $"..(quote.Cost-state.Money).." more for stock" end
+                titleAt(f,categoryName(cat).." · "..status,0,23,colors.Ink)
                 footerStrip(f,25,{
                     {"List category",function() remote:FireServer("ListBoothCategory",cat) end,group.Listable>0},
                     {group.Listed>0 and "Clear category" or "Buy wholesale",function()
                         if group.Listed>0 then remote:FireServer("ClearBoothCategory",cat) else view.ShopCategory=cat view.ShopDetails=false remote:FireServer("OpenWholesale") end
                     end},
                 })
+                local permit=supply and supply.Locked>0 and supply.Permit
+                local priceText=quote and ((group.Listed>0 and "Refill" or "Buy & list")..(size==1 and " 1" or "").." · $"..quote.Cost)
+                    or permit and "Apply for permit" or supply and supply.Ready>0 and "No paid refill needed" or status
                 local bottom=footerStrip(f,65,{
-                    {quote and ((group.Listed>0 and "Refill · $" or "Buy & list · $")..quote.Cost) or supply and supply.Locked>0 and "Apply for permit" or supply and supply.Missing>0 and "Models unavailable" or "No paid stock needed",function()
-                        if quote then remote:FireServer("StockBoothCategory",cat,quote.Key)
-                        elseif supply and supply.Permit then view.PermitId=supply.Permit open("Permits",{}) end
-                    end,not full and ((quote~=nil and state.Money>=quote.Cost) or (not quote and supply~=nil and supply.Locked>0 and supply.Permit~=nil)),nil,quote~=nil},
+                    {priceText,function()
+                        if quote then remote:FireServer("StockBoothCategory",cat,quote.Key,size)
+                        elseif permit then view.PermitId=permit open("Permits",{}) end
+                    end,(not full and quote~=nil and state.Money>=quote.Cost) or (not quote and permit~=nil and permit~=false),nil,quote~=nil},
                     {"Free supplies",nil,true,nil,true},
                 })
                 local buttons={}
                 for _,child in ipairs(bottom:GetChildren()) do if child:IsA("TextButton") then table.insert(buttons,child) end end
-                -- Use the right-hand button regardless of child creation order.
                 for _,b in ipairs(buttons) do
                     if b.Text=="Free supplies" then
                         b.Activated:Connect(function()

@@ -1,7 +1,7 @@
--- Worst Convention Ever | v1.1.37
+-- Worst Convention Ever | v1.1.38
 -- Tunable defaults; server remains authoritative.
 local C = {
-    Version = "v1.1.37",
+    Version = "v1.1.38",
     TransactionFeel={Enabled=true,NPCBrowseSeconds=.55,Radius=36,CustomerCommentChance=.08,CustomerShowSeconds=1.1},
     StartingMoney = 400,
     MaxMoney = 100000000,
